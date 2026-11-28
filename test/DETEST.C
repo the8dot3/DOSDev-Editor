@@ -1282,7 +1282,7 @@ static void test_syntax_contrast(void)
     /* Roles that stand side by side in code, and must look different. */
     static const int near[][2] = {
         { A_TEXT, A_KEYWORD }, { A_TEXT, A_TYPE }, { A_TEXT, A_COMMENT }, { A_TEXT, A_STRING }, { A_TEXT, A_NUMBER },
-        { A_TEXT, A_PREPROC }, { A_TEXT, A_SYMBOL }, { A_TEXT, A_FUNCTION }, { A_TEXT, A_OPERATOR }, { A_TEXT, A_CONSTANT },
+        { A_TEXT, A_PREPROC }, { A_TEXT, A_FUNCTION }, { A_TEXT, A_OPERATOR }, { A_TEXT, A_CONSTANT },
         { A_SYMBOL, A_FUNCTION }, { A_SYMBOL, A_KEYWORD }, { A_SYMBOL, A_STRING }, { A_SYMBOL, A_NUMBER }, { A_SYMBOL, A_TYPE },
         { A_SYMBOL, A_OPERATOR }, { A_OPERATOR, A_NUMBER }, { A_OPERATOR, A_STRING }, { A_OPERATOR, A_FUNCTION },
         { A_OPERATOR, A_TYPE }, { A_STRING, A_ESCAPE }, { A_KEYWORD, A_TYPE }, { A_KEYWORD, A_FUNCTION },
@@ -1313,8 +1313,6 @@ static void test_syntax_contrast(void)
         for (i = 0; i < (int)(sizeof near / sizeof near[0]); i++) {
             int a = attr[near[i][0]] & 15, b = attr[near[i][1]] & 15;
             double d = delta_e(pal + 3 * a, pal + 3 * b);
-            if ((t == 2 || t == 4) && near[i][0] == A_SYMBOL && near[i][1] == A_TYPE)
-                continue;           /* the dark palettes have no other clear colour for brackets: they are the types' */
             if (d < worst_near)
                 worst_near = d;
             if (d < 15) {
@@ -1334,7 +1332,12 @@ static void test_syntax_contrast(void)
     printf("        (lowest contrast %.2f:1, lowest difference between neighbours %.1f)\n", worst, worst_near);
     CHECK("every syntax colour is at least 3:1 on its background (comments 2.5:1, brackets 4.5:1), on all four palettes", low == 0);
     CHECK("...roles that stand side by side differ by 15 or more (CIE76)", near_low == 0);
-    CHECK("...and symbols are no longer drawn as plain text", (attr[A_SYMBOL] & 15) != (attr[A_TEXT] & 15));
+    theme_set(1);
+    CHECK("Borland blue: brackets are plain text's colour; types light cyan, comments cyan", attr[A_SYMBOL] == attr[A_TEXT]
+          && attr[A_TYPE] == 0x1B && attr[A_COMMENT] == 0x13);
+    theme_set(2);
+    CHECK("...and so in the dark palettes, comments in colour 9", attr[A_SYMBOL] == attr[A_TEXT] && attr[A_TYPE] == 0x1B
+          && attr[A_COMMENT] == 0x19);
     theme_set(0);
 }
 

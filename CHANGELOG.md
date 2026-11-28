@@ -30,12 +30,12 @@
   their operators.
 - The colours of code changed. In Borland blue: plain text is light grey,
   no longer yellow; functions are yellow; keywords and operators white;
-  types cyan; numbers and constants light magenta; strings light green
-  with white escapes; the preprocessor light red; brackets, `;` and `,`
-  light cyan; comments green (they were light grey). The dark palettes
-  (Midnight, Solar) keep types light cyan, give brackets the same colour
-  and comments colour 9; Paper keeps its ink for text and gives functions
-  colour 4 and brackets grey. Every syntax colour has a contrast of at
+  types light cyan; numbers and constants light magenta; strings light
+  green with white escapes; the preprocessor light red; brackets, `;` and
+  `,` light grey, as plain text; comments cyan (they were light grey).
+  The dark palettes (Midnight, Solar) take the same, with comments in
+  colour 9; Paper keeps its ink for text and gives functions colour 4 and
+  brackets grey. Every syntax colour has a contrast of at
   least 3:1 with the window on every palette, brackets 4.5:1, and colours
   side by side differ, as a test measures.
 - `FILE`, `DIR`, `WINDOW`, `va_list`, `jmp_buf`, `chtype` and `wchar_t`

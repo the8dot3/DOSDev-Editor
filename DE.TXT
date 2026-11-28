@@ -436,10 +436,11 @@ you run from DE, and DOS after you leave DE, have the colours DE found.
 What the colours of code mean, in Borland blue (the other themes keep
 the same parts apart in their own colours):
 
-  Light grey     Plain names: variables, parameters, members
+  Light grey     Plain names (variables, parameters, members), and
+                 brackets, ; and ,
   White          Keywords (if, return, struct) and operators (= + ->)
   Yellow         Functions: a name followed by (, called or defined
-  Cyan           Types: int, size_t, FILE, any name ending in _t, the
+  Light cyan     Types: int, size_t, FILE, any name ending in _t, the
                  name after struct, union, enum, class or typename
   Light magenta  Numbers, and constants: NULL, EOF, true, and names in
                  capitals, such as MAX_LEN or a macro MAX(a, b)
@@ -447,8 +448,7 @@ the same parts apart in their own colours):
                  (\n, \x1B, \\) and printf's conversions (%d, %5.2f, %%)
   Light red      The preprocessor (#include, #define), and labels with
                  the name after goto
-  Light cyan     Brackets, ; and ,
-  Green          Comments
+  Cyan           Comments
 
 A % is a conversion only when it is one for printf: "100% sure" is not
 coloured. A name DE can't place by these rules, such as a type your

@@ -560,7 +560,7 @@ byte (`ch | a << 8`). Chapter 4 explains cells.
 
 ### Step 6: the screen (DOS.C)
 
-`show` (`SCREEN.C:268`) passes the array to `plat_show`. `plat_show` keeps a
+`show` (`SCREEN.C:269`) passes the array to `plat_show`. `plat_show` keeps a
 copy of what is on the screen now (`shown`) and writes only the rows that
 differ:
 
@@ -832,7 +832,7 @@ background colours, and all 16 colours can be backgrounds.
 
 Drawing is plain array writing. `put` is the smallest piece:
 
-`src/SCREEN.C:165-169`
+`src/SCREEN.C:166-170`
 ```c
 void put(int r, int c, int ch, int a)
 {
@@ -843,7 +843,7 @@ void put(int r, int c, int ch, int a)
 
 `text`, `fill`, `box`, `border` and `hot` build on it. `hot` draws a label
 such as `"~F~ile"`, where the letter between tildes is the hot key, in a
-second colour. `shadow` (`SCREEN.C:250`) keeps the characters under a
+second colour. `shadow` (`SCREEN.C:251`) keeps the characters under a
 window's shadow and only changes their attribute to `0x08`, dark grey on
 black.
 
@@ -879,7 +879,7 @@ A theme in DE is two tables:
  colour number (0..15)  --VGA DAC-->  red, green, blue
 ```
 
-1. **Role to attribute** (`rows[3][A_COUNT]`, `SCREEN.C:31-44`). There are
+1. **Role to attribute** (`rows[3][A_COUNT]`, `SCREEN.C:32-45`). There are
    three rows: Borland blue, dark palettes and light palettes.
 2. **Colour number to RGB**. The VGA card turns each of the 16 colour
    numbers into a real colour through its *DAC* registers. DE can load new
@@ -889,11 +889,11 @@ A theme in DE is two tables:
 So "Midnight" does not repaint the text with different attribute numbers.
 The text is still "colour 14 on colour 1", but colour 1 now looks like
 `#2e3440` instead of blue. The palettes of DOSDev's themes are in
-`palettes[3][16]` (`SCREEN.C:48-55`), as `0xRRGGBB` numbers.
+`palettes[3][16]` (`SCREEN.C:49-56`), as `0xRRGGBB` numbers.
 
 `theme_set` chooses both layers:
 
-`src/SCREEN.C:109-132`
+`src/SCREEN.C:110-133`
 ```c
 void theme_set(int t)
 {
@@ -930,14 +930,14 @@ PC's own colours, so it sets no palette (`pal` stays `NULL`).
 DOSDev sets the environment variable `DOSDEV_PALETTE` in every DOSBox-X it
 starts (`CONTRACT.md`). It is 96 hexadecimal digits: 16 colours, times 3
 bytes (red, green, blue), times 2 digits per byte. `dosdev_palette`
-(`SCREEN.C:75`) reads it. Anything that is not exactly 96 hex digits is not
+(`SCREEN.C:76`) reads it. Anything that is not exactly 96 hex digits is not
 used, and DE stays in Borland blue. If the palette is the PC's own (`cga`,
-`SCREEN.C:58`), DE changes nothing, because nothing would change.
+`SCREEN.C:59`), DE changes nothing, because nothing would change.
 
 Which role row to use depends on whether the window background (colour 1)
 is light or dark:
 
-`src/SCREEN.C:92-96`
+`src/SCREEN.C:93-97`
 ```c
 static int light(const unsigned char rgb[48])
 {
@@ -1008,10 +1008,11 @@ the quiet colour. Two things decide whether a colour works, and the test
 There are only sixteen colours, and on a dark palette fewer that differ
 enough. So some roles share one where they are seldom side by side:
 operators and keywords (white in Borland blue), numbers and constants,
-and escapes with keywords (escapes are only ever inside strings). In the
-dark row, brackets take the types' colour; on Paper, comments'. Brackets
-must also reach 4.5:1, WCAG's level for ordinary text, not 3:1: they are
-thin strokes, and a learner matches `{` with `}` by eye.
+and escapes with keywords (escapes are only ever inside strings).
+Brackets, `;` and `,` are drawn in the plain text's colour, as most
+editors draw them (on Paper, in comments' grey). They must reach 4.5:1,
+WCAG's level for ordinary text, not 3:1: they are thin strokes, and a
+learner matches `{` with `}` by eye.
 
 ### Why this way
 
@@ -1209,7 +1210,7 @@ there are two lines again. The second undoes `ch[1]`: delete (0,2)-(1,0),
 back to `"ab"`. The third undoes `ch[0]`: delete (0,0)-(0,2), back to `""`.
 `upos` is 0. Ctrl+Y three times plays them forward.
 
-The random-edit test (`random_rounds`, `test/DETEST.C:1788`) checks exactly
+The random-edit test (`random_rounds`, `test/DETEST.C:1791`) checks exactly
 this property: after 600 random keys, undoing everything gives back the
 empty file, and redoing everything gives back the same text.
 
@@ -2266,7 +2267,7 @@ itself, and the `shown` copy of the screen in `take_screen`, without which
 **Prevention.** `buf_load` refuses a file over 16 MB (`DE_MAX_FILE`) before
 reading it, and leaves everything as it was.
 
-**The test.** `test_big_and_memory` (`DETEST.C:2180`) runs the editor in a
+**The test.** `test_big_and_memory` (`DETEST.C:2183`) runs the editor in a
 child process (`fork`), sets `de_fail_alloc = 1` so the next `xrealloc`
 fails, and then checks the exit code and every `.SAV` file.
 
@@ -2487,11 +2488,11 @@ against the text itself, most by working it out again from scratch:
 - `ed_paint_check` (`EDITOR.C:1877`): the screen drawn with the row cache is
   the same as without it.
 
-`test_random` (`DETEST.C:1868`) plays 40 rounds of 600 random keys from a
+`test_random` (`DETEST.C:1871`) plays 40 rounds of 600 random keys from a
 pool on a C file, then 20 rounds on a C++ file with raw strings and comments
 over lines, and 20 on a Pascal file with both of its comments; the C++ and
 Pascal rounds add keys of their own to the pool (`R`, `"`, `(` and `)`;
-`{`, `}`, `(*` and `*)`). `random_rounds` (`DETEST.C:1788`) does the work.
+`{`, `}`, `(*` and `*)`). `random_rounds` (`DETEST.C:1791`) does the work.
 After each key it runs `buf_check`, `words_check` and `buf_state_check`
 (and `ed_paint_check` after every third key); at the end of a round it
 undoes everything and redoes everything. A fixed seed (`srand(1234)`) makes
@@ -2513,7 +2514,7 @@ it repeatable, and the C rounds are the same keys as before 0.7.
    }
    ```
 
-2. Call it from `main` (`DETEST.C:2606`), before `test_random()`.
+2. Call it from `main` (`DETEST.C:2609`), before `test_random()`.
 3. Run `make test`. Write the check first and see it fail, then change the
    code and see it pass: then you know the test really tests the change.
 
@@ -2568,7 +2569,7 @@ coloured like directives (`A_PREPROC`). Give them their own role.
 
 - **Change, in three places:**
   1. `DE.H:79-86`: add `A_LABEL` just before `A_COUNT`.
-  2. `SCREEN.C:31-44`: add an attribute at the end of each of the three rows
+  2. `SCREEN.C:32-45`: add an attribute at the end of each of the three rows
      of `rows`, for example `0x12` (green on blue). Update the column
      comments above them.
   3. `syn_asm` (`SYNTAX.C:751`) and `c_name` (`SYNTAX.C:521`): give labels
@@ -2707,7 +2708,7 @@ has no state yet (`syn_basic` takes none).
   `syn_line`. The state is stored in one `unsigned char` per line, so there
   is room for 256 states, and C++'s raw strings use most of them.
 - **Harder still:** the random test edits a C, a C++ and a Pascal file. Add
-  a call to `random_rounds` in `test_random` (`DETEST.C:1868`) for a `.BAS`
+  a call to `random_rounds` in `test_random` (`DETEST.C:1871`) for a `.BAS`
   file that starts with a `/' ... '/` comment over two lines, with `/` and
   `'` among its extra keys, so `buf_state_check` covers the new state.
 
@@ -2876,7 +2877,7 @@ The first edition of this tour listed these, and DE 0.7 changed them:
 - **Keep mine after a run** now takes the file's size as well as its time
   (`buf_disk_seen`, `BUFFER.C:437`, called at `EDITOR.C:456`), so DE does
   not ask again about a change that also changed the size. The test runs a
-  program that writes a file of another size (`DETEST.C:2135`).
+  program that writes a file of another size (`DETEST.C:2138`).
 - **The first line's syntax state** is written every time (chapter 6).
 - **Out-of-date comments** in `SCREEN.C`, `DIALOG.C` and above `newest` in
   `PROJECT.C` now say what is true.
@@ -3016,7 +3017,7 @@ a toolkit DE shares with other programs:
   translation, the mouse, the palette and running programs are tested only
   by using DE; so are the screen sizes, which were tried in DOSBox-X's S3
 card, all eight, but not on a real VGA, and not with the mouse. The tests write their options file to a fixed path,
-  `/tmp/DE-test.CFG` (`DETEST.C:2612`), and `run.sh` uses `set -e`, so a
+  `/tmp/DE-test.CFG` (`DETEST.C:2615`), and `run.sh` uses `set -e`, so a
   failing run leaves its temporary folder behind.
 - **`MANUAL.H` must follow `DE.TXT`.** Building with `BUILD.BAT` uses the
   `src/MANUAL.H` that is in the folder. If `DE.TXT` was edited and `make` was
