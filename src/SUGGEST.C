@@ -447,7 +447,7 @@ static int in_text(Buffer *b, int c)
     }
     buf_state(b, b->cy);
     syn_line(b->lang, L->s, L->len, b->hs[b->cy], role);
-    return c < L->len && (role[c] == A_COMMENT || role[c] == A_STRING);
+    return c < L->len && (role[c] == A_COMMENT || role[c] == A_STRING || role[c] == A_ESCAPE);
 }
 
 void sug_update(Buffer *b)

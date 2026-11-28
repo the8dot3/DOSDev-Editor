@@ -269,7 +269,7 @@ static void after_params(CppScope *c, const char *s, int n, const unsigned char 
 {
     int i;
     for (i = 0; i < n; i++) {
-        if (role[i] != A_SYMBOL && role[i] != A_TEXT)
+        if (role[i] != A_SYMBOL)
             continue;
         if (s[i] == '(')
             c->paren++;
@@ -277,7 +277,7 @@ static void after_params(CppScope *c, const char *s, int n, const unsigned char 
             break;
     }
     for (i++; i < n && !c->paren; i++)
-        if (role[i] == A_TEXT && s[i] == ':' && (i + 1 >= n || s[i + 1] != ':') && (i == 0 || s[i - 1] != ':')) {
+        if (role[i] == A_OPERATOR && s[i] == ':' && (i + 1 >= n || s[i + 1] != ':') && (i == 0 || s[i - 1] != ':')) {
             c->init = 1;                    /* until the body's {: cpp_braces */
             return;
         }

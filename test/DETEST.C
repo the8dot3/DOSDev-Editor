@@ -2,6 +2,7 @@
  *   detest [WORKDIR]          the scenarios and the random-edit test
  *   detest --shot FILE OUT    open FILE, write the screen to OUT (for pictures)
  */
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1073,18 +1074,18 @@ static void test_cpp_language(void)
     run();
     CHECK("C++: the status line says so", strstr(row_text(24), " C++ LF"));
     CHECK("C++: #include <vector> as in C", at_role(2, "#include", 0, A_PREPROC) && at_role(2, "<vector>", 0, A_STRING));
-    CHECK("C++: class, final and public are keywords", at_role(3, "class", 0, A_KEYWORD) && at_role(3, "final", 0, A_KEYWORD)
-          && at_role(3, "public", 0, A_KEYWORD) && at_role(3, "Point", 0, A_TEXT));
+    CHECK("C++: class, final and public are keywords; the class's name a type", at_role(3, "class", 0, A_KEYWORD) && at_role(3, "final", 0, A_KEYWORD)
+          && at_role(3, "public", 0, A_KEYWORD) && at_role(3, "Point", 0, A_TYPE) && at_role(3, "Base", 0, A_TEXT));
     CHECK("C++: a raw string", at_role(4, "R\"xy", 0, A_STRING) && at_role(4, "still", 0, A_STRING));
     CHECK("...goes on over lines, past a )\" that does not end it", at_role(5, "two", 0, A_STRING) && at_role(5, "more", 0, A_STRING));
     CHECK("...to its own )delim\", with a suffix", at_role(6, ")xy\"s", 4, A_STRING) && at_role(6, "int", 0, A_TYPE));
     CHECK("C++: digit separators are part of the number", at_role(6, "1'000'000", 1, A_NUMBER) && at_role(6, "1'000'000", 8, A_NUMBER)
           && at_role(6, "1'000'000;", 9, A_SYMBOL));
-    CHECK("C++: R\"( ... )\" on one line, u8\"..\", \"..\"s and L'.'", at_role(7, "R\"(a)\"", 5, A_STRING) && at_role(7, "R\"(a)\" +", 7, A_TEXT)
+    CHECK("C++: R\"( ... )\" on one line, u8\"..\", \"..\"s and L'.'", at_role(7, "R\"(a)\"", 5, A_STRING) && at_role(7, "R\"(a)\" +", 7, A_OPERATOR)
           && at_role(7, "u8\"b\"", 0, A_STRING) && at_role(7, "\"c\"s", 3, A_STRING) && at_role(7, "L'd'", 0, A_STRING));
     CHECK("C++: numbers with exponents, hex, binary and suffixes", at_role(8, "1.5e-3", 4, A_NUMBER) && at_role(8, "1.5e-3", 5, A_NUMBER)
           && at_role(8, "0x1Fu", 4, A_NUMBER) && at_role(8, "0b1010", 5, A_NUMBER) && at_role(8, "10_km", 4, A_NUMBER));
-    CHECK("C++: nullptr, a cast, and and not", at_role(9, "nullptr", 0, A_NUMBER) && at_role(9, "static_cast", 0, A_KEYWORD)
+    CHECK("C++: nullptr, a cast, and and not", at_role(9, "nullptr", 0, A_CONSTANT) && at_role(9, "static_cast", 0, A_KEYWORD)
           && at_role(9, "and", 0, A_KEYWORD) && at_role(9, "not", 0, A_KEYWORD));
     CHECK("C++20: concept, char8_t, co_await; import and module are names", at_role(10, "concept", 0, A_KEYWORD)
           && at_role(10, "char8_t", 0, A_TYPE) && at_role(10, "co_await", 0, A_KEYWORD) && at_role(10, "import", 0, A_TEXT)
@@ -1107,6 +1108,218 @@ static void test_cpp_language(void)
           && at_role(2, "new", 0, A_TEXT) && at_role(2, "this", 0, A_TEXT) && at_role(3, "template", 0, A_TEXT)
           && at_role(3, "nullptr", 0, A_TEXT) && at_role(3, "int", 0, A_TYPE));
     CHECK("...nor is there a raw string", at_role(5, "int", 0, A_TYPE));
+}
+
+/* ---- more colour rules, and their contrast ---------------------------------- */
+
+/* Colour one line (from S_NORMAL) and look at len bytes of it, from off
+ * bytes into the first place `what` is. */
+static int role_of(int lang, const char *line, const char *what, int off, int len, int want)
+{
+    static unsigned char role[400];
+    const char *p = strstr(line, what);
+    int i, at;
+    if (!p) {
+        printf("        [%s] is not in [%s]\n", what, line);
+        return 0;
+    }
+    syn_line(lang, line, (int)strlen(line), 0, role);
+    at = (int)(p - line) + off;
+    for (i = at; i < at + len; i++)
+        if (role[i] != want) {
+            printf("        [%s]: byte %d of [%s] is role %d, not %d\n", what, i, line, role[i], want);
+            return 0;
+        }
+    return 1;
+}
+
+static void test_syntax_rules(void)
+{
+    const char *pf = "    printf(\"%d items\\n\", count);";
+    const char *fmt = "x = \"%5.2f %s %% %lu %-08x %*d %hhd\";";
+    puts("Syntax colours: names, operators, constants, escapes");
+    CHECK("a call: the name is a function, ( and ; are symbols", role_of(L_C, pf, "printf", 0, 6, A_FUNCTION)
+          && role_of(L_C, pf, "(", 0, 1, A_SYMBOL) && role_of(L_C, pf, ");", 0, 2, A_SYMBOL) && role_of(L_C, pf, ",", 0, 1, A_SYMBOL));
+    CHECK("...the argument is plain text", role_of(L_C, pf, "count", 0, 5, A_TEXT));
+    CHECK("...%d and \\n in the string are escapes, the rest is string", role_of(L_C, pf, "%d", 0, 2, A_ESCAPE)
+          && role_of(L_C, pf, "\\n", 0, 2, A_ESCAPE) && role_of(L_C, pf, " items", 0, 6, A_STRING) && role_of(L_C, pf, "\"%d", 0, 1, A_STRING)
+          && role_of(L_C, pf, "\",", 0, 1, A_STRING));
+    CHECK("a definition, and spaces before the (", role_of(L_C, "int main (void)", "main", 0, 4, A_FUNCTION)
+          && role_of(L_C, "static void draw_line(Buffer *b)", "draw_line", 0, 9, A_FUNCTION));
+    CHECK("keywords and types followed by ( stay what they are", role_of(L_C, "if (x) while(y) return(0);", "if", 0, 2, A_KEYWORD)
+          && role_of(L_C, "if (x) while(y) return(0);", "while", 0, 5, A_KEYWORD) && role_of(L_C, "n = sizeof(int);", "sizeof", 0, 6, A_KEYWORD)
+          && role_of(L_C, "n = sizeof(int);", "int", 0, 3, A_TYPE));
+    CHECK("capitals: a constant, MAX( too, but not one letter", role_of(L_C, "char buf[BUF_SIZE2];", "BUF_SIZE2", 0, 9, A_CONSTANT)
+          && role_of(L_C, "m = MAX(a, b);", "MAX", 0, 3, A_CONSTANT) && role_of(L_C, "int X = 1;", "X", 0, 1, A_TEXT)
+          && role_of(L_C, "_ = A1;", "A1", 0, 2, A_CONSTANT) && role_of(L_C, "_ = A1;", "_", 0, 1, A_TEXT)
+          && role_of(L_C, "MyType x;", "MyType", 0, 6, A_TEXT));
+    CHECK("NULL, EOF and nullptr are constants", role_of(L_C, "p = NULL;", "NULL", 0, 4, A_CONSTANT)
+          && role_of(L_C, "c != EOF", "EOF", 0, 3, A_CONSTANT) && role_of(L_CPP, "p = nullptr;", "nullptr", 0, 7, A_CONSTANT));
+    CHECK("operators", role_of(L_C, "a = b + c * d / e % f - g;", "=", 0, 1, A_OPERATOR) && role_of(L_C, "a = b + c * d / e % f - g;", "+", 0, 1, A_OPERATOR)
+          && role_of(L_C, "a = b + c * d / e % f - g;", "*", 0, 1, A_OPERATOR) && role_of(L_C, "a = b + c * d / e % f - g;", "/", 0, 1, A_OPERATOR)
+          && role_of(L_C, "a = b + c * d / e % f - g;", "%", 0, 1, A_OPERATOR) && role_of(L_C, "a = b + c * d / e % f - g;", "-", 0, 1, A_OPERATOR));
+    CHECK("...== && ! || ^ | ~ ? : <<= and the member ones", role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "==", 0, 2, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "&&", 0, 2, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "!", 0, 1, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "||", 0, 2, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "^", 0, 1, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "~", 0, 1, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "<<=", 0, 3, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", "?", 0, 1, A_OPERATOR)
+          && role_of(L_C, "if (a == b && !c || d ^ e | ~f) x <<= q ? r : t;", ":", 0, 1, A_OPERATOR)
+          && role_of(L_C, "p->x = s.y;", "->", 0, 2, A_OPERATOR) && role_of(L_C, "p->x = s.y;", ".", 0, 1, A_OPERATOR)
+          && role_of(L_C, "p->x = s.y;", "x", 0, 1, A_TEXT));
+    CHECK("brackets [] {} are symbols", role_of(L_C, "a[i] = { 1 };", "[", 0, 1, A_SYMBOL) && role_of(L_C, "a[i] = { 1 };", "]", 0, 1, A_SYMBOL)
+          && role_of(L_C, "a[i] = { 1 };", "{", 0, 1, A_SYMBOL) && role_of(L_C, "a[i] = { 1 };", "}", 0, 1, A_SYMBOL));
+    CHECK("printf's conversions", role_of(L_C, fmt, "%5.2f", 0, 5, A_ESCAPE) && role_of(L_C, fmt, "%s", 0, 2, A_ESCAPE)
+          && role_of(L_C, fmt, "%%", 0, 2, A_ESCAPE) && role_of(L_C, fmt, "%lu", 0, 3, A_ESCAPE) && role_of(L_C, fmt, "%-08x", 0, 5, A_ESCAPE)
+          && role_of(L_C, fmt, "%*d", 0, 3, A_ESCAPE) && role_of(L_C, fmt, "%hhd", 0, 4, A_ESCAPE) && role_of(L_C, fmt, " %%", 0, 1, A_STRING));
+    CHECK("...but not 100% sure, 50% of, or a % at the end", role_of(L_C, "s = \"100% sure\";", "% sure", 0, 6, A_STRING)
+          && role_of(L_C, "s = \"50% of it\";", "% of", 0, 4, A_STRING) && role_of(L_C, "s = \"all 100%\";", "%", 0, 1, A_STRING)
+          && role_of(L_C, "s = \"5%y\";", "%y", 0, 2, A_STRING));
+    CHECK("...nor in a character", role_of(L_C, "c = '%';", "'%'", 0, 3, A_STRING));
+    CHECK("escapes: \\x1B, \\033, \\\\, \\\", \\' and \\0", role_of(L_C, "s = \"\\x1B[0m\\033\\\\\\\"\";", "\\x1B", 0, 4, A_ESCAPE)
+          && role_of(L_C, "s = \"\\x1B[0m\\033\\\\\\\"\";", "[0m", 0, 3, A_STRING) && role_of(L_C, "s = \"\\x1B[0m\\033\\\\\\\"\";", "\\033", 0, 4, A_ESCAPE)
+          && role_of(L_C, "s = \"\\x1B[0m\\033\\\\\\\"\";", "\\\\", 0, 2, A_ESCAPE) && role_of(L_C, "s = \"\\x1B[0m\\033\\\\\\\"\";", "\\\"", 0, 2, A_ESCAPE)
+          && role_of(L_C, "c = '\\''; d = '\\0';", "\\'", 0, 2, A_ESCAPE) && role_of(L_C, "c = '\\''; d = '\\0';", "\\0", 0, 2, A_ESCAPE));
+    CHECK("...not \\q, and nothing in a raw string", role_of(L_C, "s = \"a\\qb\";", "\\q", 0, 2, A_STRING)
+          && role_of(L_CPP, "s = R\"(\\n %d)\";", "\\n %d", 0, 5, A_STRING));
+    CHECK("...in u8\"..\" and L'..' too", role_of(L_CPP, "s = u8\"\\t\"; c = L'\\n';", "\\t", 0, 2, A_ESCAPE)
+          && role_of(L_CPP, "s = u8\"\\t\"; c = L'\\n';", "\\n", 0, 2, A_ESCAPE));
+    CHECK("types: _t names, and the name after struct, union, enum", role_of(L_C, "my_count_t n;", "my_count_t", 0, 10, A_TYPE)
+          && role_of(L_C, "struct point *p;", "point", 0, 5, A_TYPE) && role_of(L_C, "union cell u;", "cell", 0, 4, A_TYPE)
+          && role_of(L_C, "enum colour c;", "colour", 0, 6, A_TYPE) && role_of(L_C, "enum colour c;", " c;", 1, 1, A_TEXT)
+          && role_of(L_C, "struct { int a; } s;", " s;", 1, 1, A_TEXT));
+    CHECK("...and after class, typename and enum class in C++", role_of(L_CPP, "class Shape {", "Shape", 0, 5, A_TYPE)
+          && role_of(L_CPP, "template <typename T, typename U>", "T", 0, 1, A_TYPE) && role_of(L_CPP, "template <typename T, typename U>", "U", 0, 1, A_TYPE)
+          && role_of(L_CPP, "enum class Color { RED };", "Color", 0, 5, A_TYPE) && role_of(L_CPP, "enum class Color { RED };", "RED", 0, 3, A_CONSTANT));
+    CHECK("#define NAME: the directive, then the name a constant", role_of(L_C, "#define MAX_LEN 80", "#define", 0, 7, A_PREPROC)
+          && role_of(L_C, "#define MAX_LEN 80", "MAX_LEN", 0, 7, A_CONSTANT) && role_of(L_C, "#define MAX_LEN 80", "80", 0, 2, A_NUMBER)
+          && role_of(L_C, "#define debug 1", "debug", 0, 5, A_CONSTANT));
+    CHECK("...NAME( a function, and the body by the usual rules", role_of(L_C, "#define square(x) ((x) * (x))", "square", 0, 6, A_FUNCTION)
+          && role_of(L_C, "#define square(x) ((x) * (x))", "*", 0, 1, A_OPERATOR) && role_of(L_C, "#define square(x) ((x) * (x))", "((", 0, 2, A_SYMBOL)
+          && role_of(L_C, "#define f (x)", " f ", 1, 1, A_CONSTANT));
+    CHECK("...# and ## in a macro, #ifdef NAME, defined()", role_of(L_C, "#define CAT(a, b) a ## b #a", "##", 0, 2, A_PREPROC)
+          && role_of(L_C, "#define CAT(a, b) a ## b #a", "#a", 0, 1, A_PREPROC) && role_of(L_C, "#ifdef DEBUG", "DEBUG", 0, 5, A_CONSTANT)
+          && role_of(L_C, "#if defined(DOS) && X > 2", "defined", 0, 7, A_PREPROC) && role_of(L_C, "#if defined(DOS) && X > 2", "&&", 0, 2, A_OPERATOR));
+    CHECK("#include: <file> and \"file\" are strings, with no escapes", role_of(L_C, "#include <stdio.h>", "<stdio.h>", 0, 9, A_STRING)
+          && role_of(L_C, "#include \"SRC\\DE.H\"", "\"SRC\\DE.H\"", 0, 10, A_STRING) && role_of(L_C, "#include \"x.h\" // y", "// y", 0, 4, A_COMMENT));
+    CHECK("labels, and goto's", role_of(L_C, "again:", "again", 0, 5, A_PREPROC) && role_of(L_C, "  done: return;", "done", 0, 4, A_PREPROC)
+          && role_of(L_C, "    goto again;", "again", 0, 5, A_PREPROC) && role_of(L_C, "default: break;", "default", 0, 7, A_KEYWORD)
+          && role_of(L_C, "    case RED: x = a ? b : c;", "b", 0, 1, A_TEXT) && role_of(L_CPP, "std::cout << x;", "std", 0, 3, A_TEXT)
+          && role_of(L_CPP, "public:", "public", 0, 6, A_KEYWORD));
+    CHECK("Pascal: WriteLn( is a function; := and + are operators", role_of(L_PASCAL, "x := y + 1; WriteLn('x');", "WriteLn", 0, 7, A_FUNCTION)
+          && role_of(L_PASCAL, "x := y + 1; WriteLn('x');", ":=", 0, 2, A_OPERATOR) && role_of(L_PASCAL, "x := y + 1; WriteLn('x');", "+", 0, 1, A_OPERATOR)
+          && role_of(L_PASCAL, "x := y + 1; WriteLn('x');", ";", 0, 1, A_SYMBOL) && role_of(L_PASCAL, "Draw (*no*)", "Draw", 0, 4, A_TEXT)
+          && role_of(L_PASCAL, "if p = nil then", "nil", 0, 3, A_CONSTANT));
+    CHECK("assembly: + in [bx+2] is an operator", role_of(L_ASM, "mov ax, [bx+2]", "+", 0, 1, A_OPERATOR)
+          && role_of(L_ASM, "mov ax, [bx+2]", "[", 0, 1, A_SYMBOL));
+    CHECK("BASIC and make: = is an operator", role_of(L_BASIC, "X = Y * 2", "*", 0, 1, A_OPERATOR)
+          && role_of(L_MAKE, "CC := gcc", ":=", 0, 2, A_OPERATOR));
+}
+
+/* WCAG 2's contrast ratio: (L1 + 0.05) / (L2 + 0.05), L each colour's
+ * relative luminance, from 1 (the same) to 21 (black on white). And
+ * CIE76's colour difference, in the Lab space: about 2.3 is the smallest
+ * an eye can tell apart; under 15 two colours are easily taken for one. */
+static double lin(int v)
+{
+    double c = v / 255.0;
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double lum(const unsigned char *c)
+{
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+}
+
+static double contrast(const unsigned char *a, const unsigned char *b)
+{
+    double x = lum(a), y = lum(b);
+    return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+}
+
+static void lab(const unsigned char *c, double *out)
+{
+    double r = lin(c[0]), g = lin(c[1]), b = lin(c[2]), v[3];
+    int i;
+    v[0] = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+    v[1] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    v[2] = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+    for (i = 0; i < 3; i++)
+        v[i] = v[i] > 0.008856 ? cbrt(v[i]) : 7.787 * v[i] + 16.0 / 116;
+    out[0] = 116 * v[1] - 16;
+    out[1] = 500 * (v[0] - v[1]);
+    out[2] = 200 * (v[1] - v[2]);
+}
+
+static double delta_e(const unsigned char *a, const unsigned char *b)
+{
+    double x[3], y[3];
+    lab(a, x);
+    lab(b, y);
+    return sqrt((x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) + (x[2] - y[2]) * (x[2] - y[2]));
+}
+
+static void test_syntax_contrast(void)
+{
+    /* The PC's own colours, as Borland blue shows them. */
+    static const unsigned char cga[48] = {
+        0, 0, 0, 0, 0, 170, 0, 170, 0, 0, 170, 170, 170, 0, 0, 170, 0, 170, 170, 85, 0, 170, 170, 170,
+        85, 85, 85, 85, 85, 255, 85, 255, 85, 85, 255, 255, 255, 85, 85, 255, 85, 255, 255, 255, 85, 255, 255, 255 };
+    static const int code[] = { A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, A_STRING, A_NUMBER, A_PREPROC, A_SYMBOL,
+                                A_FUNCTION, A_OPERATOR, A_CONSTANT, A_ESCAPE };
+    static const char *const names[] = { "text", "keyword", "type", "comment", "string", "number", "preprocessor",
+                                         "symbol", "function", "operator", "constant", "escape" };
+    /* Roles that stand side by side in code, and must look different. */
+    static const int near[][2] = {
+        { A_TEXT, A_KEYWORD }, { A_TEXT, A_TYPE }, { A_TEXT, A_COMMENT }, { A_TEXT, A_STRING }, { A_TEXT, A_NUMBER },
+        { A_TEXT, A_PREPROC }, { A_TEXT, A_SYMBOL }, { A_TEXT, A_FUNCTION }, { A_TEXT, A_OPERATOR }, { A_TEXT, A_CONSTANT },
+        { A_SYMBOL, A_FUNCTION }, { A_SYMBOL, A_KEYWORD }, { A_SYMBOL, A_STRING }, { A_SYMBOL, A_NUMBER }, { A_SYMBOL, A_TYPE },
+        { A_SYMBOL, A_OPERATOR }, { A_OPERATOR, A_NUMBER }, { A_OPERATOR, A_STRING }, { A_OPERATOR, A_FUNCTION },
+        { A_OPERATOR, A_TYPE }, { A_STRING, A_ESCAPE }, { A_KEYWORD, A_TYPE }, { A_KEYWORD, A_FUNCTION },
+        { A_TYPE, A_FUNCTION }, { A_FUNCTION, A_NUMBER }, { A_FUNCTION, A_CONSTANT }, { A_NUMBER, A_TYPE }, { A_CONSTANT, A_TYPE },
+    };
+    static const char *const pal_name[] = { "Borland blue", "Midnight", "Paper", "Solar" };
+    int t, i, low = 0, near_low = 0;
+    double worst = 99, worst_near = 999;
+    puts("Syntax colours: contrast on every palette");
+    unsetenv("DOSDEV_PALETTE");
+    for (t = 1; t <= 4; t++) {
+        const unsigned char *pal;
+        theme_set(t);
+        pal = t == 1 ? cga : t_pal;
+        for (i = 0; i < (int)(sizeof code / sizeof code[0]); i++) {
+            int a = attr[code[i]];
+            /* 3:1 is WCAG's least for large text, which a text-mode cell
+             * (an 8 by 16 character, blown up to fill the screen) is.
+             * Comments are read less closely: 2.5 is enough for them. */
+            double floor = code[i] == A_COMMENT ? 2.5 : 3.0, k = contrast(pal + 3 * (a & 15), pal + 3 * (a >> 4));
+            if (k < worst)
+                worst = k;
+            if (k < floor) {
+                low++;
+                printf("        %s: %s is %.2f:1 on its background\n", pal_name[t - 1], names[i], k);
+            }
+        }
+        for (i = 0; i < (int)(sizeof near / sizeof near[0]); i++) {
+            int a = attr[near[i][0]] & 15, b = attr[near[i][1]] & 15;
+            double d = delta_e(pal + 3 * a, pal + 3 * b);
+            if (d < worst_near)
+                worst_near = d;
+            if (d < 15) {
+                near_low++;
+                printf("        %s: roles %d and %d look alike (%.1f)\n", pal_name[t - 1], near[i][0], near[i][1], d);
+            }
+        }
+        if (t == 1)
+            CHECK("Borland blue: plain text is light grey, no longer yellow", attr[A_TEXT] == 0x17 && attr[A_FUNCTION] == 0x1E);
+    }
+    printf("        (lowest contrast %.2f:1, lowest difference between neighbours %.1f)\n", worst, worst_near);
+    CHECK("every syntax colour is at least 3:1 on its background (comments 2.5:1), on all four palettes", low == 0);
+    CHECK("...roles that stand side by side differ by 15 or more (CIE76)", near_low == 0);
+    CHECK("...and symbols are no longer drawn as plain text", (attr[A_SYMBOL] & 15) != (attr[A_TEXT] & 15));
+    theme_set(0);
 }
 
 static void test_cpp_symbols(void)
@@ -1750,13 +1963,13 @@ static void test_theme(void)
     t_pal_calls = t_pal_restores = 0;
     theme_set(0);
     CHECK("outside DOSDev: no palette call", t_pal_calls == 0);
-    CHECK("...and DE's own Borland blue", attr[A_TEXT] == 0x1E && attr[A_DIALOGHOT] == 0x7E);
+    CHECK("...and DE's own Borland blue", attr[A_TEXT] == 0x17 && attr[A_DIALOGHOT] == 0x7E);
 
     setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
     theme_set(0);
     CHECK("in DOSDev: its 16 colours are loaded", t_pal_calls == 1 && t_pal_set && t_pal[3] == 0x2e && t_pal[4] == 0x34
           && t_pal[5] == 0x40 && t_pal[45] == 0xec && t_pal[47] == 0xf4);
-    CHECK("...with the roles for a dark palette", attr[A_TEXT] == 0x1E && attr[A_DIALOGHOT] == 0x74);
+    CHECK("...with the roles for a dark palette", attr[A_TEXT] == 0x17 && attr[A_DIALOGHOT] == 0x74);
     theme_done();
     CHECK("...and put back when DE ends", t_pal_set == 0 && t_pal_restores == 1);
 
@@ -1776,7 +1989,7 @@ static void test_theme(void)
     setenv("DOSDEV_PALETTE", line, 1);
     theme_set(0);
     CHECK("a malformed DOSDEV_PALETTE: no palette call", t_pal_calls == 0);
-    CHECK("...and DE's own Borland blue", attr[A_TEXT] == 0x1E && attr[A_DIALOGHOT] == 0x7E);
+    CHECK("...and DE's own Borland blue", attr[A_TEXT] == 0x17 && attr[A_DIALOGHOT] == 0x7E);
 
     unsetenv("DOSDEV_PALETTE");
     theme_set(2);
@@ -2110,6 +2323,8 @@ int main(int argc, char **argv)
     test_symbols();
     test_libraries();
     test_cpp_language();
+    test_syntax_rules();
+    test_syntax_contrast();
     test_cpp_symbols();
     test_cpp_suggestions();
     test_cpp_build();

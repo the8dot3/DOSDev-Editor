@@ -7,7 +7,7 @@
  *   - the languages: enum L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH,
  *     L_MAKE, L_INI, L_CPP, L_COUNT, in that order (lang_name follows it);
  *   - the roles A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, A_STRING, A_NUMBER,
- *     A_PREPROC and A_SYMBOL;
+ *     A_PREPROC, A_SYMBOL, A_FUNCTION, A_OPERATOR, A_CONSTANT and A_ESCAPE;
  *   - void *xrealloc(void *p, size_t n), which does not return NULL, and
  *     const char *base_name(const char *path), the name after the last
  *     / or \;
@@ -412,6 +412,139 @@ static int one_of(const char *s, int n, const char *list)
     return 0;
 }
 
+/* Inside C's strings: s[i] is a \. Where its escape ends (\n, \\, \x1B,
+ * \033, \u00e9), or i if it is not one. */
+static int c_escape(const char *s, int n, int i)
+{
+    int c, k, most;
+    if (i + 1 >= n)
+        return i;
+    c = (unsigned char)s[i + 1];
+    if (c && strchr("abfnrtve\\'\"?", c))
+        return i + 2;
+    if (c >= '0' && c <= '7') {
+        for (k = i + 1; k < n && k < i + 4 && s[k] >= '0' && s[k] <= '7'; k++)
+            ;
+        return k;
+    }
+    if (c == 'x') {
+        for (k = i + 2; k < n && isxdigit((unsigned char)s[k]); k++)
+            ;
+        return k > i + 2 ? k : i;
+    }
+    if (c == 'u' || c == 'U') {
+        most = c == 'u' ? 4 : 8;
+        for (k = i + 2; k < n && k < i + 2 + most && isxdigit((unsigned char)s[k]); k++)
+            ;
+        return k == i + 2 + most ? k : i;
+    }
+    return i;
+}
+
+/* s[i] is a % in a string: where a printf conversion that starts there
+ * ends (%d, %-5.2f, %*s, %lu, %%), or i if it is not one. Strict on
+ * purpose: a space is not taken as a flag, so "100% sure" is no %s. */
+static int c_conversion(const char *s, int n, int i)
+{
+    int k = i + 1;
+    if (k < n && s[k] == '%')
+        return k + 1;
+    while (k < n && s[k] && strchr("-+#0", s[k]))
+        k++;
+    if (k < n && s[k] == '*')
+        k++;
+    else
+        while (k < n && isdigit((unsigned char)s[k]))
+            k++;
+    if (k < n && s[k] == '.') {
+        k++;
+        if (k < n && s[k] == '*')
+            k++;
+        else
+            while (k < n && isdigit((unsigned char)s[k]))
+                k++;
+    }
+    if (k + 1 < n && ((s[k] == 'h' && s[k + 1] == 'h') || (s[k] == 'l' && s[k + 1] == 'l')))
+        k += 2;
+    else if (k < n && s[k] && strchr("hlLzjt", s[k]))
+        k++;
+    if (k < n && s[k] && strchr("diouxXfFeEgGaAcspn", s[k]))
+        return k + 1;
+    return i;
+}
+
+/* A C string or character, its quote at s[q], up to (not including) e:
+ * its escapes, and in a "string" its conversions, are A_ESCAPE. */
+static void c_escapes(const char *s, int q, int e, unsigned char *role)
+{
+    int k = q + 1, x;
+    if (e > k && s[e - 1] == s[q])
+        e--;                        /* the closing quote */
+    while (k < e) {
+        if (s[k] == '\\') {
+            x = c_escape(s, e, k);
+            if (x > k)
+                paint(role, k, x, A_ESCAPE);
+            k = x > k ? x : k + 2;
+        } else if (s[k] == '%' && s[q] == '"') {
+            x = c_conversion(s, e, k);
+            if (x > k)
+                paint(role, k, x, A_ESCAPE);
+            k = x > k ? x : k + 1;
+        } else
+            k++;
+    }
+}
+
+/* A name of two or more capitals, digits and _, with a capital in it:
+ * a macro or an enum's value, as C programmers write them. */
+static int all_caps(const char *s, int n)
+{
+    int i, cap = 0;
+    if (n < 2)
+        return 0;
+    for (i = 0; i < n; i++) {
+        if (isupper((unsigned char)s[i]))
+            cap = 1;
+        else if (!isdigit((unsigned char)s[i]) && s[i] != '_')
+            return 0;
+    }
+    return cap;
+}
+
+/* What a C or C++ name is that is in no word list: a type (it ends in _t,
+ * or comes after struct, union, enum, class or typename: tag), a label
+ * (first on the line, then one :, or after goto), a constant, or a
+ * function (a ( follows). Otherwise plain text. */
+static int c_name(const char *s, int n, int i, int j, int lead, int tag, int go)
+{
+    int k = j;
+    while (k < n && (s[k] == ' ' || s[k] == '\t'))
+        k++;
+    if (tag)
+        return A_TYPE;
+    if (go || (lead && k < n && s[k] == ':' && (k + 1 >= n || s[k + 1] != ':')))
+        return A_PREPROC;
+    if (all_caps(s + i, j - i))
+        return A_CONSTANT;
+    if (j - i > 2 && s[j - 2] == '_' && s[j - 1] == 't')
+        return A_TYPE;
+    if (k < n && s[k] == '(')
+        return A_FUNCTION;
+    return A_TEXT;
+}
+
+/* Brackets and separators are symbols; the rest of C's punctuation is
+ * operators (. and -> too). */
+static int c_punct(int c)
+{
+    if (c && strchr("(){}[];,", c))
+        return A_SYMBOL;
+    if (c && strchr("+-*/%=<>!&|^~?:.", c))
+        return A_OPERATOR;
+    return A_TEXT;
+}
+
 static const char *C_KEYWORDS =
     " auto break case const continue default do else enum extern for goto if inline"
     " register restrict return sizeof static struct switch typedef union volatile while"
@@ -446,6 +579,8 @@ static const char *CPP_CONSTS = " nullptr true false NULL TRUE FALSE EOF ";
 static int syn_c(const char *s, int n, int state, unsigned char *role, int cpp)
 {
     int i = 0, j, first = 1, lang = cpp ? L_CPP : L_C;
+    int tag = 0, go = 0, was_tag, was_go, was_name, lead, k;   /* the word before was struct (...) or goto */
+    int pp = 0, name = 0;           /* a # line; the next word is the name it defines */
     if (state == S_CCOMMENT) {
         for (j = 0; j + 1 < n && !(s[j] == '*' && s[j + 1] == '/'); j++)
             ;
@@ -487,36 +622,46 @@ static int syn_c(const char *s, int n, int state, unsigned char *role, int cpp)
             j = i + 1;
             while (j < n && (s[j] == ' ' || s[j] == '\t'))
                 j++;
+            k = j;
             while (j < n && is_word(s[j]))
                 j++;
+            name = one_of(s + k, j - k, " define undef ifdef ifndef ");
             paint(role, i, j, A_PREPROC);
             i = j;
             while (i < n && (s[i] == ' ' || s[i] == '\t'))
                 role[i++] = A_TEXT;
-            if (i < n && s[i] == '<') {
-                for (j = i; j < n && s[j] != '>'; j++)
+            if (i < n && (s[i] == '<' || (s[i] == '"' && j - k == 7 && !memcmp(s + k, "include", 7)))) {
+                for (j = i + 1; j < n && s[j] != (s[i] == '<' ? '>' : '"'); j++)
                     ;
                 j = j < n ? j + 1 : n;
-                paint(role, i, j, A_STRING);
+                paint(role, i, j, A_STRING);  /* a file's name: a \ in it is no escape */
                 i = j;
             }
             first = 0;
+            pp = 1;
             continue;
         }
-        if (c != ' ' && c != '\t')
-            first = 0;
+        if (c == ' ' || c == '\t') {
+            i++;
+            continue;
+        }
+        lead = first;
+        first = 0;
+        was_tag = tag;
+        was_go = go;
+        was_name = name;
+        tag = go = name = 0;
         if (c == '"' || c == '\'') {
             j = quoted(s, n, i, 1);
-            if (cpp)
-                j = suffix(s, n, j);
-            paint(role, i, j, A_STRING);
-            i = j;
+            k = cpp ? suffix(s, n, j) : j;
+            paint(role, i, k, A_STRING);
+            c_escapes(s, i, j, role);
+            i = k;
         } else if (isdigit(c) || (c == '.' && i + 1 < n && isdigit((unsigned char)s[i + 1]))) {
             j = c_number(s, n, i, cpp);
             paint(role, i, j, A_NUMBER);
             i = j;
         } else if (is_start(c)) {
-            int k;
             for (j = i; j < n && is_word(s[j]); j++)
                 ;
             if (cpp && j < n && s[j] == '"' && one_of(s + i, j - i, " R LR uR UR u8R ")
@@ -530,15 +675,26 @@ static int syn_c(const char *s, int n, int state, unsigned char *role, int cpp)
                 paint(role, i, e, A_STRING);
                 i = e;
             } else if (cpp && j < n && (s[j] == '"' || s[j] == '\'') && one_of(s + i, j - i, " L u U u8 ")) {
-                k = suffix(s, n, quoted(s, n, j, 1));       /* L"wide", u8"text" */
+                int e = quoted(s, n, j, 1);
+                k = suffix(s, n, e);       /* L"wide", u8"text" */
                 paint(role, i, k, A_STRING);
+                c_escapes(s, j, e, role);
                 i = k;
             } else {
-                paint(role, i, j, word_role(lang, s + i, j - i));
+                int r = word_role(lang, s + i, j - i);
+                if (was_name)
+                    r = j < n && s[j] == '(' ? A_FUNCTION : A_CONSTANT;   /* #define NAME, NAME( */
+                else if (pp && j - i == 7 && !memcmp(s + i, "defined", 7))
+                    r = A_PREPROC;
+                else if (r == A_TEXT)
+                    r = c_name(s, n, i, j, lead, was_tag, was_go);
+                tag = r == A_KEYWORD && one_of(s + i, j - i, " struct union enum class typename ");
+                go = r == A_KEYWORD && j - i == 4 && !memcmp(s + i, "goto", 4);
+                paint(role, i, j, r);
                 i = j;
             }
         } else {
-            role[i++] = (unsigned char)(strchr("(){}[];,", c) && c ? A_SYMBOL : A_TEXT);
+            role[i++] = (unsigned char)(pp && c == '#' ? A_PREPROC : c_punct(c));   /* # and ## in a macro */
         }
     }
     return S_NORMAL;
@@ -594,7 +750,7 @@ static int syn_asm(const char *s, int n, unsigned char *role)
                 paint(role, i, j, word_role(L_ASM, s + i, j - i));
             i = j < n && s[j] == ':' ? j + 1 : j;
         } else {
-            role[i++] = (unsigned char)(strchr("[](),+-*:", c) && c ? A_SYMBOL : A_TEXT);
+            role[i++] = (unsigned char)(c && strchr("[](),:", c) ? A_SYMBOL : c && strchr("+-*/", c) ? A_OPERATOR : A_TEXT);
         }
     }
     return S_NORMAL;
@@ -656,12 +812,21 @@ static int syn_pascal(const char *s, int n, int state, unsigned char *role)
                 paint(role, i, j, A_NUMBER);
                 i = j;
             } else if (is_start(c)) {
+                int r, k;
                 for (j = i; j < n && is_word(s[j]); j++)
                     ;
-                paint(role, i, j, word_role(L_PASCAL, s + i, j - i));
+                for (k = j; k < n && (s[k] == ' ' || s[k] == '\t'); k++)
+                    ;
+                r = word_role(L_PASCAL, s + i, j - i);
+                if (r == A_TEXT && k < n && s[k] == '(' && (k + 1 >= n || s[k + 1] != '*'))
+                    r = A_FUNCTION;            /* WriteLn(, procedure Draw( */
+                paint(role, i, j, r);
                 i = j;
+            } else if (c == ':' && i + 1 < n && s[i + 1] == '=') {
+                paint(role, i, i + 2, A_OPERATOR);
+                i += 2;
             } else {
-                role[i++] = (unsigned char)(strchr("()[];,:", c) && c ? A_SYMBOL : A_TEXT);
+                role[i++] = (unsigned char)(c && strchr("()[];,:", c) ? A_SYMBOL : c && strchr("+-*/=<>^@.", c) ? A_OPERATOR : A_TEXT);
             }
         }
     }
@@ -703,7 +868,7 @@ static int syn_basic(const char *s, int n, unsigned char *role)
             paint(role, i, j, word_role(L_BASIC, s + i, j - i));
             i = j;
         } else {
-            role[i++] = (unsigned char)(strchr("(),;:", c) && c ? A_SYMBOL : A_TEXT);
+            role[i++] = (unsigned char)(c && strchr("(),;:", c) ? A_SYMBOL : c && strchr("+-*/\\^=<>", c) ? A_OPERATOR : A_TEXT);
         }
     }
     return S_NORMAL;
@@ -807,7 +972,7 @@ static int syn_make(const char *s, int n, unsigned char *role)
             paint(role, i, j, word_role(L_MAKE, s + i, j - i));
             i = j;
         } else {
-            role[i++] = (unsigned char)(strchr("=:+?", c) && c ? A_SYMBOL : A_TEXT);
+            role[i++] = (unsigned char)(c && strchr("=:+?", c) ? A_OPERATOR : A_TEXT);   /* = := += ?= */
         }
     }
     return S_NORMAL;
@@ -889,12 +1054,12 @@ static void keys_lists(int lang, KeyTable *k, int count_only)
     case L_C:
         keys_add(k, C_KEYWORDS, A_KEYWORD, count_only);
         keys_add(k, C_TYPES, A_TYPE, count_only);
-        keys_add(k, C_CONSTS, A_NUMBER, count_only);
+        keys_add(k, C_CONSTS, A_CONSTANT, count_only);
         break;
     case L_CPP:
         keys_add(k, CPP_KEYWORDS, A_KEYWORD, count_only);
         keys_add(k, CPP_TYPES, A_TYPE, count_only);
-        keys_add(k, CPP_CONSTS, A_NUMBER, count_only);
+        keys_add(k, CPP_CONSTS, A_CONSTANT, count_only);
         break;
     case L_ASM:
         keys_add(k, ASM_OPS, A_KEYWORD, count_only);
@@ -904,7 +1069,7 @@ static void keys_lists(int lang, KeyTable *k, int count_only)
     case L_PASCAL:
         keys_add(k, PAS_KEYWORDS, A_KEYWORD, count_only);
         keys_add(k, PAS_TYPES, A_TYPE, count_only);
-        keys_add(k, PAS_CONSTS, A_NUMBER, count_only);
+        keys_add(k, PAS_CONSTS, A_CONSTANT, count_only);
         break;
     case L_BASIC:
         keys_add(k, BAS_KEYWORDS, A_KEYWORD, count_only);
