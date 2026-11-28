@@ -2,6 +2,14 @@
 
 ## 0.8
 
+- Two views side by side: Window > Split (`Ctrl-\`) and Window > Other
+  view (`Alt-F6`). Each view has its own file, cursor, scroll and
+  selection, its own line numbers, scroll bar and marks; the one you type
+  in has the double frame. A click in the other view moves there. F6,
+  opening, F8, F12 and the lists act in the view you are in. With one
+  file in both, what you type in one shows in the other, whose cursor
+  stays on its text. Each view needs 38 columns: 80 columns split, and a
+  screen made narrower ends the split. Not kept between runs yet.
 - More colours for C and C++, so a page is no longer mostly one colour.
   A name followed by `(` is a function, whether called or defined. `+ - *
   / % = < > ! & | ^ ~ ? :`, `.` and `->` are operators. Names of two or

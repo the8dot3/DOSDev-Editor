@@ -362,6 +362,20 @@ Each file has its own window; up to 16 can be open.
   Ctrl-W     Close the file, asking first about changes.
   F6         The next file; Shift-F6, the one before.
   Alt-1..9   File 1 to 9. The Window menu lists them all.
+  Ctrl-\     Split: two views side by side; Ctrl-\ again, one.
+  Alt-F6     The other view.
+
+Two views show two files side by side, or two places in one file.
+Window > Split (Ctrl-\) makes them, both on the file you are in; the
+view you type in has the double frame. Alt-F6 (Window > Other view),
+or a click in the other view, moves you there. Each view has its own
+cursor, scroll and selection; F6, Ctrl-O, F8, F12 and the lists change
+the file in the view you are in only. With one file in both views,
+what you type in one shows in the other at once, and the other view's
+cursor stays on its own text. Closing the file the other view shows
+gives it another open file. Each view needs 38 columns for its text
+and line numbers, so splitting needs a screen 80 columns wide or more;
+on a screen made narrower (Options > Screen size) the split ends.
 
 File > Save as saves under another name; Save all saves every file
 with changes.
@@ -474,6 +488,7 @@ Keys at a glance
   F7 Messages       F8 Next message       Shift-F8 Message before
   Ctrl-L Symbols    F12 Definition        Alt-Left Back
   Ctrl-Shift-F Find in files
+  Ctrl-\ Split      Alt-F6 Other view
 
 Speed
 -----
@@ -517,6 +532,7 @@ How DE works
   BUFFER.C   A file's lines, undo and redo, loading and saving
   SYNTAX.C   Syntax colours
   SCREEN.C   The screen and the colour themes
+  VIEW.C     Two views side by side
   DOS.C      The DOS side: the screen, keyboard and mouse
   DE.H       What they share
   MANUAL.H   This manual, made from DE.TXT by make
