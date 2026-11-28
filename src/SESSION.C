@@ -62,7 +62,7 @@ static int exists(const char *path)
     return f != NULL;
 }
 
-static int clamp(long v, int lo, int hi)
+static int clamp(long v, long lo, long hi)
 {
     return v < lo ? lo : v > hi ? hi : (int)v;
 }
@@ -111,7 +111,20 @@ void session_save(void)
         if (!b->path[0])
             continue;                      /* untitled: nothing to open again */
         plat_fullpath(b->path, full);
-        fprintf(f, "file = %s\n", short_path(full));
+        {
+            /* the name as the file was opened (DOS gives the full path in
+             * lower case), so its title comes back the same */
+            char *sp = (char *)short_path(full), *bn = (char *)base_name(sp);
+            const char *was = base_name(b->path);
+            size_t k;
+            if (strlen(bn) == strlen(was)) {
+                for (k = 0; bn[k] && same_char((unsigned char)bn[k], (unsigned char)was[k]); k++)
+                    ;
+                if (!bn[k])
+                    memcpy(bn, was, k);
+            }
+            fprintf(f, "file = %s\n", sp);
+        }
         put_place(f, "", b->cy, b->cx, b->top);
         k++;
         if (i == cur)
@@ -129,11 +142,28 @@ void session_save(void)
     fclose(f);
 }
 
-int session_load(void)
+/* A file's line, column and top line, as read: put into the buffer, in
+ * range, only when its block of lines has ended, so the order of the
+ * lines in DE.SES doesn't matter. Numbers are 1-based, 0: not given. */
+typedef struct { long line, column, top; } Spot;
+
+static void apply(Buffer *b, const Spot *s)
+{
+    if (!b)
+        return;
+    b->cy = clamp(s->line - 1, 0, b->n - 1);
+    b->cx = clamp(s->column - 1, 0, b->ln[b->cy].len);
+    b->top = clamp(s->top - 1, 0, b->n - 1);
+    b->want = b->cx;
+}
+
+/* room: how many files it may open (one is kept for a file named on
+ * the command line). */
+static int load(int room)
 {
     char name[DE_PATH], line[DE_PATH + 32], full[DE_PATH];
     Buffer *opened[MAXSES + 1];        /* by its number in the session (from 1); NULL: not there */
-    Place other;
+    Spot spot, other;
     FILE *f;
     int n = 0, current = 0, want_split = 0, want_active = 0, other_n = 0, count = 0, i;
     if (!ses_dir[0] || !opt_session)
@@ -145,6 +175,7 @@ int session_load(void)
         fclose(f);
         return 0;                          /* not a session: left alone */
     }
+    memset(&spot, 0, sizeof spot);
     memset(&other, 0, sizeof other);
     memset(opened, 0, sizeof opened);
     while (fgets(line, sizeof line, f)) {
@@ -161,12 +192,16 @@ int session_load(void)
             ;
         *e = 0;
         v = strtol(val, NULL, 10);
+        if (v < 0 || v > 1000000000L)
+            v = 0;                         /* (before any arithmetic: LONG_MIN - 1 is no number) */
         if (!strcmp(key, "file")) {
             Buffer *b = NULL;
+            apply(n ? opened[n] : NULL, &spot);   /* the file before is complete */
+            memset(&spot, 0, sizeof spot);
             if (n == MAXSES)
                 break;
             n++;
-            if (val[0]) {
+            if (val[0] && count < room) {
                 int abs = val[0] == '/' || val[0] == '\\' || val[1] == ':';
                 if (abs)
                     snprintf(full, sizeof full, "%s", val);
@@ -178,12 +213,12 @@ int session_load(void)
                 }
             }
             opened[n] = b;
-        } else if (n && opened[n] && !strcmp(key, "line"))
-            opened[n]->cy = clamp(v - 1, 0, opened[n]->n - 1);
-        else if (n && opened[n] && !strcmp(key, "column"))
-            opened[n]->cx = clamp(v - 1, 0, opened[n]->ln[opened[n]->cy].len);
-        else if (n && opened[n] && !strcmp(key, "top"))
-            opened[n]->top = clamp(v - 1, 0, opened[n]->n - 1);
+        } else if (!strcmp(key, "line"))
+            spot.line = v;
+        else if (!strcmp(key, "column"))
+            spot.column = v;
+        else if (!strcmp(key, "top"))
+            spot.top = v;
         else if (!strcmp(key, "current"))
             current = clamp(v, 0, MAXSES);
         else if (!strcmp(key, "split"))
@@ -193,25 +228,33 @@ int session_load(void)
         else if (!strcmp(key, "other"))
             other_n = clamp(v, 0, MAXSES);
         else if (!strcmp(key, "other_line"))
-            other.cy = clamp(v - 1, 0, 1 << 30);
+            other.line = v;
         else if (!strcmp(key, "other_column"))
-            other.cx = clamp(v - 1, 0, 1 << 30);
+            other.column = v;
         else if (!strcmp(key, "other_top"))
-            other.top = clamp(v - 1, 0, 1 << 30);
+            other.top = v;
     }
     fclose(f);
+    apply(n ? opened[n] : NULL, &spot);
     for (i = 0; i < nfiles; i++)
         if (current && files[i] == opened[current])
             cur = i;
     if (want_split && other_n && opened[other_n]) {
         Buffer *ob = opened[other_n];
-        other.cy = clamp(other.cy, 0, ob->n - 1);
-        other.cx = clamp(other.cx, 0, ob->ln[other.cy].len);
-        other.top = clamp(other.top, 0, ob->n - 1);
-        other.want = other.cx;
-        view_restore(ob, &other, want_active);
+        Place p;
+        memset(&p, 0, sizeof p);
+        p.cy = clamp(other.line - 1, 0, ob->n - 1);
+        p.cx = clamp(other.column - 1, 0, ob->ln[p.cy].len);
+        p.top = clamp(other.top - 1, 0, ob->n - 1);
+        p.want = p.cx;
+        view_restore(ob, &p, want_active);
     }
     return count;
+}
+
+int session_load(void)
+{
+    return load(MAXSES);
 }
 
 /* At the start: the session of the project DE starts in, if any and if
@@ -220,5 +263,5 @@ int session_load(void)
 void session_start(const char *named)
 {
     session_find(named);
-    session_load();
+    load(named ? MAXSES - 1 : MAXSES);     /* a place kept for the file named */
 }

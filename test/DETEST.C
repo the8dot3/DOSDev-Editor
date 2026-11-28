@@ -2821,6 +2821,56 @@ static void test_sessions(void)
     CHECK("...and nonsense inside one is brought into range or skipped", i == 2 && a && a->cy == 0 && a->cx == 0
           && a->top <= a->n - 1 && open_named("B.C")->cy == 4 && !split);
 
+    /* the review's cases: a column for one line, then a shorter line; numbers at the ends of long */
+    {
+        static char big[3100];
+        memset(big, 'x', 3000);
+        strcpy(big + 3000, "\ny\n");
+        write_file("SPROJ/LONG.C", big, -1);
+        write_file("SPROJ/DE.SES", "# DE session\nfile = LONG.C\nline = 1\ncolumn = 2900\nline = 2\n"
+                   "file = SRC/A.C\nline = -9223372036854775808\ncolumn = -2147483648\ntop = 9223372036854775807\n"
+                   "split = 1\nother = 1\nother_line = 1\nother_column = 2999\nother_line = 2\n", -1);
+        fresh();
+        session_find(path("SPROJ/SRC/B.C"));
+        i = session_load();
+        c = open_named("LONG.C");
+        a = open_named("A.C");
+        CHECK("a column given for a long line, then a shorter line: the column fits the line it ends on",
+              i == 2 && c && c->cy == 1 && c->cx <= c->ln[1].len && a && a->cy == 0 && a->cx == 0 && a->top >= 0 && a->top < a->n);
+        CHECK("...and so for the other view", split && view_other_place()->cy == 1 && view_other_place()->cx <= 1);
+        run();
+        CHECK("...and it is drawn without reading past a line", ed_paint_check());
+    }
+    /* sixteen files in the session and one more named: it still opens */
+    {
+        char ses[4000], name[40];
+        strcpy(ses, "# DE session\n");
+        for (i = 0; i < MAXFILES; i++) {
+            snprintf(name, sizeof name, "SPROJ/M%02d.C", i);
+            write_file(name, "int m;\n", -1);
+            snprintf(name, sizeof name, "file = M%02d.C\n", i);
+            strcat(ses, name);
+        }
+        write_file("SPROJ/DE.SES", ses, -1);
+        write_file("SPROJ/NAMED.C", "int named;\n", -1);
+        fresh();
+        session_start(path("SPROJ/NAMED.C"));
+        CHECK("sixteen files in the session and a file named: one place kept for it", nfiles == MAXFILES - 1
+              && ed_open(path("SPROJ/NAMED.C"), 0) == 0 && strstr(files[cur]->path, "NAMED.C"));
+        fresh();
+        session_start(NULL);
+        session_find(path("SPROJ/SRC/B.C"));
+        CHECK("...and with none named, all sixteen", session_load() == MAXFILES);
+    }
+    /* the case a file was opened with is the case it is saved with */
+    write_file("SPROJ/Mixed.C", "int mixed;\n", -1);
+    fresh();
+    session_find(path("SPROJ/Mixed.C"));
+    ed_open(path("SPROJ/Mixed.C"), 0);
+    session_save();
+    CHECK("a file's name is kept in the case it was opened with", ses_has("file = Mixed.C\n"));
+    write_file("SPROJ/DE.SES", "# DE session\nfile = SRC/B.C\n", -1);
+
     /* started with a file named: the session's files too, then that one in front */
     ed_open(path("SPROJ/SRC/B.C"), 0);
     keys(1, DK_F6);

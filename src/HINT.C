@@ -19,7 +19,8 @@
 int opt_hints = 1;
 int hint_lookups;                      /* names looked for: the tests see it stays put */
 
-#define BACK 20                        /* lines looked back for the ( */
+#define BACK 20                        /* lines looked at for the (: the cursor's and 19 above */
+#define LONGEST 2000                   /* a line longer than this gets no hint */
 #define SIG SIG_MAX
 
 /* ---- the call the cursor is in ------------------------------------------------ */
@@ -50,7 +51,10 @@ static int open_paren(Buffer *b, int *pl, int *pc, int *arg)
     for (l = b->cy; l >= 0 && l > b->cy - BACK; l--) {
         const char *s = b->ln[l].s;
         colour(b, l);
-        for (i = (l == b->cy ? b->cx : b->ln[l].len) - 1; i >= 0; i--) {
+        if (b->ln[l].len > LONGEST)
+            return 0;                      /* a line this long: no hint, no work */
+        i = l == b->cy && b->cx < b->ln[l].len ? b->cx : b->ln[l].len;
+        for (i--; i >= 0; i--) {
             int c = (unsigned char)s[i], r = role[i];
             if (r == A_COMMENT || r == A_STRING || r == A_ESCAPE)
                 continue;
