@@ -146,6 +146,7 @@ static void fresh(void)
 {
     int i;
     msgs_clear(NULL);
+    view_init();                 /* (one view: the files go one by one, the others already freed) */
     for (i = 0; i < nfiles; i++)
         buf_free(files[i]);
     nfiles = 0;
@@ -421,7 +422,7 @@ static void test_menus_dialogs_files(void)
     CHECK("Alt-O, Enter: the first option (line numbers) turns off", opt_numbers == 0);
     keys(2, DK_F10, DK_RIGHT);
     keys(4, DK_RIGHT, DK_RIGHT, DK_RIGHT, DK_RIGHT);
-    keys(6, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);
+    keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);
     keys(1, DK_ENTER);
     run();
     CHECK("F10, arrows, Enter: the colours change", theme == 1);
@@ -563,7 +564,7 @@ static void test_suggestions(void)
     keys(1, DK_TAB);
     type("(\"%d\", ");
     run();
-    CHECK("inside its brackets, the status line shows it", strstr(row_text(24), "int printf(const char *format, ...);") != NULL);
+    CHECK("inside its brackets, the status line shows it", strstr(row_text(24), "int printf(const char *format, ...)") != NULL);
     keys(2, DK_END, DK_ENTER);
     type("// cou");
     run();
@@ -964,7 +965,7 @@ static void test_speed(void)
     CHECK("Options: fast key repeat, off", !opt_fastkeys && t_repeat == 0);
     keys(1, KM_ALT | 'O');
     run();
-    CHECK("...the menu says so", t_snapped && strstr(snap_row(10), "[ ] Fast key repeat"));
+    CHECK("...the menu says so", t_snapped && strstr(snap_row(11), "[ ] Fast key repeat"));
     keys(1, KM_ALT | 'O');
     key('k');
     run();
@@ -1613,7 +1614,7 @@ static void test_cpp_suggestions(void)
     keys(2, KM_CTRL | 'A', DK_DEL);
     type("std::sort(v.begin(), ");
     run();
-    CHECK("inside std::sort's brackets, the status line shows it", strstr(row_text(24), "void sort(RandomIt first, RandomIt last);"));
+    CHECK("inside std::sort's brackets, the status line shows it", strstr(row_text(24), "void sort(RandomIt first, RandomIt last)"));
     keys(2, KM_CTRL | 'A', DK_DEL);
     type("s.find(");
     run();
@@ -2580,6 +2581,149 @@ static void test_views(void)
     fresh();
 }
 
+/* ---- function hints ------------------------------------------------------------ */
+
+extern int hint_lookups;
+
+/* The hint for the cursor's place: its text, and the current argument in it. */
+static const char *hint_of(char *arg, int size)
+{
+    int from, to;
+    const char *where, *h = hint_now(files[cur], &from, &to, &where);
+    arg[0] = 0;
+    if (h && from >= 0)
+        snprintf(arg, size, "%.*s", to - from, h + from);
+    return h;
+}
+
+static void at_end_of(const char *text)
+{
+    Buffer *b = files[cur];
+    int l;
+    for (l = 0; l < b->n; l++) {
+        char *p = strstr(b->ln[l].s, text);
+        if (p) {
+            b->cy = l;
+            b->cx = (int)(p - b->ln[l].s) + (int)strlen(text);
+            return;
+        }
+    }
+    printf("        [%s] is not in the file\n", text);
+}
+
+static void test_hints(void)
+{
+    char arg[200], out[200];
+    const char *h;
+    int f, t, n;
+    puts("Function hints");
+    fresh();
+    write_file("HOTHER.C", "/* drawing */\nvoid draw(int x, int y,\n          const char *s);\n", -1);
+    write_file("HMAIN.C",
+        "#include <stdio.h>\n"
+        "int main(void)\n"
+        "{\n"
+        "    total(1, 2);\n"
+        "    printf(\"a, b (c\", x);\n"
+        "    memcpy(d, f(a, b), n);\n"
+        "    memcpy(d, /* a, b */ s, n);\n"
+        "    if (x > 2) y = 1;\n"
+        "    while (y) n = sizeof(int);\n"
+        "    UNKNOWN(1, 2);\n"
+        "    printf(\"%d %d\",\n"
+        "           first,\n"
+        "           second);\n"
+        "    draw(1, 2, \"s\");\n"
+        "    fp = fopen(name, \"r\");\n"
+        "}\n"
+        "/* later */\n"
+        "static int total(int a, int b)\n"
+        "{\n"
+        "    return a + b;\n"
+        "}\n", -1);
+    ed_open(path("HOTHER.C"), 0);
+    ed_open(path("HMAIN.C"), 0);
+    at_end_of("total(1, 2");
+    keys(2, DK_RIGHT, DK_LEFT);        /* (a key: the last test's message goes) */
+    run();
+    h = hint_of(arg, sizeof arg);
+    CHECK("a function defined later in the file: its signature, the argument marked", h && !strcmp(h, "static int total(int a, int b)")
+          && !strcmp(arg, "int b"));
+    run();
+    CHECK("...on the status line, the argument in the keys' colour", strstr(row_text(24), "static int total(int a, int b)")
+          && attr_at(24, col_of(24, "int b")) == attr[A_STATUSKEY] && attr_at(24, col_of(24, "int a")) == attr[A_STATUS]);
+    n = hint_lookups;
+    at_end_of("total(");
+    h = hint_of(arg, sizeof arg);
+    CHECK("...the first argument at the (; and the name is not looked for again", h && !strcmp(arg, "int a") && hint_lookups == n);
+    at_end_of("draw(1, ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("in another open file, over two lines", h && !strcmp(h, "void draw(int x, int y, const char *s)") && !strcmp(arg, "int y"));
+    at_end_of("printf(\"a, b (c\", ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("from the reference: printf; a string's commas and brackets don't count", h && strstr(h, "printf(") && !strcmp(arg, "..."));
+    at_end_of("memcpy(d, f(a, b), ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("memcpy: a call inside the call doesn't count", h && strstr(h, "memcpy(") && strstr(arg, "size_t"));
+    at_end_of("memcpy(d, /* a, b */ ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("...nor a comment", h && strstr(arg, "from"));
+    at_end_of("fopen(name, ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("fopen", h && strstr(h, "FILE *fopen(") && strstr(arg, "mode"));
+    at_end_of("           first,");
+    files[cur]->cx = 11;
+    h = hint_of(arg, sizeof arg);
+    CHECK("a call over several lines: its ( found lines above", h && strstr(h, "printf(") && !strcmp(arg, "..."));
+    at_end_of("if (x");
+    CHECK("nothing for if (", !hint_of(arg, sizeof arg));
+    at_end_of("while (y");
+    CHECK("...while (", !hint_of(arg, sizeof arg));
+    at_end_of("sizeof(in");
+    CHECK("...sizeof(", !hint_of(arg, sizeof arg));
+    at_end_of("UNKNOWN(1, ");
+    CHECK("...or a name nothing is known of", !hint_of(arg, sizeof arg));
+    at_end_of("return a");
+    CHECK("...or outside any call", !hint_of(arg, sizeof arg));
+
+    {
+        const char *lng = "long_function_name(int first_argument, const char *second_argument, double third_one)";
+        int at = (int)(strstr(lng, "double") - lng);
+        hint_fit(lng, at, at + 16, 30, out, &f, &t);
+    }
+    CHECK("a long signature is cut to the width, the current argument kept", (int)strlen(out) <= 30 && strstr(out, "double third_one")
+          && t - f == 16 && !strncmp(out + f, "double third_one", 16) && strstr(out, "..."));
+    hint_fit("f(int a, int b)", 2, 7, 30, out, &f, &t);
+    CHECK("...and a short one is left as it is", !strcmp(out, "f(int a, int b)") && f == 2 && t == 7);
+
+    /* a header the file includes, not open */
+    mkdir(path("HPROJ"), 0777);
+    write_file("HPROJ/project.ini", "[project]\nname = Hints\n", -1);
+    write_file("HPROJ/GAME.H", "/* the game */\nint spawn(int kind, int lane);\n", -1);
+    write_file("HPROJ/MAIN.C", "#include \"GAME.H\"\nvoid go(void)\n{\n    spawn(3, 4);\n}\n", -1);
+    ed_open(path("HPROJ/MAIN.C"), 0);
+    at_end_of("spawn(3, ");
+    {
+        int from, to;
+        const char *where;
+        h = hint_now(files[cur], &from, &to, &where);
+        CHECK("in a header the file includes: the prototype, and where it is", h && !strcmp(h, "int spawn(int kind, int lane)")
+              && where && strstr(where, "GAME.H"));
+    }
+    /* both views */
+    keys(1, KM_CTRL | '\\');
+    keys(1, KM_ALT | DK_F6);
+    run();
+    at_end_of("spawn(");
+    run();
+    CHECK("in the other view of a split too", split && active == 1 && strstr(row_text(24), "int spawn(int kind, int lane)"));
+    opt_hints = 0;
+    run();
+    CHECK("Options: hints off, none shown", !strstr(row_text(24), "int spawn("));
+    opt_hints = 1;
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2648,6 +2792,7 @@ int main(int argc, char **argv)
     test_big_and_memory();
     test_screen_sizes();
     test_views();
+    test_hints();
     test_check_switch();
     test_random();
     test_raw_table_full();

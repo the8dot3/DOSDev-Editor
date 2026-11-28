@@ -499,6 +499,7 @@ static int save_file(int i, int as)
             return 0;
     }
     r = buf_save(b, p);
+    hint_reset();               /* a signature may have changed */
     if (r == 0) {
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
@@ -1420,6 +1421,7 @@ void ed_command(int cmd)
     case C_THEME: theme_set((theme + 1) % NTHEMES); break;
     case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SPLIT: view_split(); break;
+    case C_HINTS: opt_hints = !opt_hints; break;
     case C_OTHERVIEW:
         if (split)
             view_other();
@@ -1786,10 +1788,20 @@ static void status_line(void)
                 return;
             }
         }
-        if ((ref = sug_call(b)) != NULL) {
-            snprintf(t, sizeof t, " %s   %s", ref->sig, ref->where);
-            text(r, 0, t, attr[A_STATUS], SC - 1);
-            return;
+        {
+            int from, to, f, k, x;
+            const char *where, *h = hint_now(b, &from, &to, &where);
+            if (h) {                     /* the call the cursor is in, its argument marked */
+                char fit[SIG_MAX];
+                hint_fit(h, from, to, SC - 4 - (where ? (int)strlen(where) + 3 : 0), fit, &f, &k);
+                for (x = 0; fit[x]; x++)
+                    put(r, 1 + x, (unsigned char)fit[x], attr[x >= f && x < k ? A_STATUSKEY : A_STATUS]);
+                if (where && where[0]) {
+                    snprintf(t, sizeof t, "   %s", where);
+                    text(r, 1 + x, t, attr[A_STATUS], SC - 2 - x);
+                }
+                return;
+            }
         }
     }
     sprintf(right, "%s %s %s ", lang_name[b->lang], b->crlf ? "CRLF" : "LF", overwrite ? "OVR" : "INS");

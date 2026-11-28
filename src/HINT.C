@@ -1,0 +1,415 @@
+/* DE - function hints. With the cursor inside a call's brackets, the
+ * status line shows how the function is written, with the argument the
+ * cursor is in marked:
+ *
+ *     spawn(3, |            int spawn(int kind, [int lane])
+ *
+ * Two small jobs. Finding the call: walk back from the cursor, counting
+ * brackets and commas, skipping what is coloured as a string or comment,
+ * to the ( that is still open. Finding the signature: a definition or
+ * prototype in the open files or in the headers the file includes ("...",
+ * not <...>), then DE's reference. A name is looked for once, and kept
+ * until a file is saved or a build runs (hint_reset). */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "DE.H"
+
+int opt_hints = 1;
+int hint_lookups;                      /* names looked for: the tests see it stays put */
+
+#define BACK 20                        /* lines looked back for the ( */
+#define SIG SIG_MAX
+
+/* ---- the call the cursor is in ------------------------------------------------ */
+
+static unsigned char *role;
+static int rolecap;
+
+static void colour(Buffer *b, int l)
+{
+    const Line *L = &b->ln[l];
+    if (rolecap < L->len + 1) {
+        rolecap = L->len + 256;
+        role = xrealloc(role, rolecap);
+    }
+    syn_line(b->lang, L->s, L->len, b->hs[l], role);
+}
+
+static int is_id(int c) { return isalnum((unsigned char)c) || c == '_'; }
+
+/* The open ( of the call the cursor is in: its line and column, and the
+ * argument the cursor is in (the commas between, at the call's own level).
+ * 0 if the cursor is in no call. */
+static int open_paren(Buffer *b, int *pl, int *pc, int *arg)
+{
+    int l, i, depth = 0;
+    *arg = 0;
+    buf_state(b, b->cy);                   /* each line's state, to colour it */
+    for (l = b->cy; l >= 0 && l > b->cy - BACK; l--) {
+        const char *s = b->ln[l].s;
+        colour(b, l);
+        for (i = (l == b->cy ? b->cx : b->ln[l].len) - 1; i >= 0; i--) {
+            int c = (unsigned char)s[i], r = role[i];
+            if (r == A_COMMENT || r == A_STRING || r == A_ESCAPE)
+                continue;
+            if (c == ')' || c == ']' || c == '}')
+                depth++;
+            else if (c == '(' || c == '[' || c == '{') {
+                if (depth == 0) {
+                    if (c != '(')
+                        return 0;      /* inside [ ] or a block, not a call */
+                    *pl = l;
+                    *pc = i;
+                    return 1;
+                }
+                depth--;
+            } else if (depth == 0 && c == ';')
+                return 0;
+            else if (depth == 0 && c == ',')
+                (*arg)++;
+        }
+    }
+    return 0;
+}
+
+/* ---- where a function is written ---------------------------------------------- */
+
+typedef struct { char name[40]; int family; char sig[SIG]; char where[16]; int found; } Known;
+static Known known[32];
+static int nknown, next_slot, gen = 1;   /* gen: new after each hint_reset */
+
+void hint_reset(void)
+{
+    nknown = 0;
+    gen++;
+}
+
+/* The text from s[from] to the ) that closes the ( at or after it, over
+ * up to 8 lines, spaces run together: the signature. */
+static int take_sig(const Line *ln, int n, int l, int from, char *out)
+{
+    int k = 0, depth = 0, open = 0, end = l + 8 < n ? l + 8 : n, i;
+    for (; l < end; l++, from = 0) {
+        const char *s = ln[l].s;
+        for (i = from; i < ln[l].len; i++) {
+            int c = (unsigned char)s[i];
+            if (c == '\t' || c == '\r')
+                c = ' ';
+            if (c == ' ' && (k == 0 || out[k - 1] == ' ' || out[k - 1] == '('))
+                continue;
+            if (c == ')' && k > 0 && out[k - 1] == ' ')
+                k--;
+            if (k < SIG - 1)
+                out[k++] = (char)c;
+            if (c == '(') {
+                depth++;
+                open = 1;
+            } else if (c == ')' && --depth == 0 && open) {
+                out[k] = 0;
+                return 1;
+            }
+        }
+        if (k > 0 && out[k - 1] != ' ' && out[k - 1] != '(' && k < SIG - 1)
+            out[k++] = ' ';                /* the line break */
+    }
+    return 0;
+}
+
+/* Is line l a definition or prototype of name, or a #define of it with
+ * arguments? Then its signature. What comes before the name on the line
+ * must look like a declaration: words, *, &, ::, < > and spaces, not a
+ * statement (return x(, a = f(, if (). */
+static int decl(const Line *ln, int n, int l, const char *name, int nlen, char *sig)
+{
+    static const char *const not_decl[] = { "return", "else", "case", "new", "delete", "throw", "if", "while",
+        "for", "switch", "do", "goto", "sizeof", 0 };
+    const char *s = ln[l].s, *p = s, *w;
+    int i, a;
+    while ((p = strstr(p, name)) != NULL) {
+        int at = (int)(p - s), e = at + nlen, words = 0;
+        p += nlen;
+        if ((at > 0 && is_id(s[at - 1])) || is_id(s[e]))
+            continue;
+        while (s[e] == ' ' || s[e] == '\t')
+            e++;
+        if (s[e] != '(')
+            continue;
+        for (i = 0; s[i] == ' ' || s[i] == '\t'; i++)
+            ;
+        if (s[i] == '#') {                 /* #define NAME(a, b) */
+            for (i++; s[i] == ' '; i++)
+                ;
+            if (strncmp(s + i, "define", 6))
+                continue;
+            if (s[at + nlen] != '(')
+                continue;                  /* #define NAME (x) has no arguments */
+            return take_sig(ln, n, l, at, sig);
+        }
+        for (w = s + i; w < s + at; w++)
+            if (!is_id(*w) && !strchr(" \t*&:<>~,", *w))
+                break;
+        if (w < s + at)
+            continue;
+        for (w = s + i; w < s + at;) {
+            if (is_id(*w) && (w == s + i || !is_id(w[-1]))) {
+                for (a = 0; not_decl[a]; a++)
+                    if (!strncmp(w, not_decl[a], strlen(not_decl[a])) && !is_id(w[strlen(not_decl[a])]))
+                        break;
+                if (not_decl[a])
+                    break;
+                words++;
+            }
+            w++;
+        }
+        if (w < s + at || words == 0)
+            continue;                      /* a statement, or a call on its own */
+        return take_sig(ln, n, l, i, sig);
+    }
+    return 0;
+}
+
+static int search(const Line *ln, int n, const char *name, int nlen, char *sig)
+{
+    int l;
+    for (l = 0; l < n; l++)
+        if (ln[l].len > nlen && decl(ln, n, l, name, nlen, sig)) {
+            int k = (int)strlen(sig);
+            while (k > 0 && (sig[k - 1] == ' ' || sig[k - 1] == ';' || sig[k - 1] == '{'))
+                sig[--k] = 0;
+            return 1;
+        }
+    return 0;
+}
+
+/* A header the file includes, "NAME.H": from the file's folder or the
+ * project's. Read into a scratch buffer, searched, and let go. */
+static int search_header(const Buffer *b, const char *inc, const char *name, int nlen, char *sig)
+{
+    char dir[DE_PATH], full[DE_PATH];
+    Project p;
+    Buffer *h;
+    int i, found = 0;
+    for (i = 0; i < 2 && !found; i++) {
+        if (i == 0) {
+            const char *base;
+            plat_fullpath(b->path, dir);
+            base = base_name(dir);
+            dir[base - dir] = 0;
+        } else {
+            proj_find((Buffer *)b, &p);
+            snprintf(dir, sizeof dir, "%.250s/", p.dir);
+        }
+        snprintf(full, sizeof full, "%.200s%.50s", dir, inc);
+        h = buf_new();
+        if (buf_load(h, full) == 0)
+            found = search(h->ln, h->n, name, nlen, sig);
+        buf_free(h);
+    }
+    return found;
+}
+
+static const Known *lookup(Buffer *b, const char *name, int nlen, int member)
+{
+    Known *k;
+    const Ref *r;
+    int i, l, family = lang_family(b->lang);
+    for (i = 0; i < nknown; i++)
+        if (known[i].family == family && (int)strlen(known[i].name) == nlen && !memcmp(known[i].name, name, nlen))
+            return known[i].found ? &known[i] : NULL;
+    hint_lookups++;
+    if (nknown < (int)(sizeof known / sizeof known[0]))
+        k = &known[nknown++];
+    else
+        k = &known[next_slot++ % nknown];  /* full: one goes */
+    snprintf(k->name, sizeof k->name, "%.*s", nlen, name);
+    k->family = family;
+    k->found = 0;
+    k->where[0] = 0;
+    /* the file itself, then the other open files of its family */
+    for (i = -1; i < nfiles && !k->found; i++) {
+        Buffer *f = i < 0 ? b : files[i];
+        if ((i >= 0 && f == b) || lang_family(f->lang) != family)
+            continue;
+        if (search(f->ln, f->n, k->name, nlen, k->sig)) {
+            k->found = 1;
+            snprintf(k->where, sizeof k->where, "%.15s", f->path[0] ? base_name(f->path) : "");
+        }
+    }
+    /* the headers it includes with quotes */
+    for (l = 0; l < b->n && !k->found && b->path[0]; l++) {
+        const char *s = b->ln[l].s, *q, *e;
+        if (s[0] != '#' || !(q = strstr(s, "include")) || !(q = strchr(q, '"')) || !(e = strchr(q + 1, '"')))
+            continue;
+        {
+            char inc[64];
+            snprintf(inc, sizeof inc, "%.*s", (int)(e - q - 1), q + 1);
+            if (search_header(b, inc, k->name, nlen, k->sig)) {
+                k->found = 1;
+                snprintf(k->where, sizeof k->where, "%.15s", base_name(inc));
+            }
+        }
+    }
+    /* the reference, but not for a member: s.find( is not std::find */
+    if (!k->found && !member && (r = ref_find(b->lang, name, nlen)) != NULL) {
+        snprintf(k->sig, sizeof k->sig, "%s", r->sig);
+        i = (int)strlen(k->sig);
+        while (i > 0 && (k->sig[i - 1] == ';' || k->sig[i - 1] == ' '))
+            k->sig[--i] = 0;
+        snprintf(k->where, sizeof k->where, "%.15s", r->where);
+        k->found = 1;
+    }
+    return k->found ? k : NULL;
+}
+
+/* ---- the argument in the signature --------------------------------------------- */
+
+/* Where argument arg is in sig: from, to (spaces trimmed), or -1. A call
+ * past the last argument of a function that ends in ... is in the ... */
+static void mark(const char *sig, const char *name, int arg, int *from, int *to)
+{
+    const char *p = strstr(sig, name);
+    int i, depth = 0, a = 0, start = -1, last = -1, lastend = -1;
+    char q = 0;
+    *from = *to = -1;
+    if (!p || !(p = strchr(p, '(')))
+        return;
+    for (i = (int)(p - sig) + 1; sig[i]; i++) {
+        int c = (unsigned char)sig[i];
+        if (start < 0 && c != ' ')
+            start = i;
+        if (q) {
+            if (c == q)
+                q = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'')
+            q = (char)c;
+        else if (c == '(' || c == '[' || c == '<')
+            depth++;
+        else if ((c == ')' || c == ']' || c == '>') && depth > 0)
+            depth--;
+        else if ((c == ',' || c == ')') && depth == 0) {
+            int e = i;
+            while (e > start && sig[e - 1] == ' ')
+                e--;
+            if (start >= 0 && e > start) {
+                last = start;
+                lastend = e;
+                if (a == arg) {
+                    *from = start;
+                    *to = e;
+                    return;
+                }
+            }
+            a++;
+            start = -1;
+            if (c == ')')
+                break;
+        }
+    }
+    if (last >= 0 && lastend - last == 3 && !strncmp(sig + last, "...", 3)) {
+        *from = last;
+        *to = lastend;
+    }
+}
+
+/* ---- the hint for the cursor ---------------------------------------------------- */
+
+static struct {
+    const Buffer *b;
+    int cy, cx, n;
+    unsigned stamps;
+    int gen;
+} seen;
+static const char *seen_sig, *seen_where;
+static int seen_from, seen_to;
+
+const char *hint_now(Buffer *b, int *from, int *to, const char **where)
+{
+    unsigned stamps = 0;
+    int l, pl, pc, arg, e, s, member;
+    const Known *k;
+    if (!opt_hints || ref_lang(b->lang) < 0)
+        return NULL;
+    for (l = b->cy; l >= 0 && l > b->cy - BACK; l--)
+        stamps = stamps * 31 + b->ln[l].stamp;
+    if (seen.b == b && seen.cy == b->cy && seen.cx == b->cx && seen.n == b->n && seen.stamps == stamps
+        && seen.gen == gen) {
+        *from = seen_from;                 /* nothing moved: the same hint, no work */
+        *to = seen_to;
+        *where = seen_where;
+        return seen_sig;
+    }
+    seen.b = b;
+    seen.cy = b->cy;
+    seen.cx = b->cx;
+    seen.n = b->n;
+    seen.stamps = stamps;
+    seen_sig = NULL;
+    seen_from = seen_to = -1;
+    seen_where = NULL;
+    if (open_paren(b, &pl, &pc, &arg)) {
+        const char *t = b->ln[pl].s;
+        int r;
+        e = pc;
+        while (e > 0 && (t[e - 1] == ' ' || t[e - 1] == '\t'))
+            e--;
+        for (s = e; s > 0 && is_word_char(b->lang, (unsigned char)t[s - 1]); s--)
+            ;
+        colour(b, pl);
+        r = e > s ? role[s] : A_TEXT;
+        member = b->lang == L_CPP && s > 0 && (t[s - 1] == '.' || (s > 1 && t[s - 1] == '>' && t[s - 2] == '-'));
+        if (e > s && e - s < 40 && r != A_KEYWORD && r != A_TYPE && !isdigit((unsigned char)t[s])
+            && (k = lookup(b, t + s, e - s, member)) != NULL) {
+            seen_sig = k->sig;
+            seen_where = k->where;
+            mark(k->sig, k->name, arg, &seen_from, &seen_to);
+        }
+    }
+    seen.gen = gen;
+    *from = seen_from;
+    *to = seen_to;
+    *where = seen_where;
+    return seen_sig;
+}
+
+/* A signature in w columns at most, with the marked argument kept in
+ * sight: the end cut with "...", or the start, or both. from and to are
+ * moved to where the argument is in out. */
+void hint_fit(const char *sig, int from, int to, int w, char *out, int *ofrom, int *oto)
+{
+    int n = (int)strlen(sig), start = 0, len;
+    if (w < 8)
+        w = 8;
+    if (n <= w) {
+        strcpy(out, sig);
+        *ofrom = from;
+        *oto = to;
+        return;
+    }
+    if (from >= 0 && to > w - 3)
+        start = to - (w - 6);              /* "..." both ends: the argument at the right */
+    if (start > 0 && from >= 0 && from < start + 3)
+        start = from - 3;
+    if (start < 0)
+        start = 0;
+    len = n - start;
+    if (start > 0) {
+        strcpy(out, "...");
+        if (len > w - 3)
+            len = w - 3;
+        memcpy(out + 3, sig + start, len);
+        out[3 + len] = 0;
+    } else {
+        memcpy(out, sig, len > w ? w : len);
+        out[len > w ? w : len] = 0;
+    }
+    if ((int)strlen(out) == w && start + w - (start > 0 ? 3 : 0) < n)
+        strcpy(out + w - 3, "...");
+    *ofrom = from < 0 ? -1 : from - start + (start > 0 ? 3 : 0);
+    *oto = to < 0 ? -1 : to - start + (start > 0 ? 3 : 0);
+    if (*oto > (int)strlen(out))
+        *oto = (int)strlen(out);
+}

@@ -361,6 +361,7 @@ void proj_build(int then_run)
     char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40];
     long start;
     int st, errors, warnings, made;
+    hint_reset();               /* what was built may say otherwise now */
     proj_find(B_CUR, &p);
     if (!p.build[0]) {
         if (then_run == 2 || (then_run && p.run[0])) {

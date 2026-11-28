@@ -209,7 +209,6 @@ void sug_clear(void);
 const char *sug_ghost(const Buffer *b, const Ref **ref);   /* the ghost at the cursor */
 int  sug_take(Buffer *b);                        /* Tab: take the ghost */
 void sug_popup(Buffer *b);                       /* Ctrl+Space: the list */
-const Ref *sug_call(const Buffer *b);            /* the call the cursor is in */
 int  after_member(const Buffer *b, int start);   /* C++: the word at start follows . or -> */
 int  word_prefix(const Buffer *b, int *start);   /* the word ending at the cursor */
 /* The word index: BUFFER.C takes a line's words out (-1) before changing
@@ -218,6 +217,16 @@ void words_line(Buffer *b, int l, int delta);
 void words_build(Buffer *b);
 void words_free(Buffer *b);
 int  words_check(Buffer *b);                     /* for the tests: the index matches the text */
+
+/* ---- function hints: HINT.C ------------------------------------------------- */
+extern int opt_hints;
+/* How the function whose call the cursor is in is written, or NULL; from
+ * and to: the argument the cursor is in, in it (-1: none); where: the
+ * file or header it was found in. */
+const char *hint_now(Buffer *b, int *from, int *to, const char **where);
+void hint_fit(const char *sig, int from, int to, int w, char *out, int *ofrom, int *oto);   /* cut to w */
+#define SIG_MAX 200
+void hint_reset(void);                           /* a save or a build: look the names up again */
 
 /* ---- building, running and messages: PROJECT.C ----------------------------- */
 /* A project is the folder with project.ini (DOSDev's) above the file, or
@@ -338,7 +347,7 @@ enum {
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
-    C_SPLIT, C_OTHERVIEW,
+    C_SPLIT, C_OTHERVIEW, C_HINTS,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 

@@ -71,6 +71,7 @@ int config_load(void)
         else if (!strcmp(line, "theme")) old_theme = v;   /* DE 0.4 and before */
         else if (!strcmp(line, "suggest")) opt_suggest = v != 0;
         else if (!strcmp(line, "fastkeys")) opt_fastkeys = v != 0;
+        else if (!strcmp(line, "hints")) opt_hints = v != 0;
         else if (!strcmp(line, "screen") && sscanf(eq + 1, "%dx%d", &cols, &rows) == 2) {
             opt_cols = cols;                /* kept, and saved again, even when not offered here */
             opt_rows = rows;
@@ -95,6 +96,7 @@ int config_save(void)
         return -1;
     fprintf(f, "numbers=%d\nspaces=%d\nindent=%d\ntab=%d\nautoindent=%d\ncolours=%s\nsuggest=%d\nfastkeys=%d\n",
             opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, theme_id[theme], opt_suggest, opt_fastkeys);
+    fprintf(f, "hints=%d\n", opt_hints);
     if (opt_cols)
         fprintf(f, "screen=%dx%d\n", opt_cols, opt_rows);
     return fclose(f) ? -1 : 0;

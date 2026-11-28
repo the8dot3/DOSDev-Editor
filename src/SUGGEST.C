@@ -508,40 +508,6 @@ int sug_take(Buffer *b)
     return 1;
 }
 
-/* The call the cursor is inside: printf("x = %d", | shows printf. */
-const Ref *sug_call(const Buffer *b)
-{
-    const Line *L = &b->ln[b->cy];
-    int i, depth = 0, quote = 0, e;
-    if (ref_lang(b->lang) < 0)
-        return NULL;
-    for (i = b->cx - 1; i >= 0; i--) {
-        char c = L->s[i];
-        if (quote) {
-            if (c == quote && (i == 0 || L->s[i - 1] != '\\'))
-                quote = 0;
-            continue;
-        }
-        if (c == '"' || c == '\'')
-            quote = c;
-        else if (c == ')')
-            depth++;
-        else if (c == '(') {
-            if (depth == 0)
-                break;
-            depth--;
-        }
-    }
-    if (i < 0)
-        return NULL;
-    while (i > 0 && L->s[i - 1] == ' ')
-        i--;
-    e = i;
-    while (i > 0 && is_word_char(b->lang, (unsigned char)L->s[i - 1]))
-        i--;
-    return e > i && !after_member(b, i) ? ref_find(b->lang, L->s + i, e - i) : NULL;
-}
-
 /* ---- the list (Ctrl+Space) ---------------------------------------------- */
 
 void sug_popup(Buffer *b)
