@@ -4,9 +4,10 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code of DE 0.8.1 (the commit that made it, after
-`5c1f007`), which is DE 0.8 with DE drawing the mouse pointer itself. DE 0.8: more colours for C and C++, screens bigger than 80 by 25, two
-views side by side, function hints and sessions. (The
+Everything here was checked against the code at commit `72ab039`, which
+is DE 0.8.1: DE 0.8 (more colours for C and C++, screens bigger than 80
+by 25, two views side by side, function hints and sessions) with DE
+drawing the mouse pointer itself. (The
 first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
 DE 0.7, at `2874d71`.) References look like
 `EDITOR.C:1958`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
@@ -2590,7 +2591,7 @@ each a line or two:
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(473 checks in DE 0.8.1, all passing; DE 0.7 had 357, DE 0.6 253).
+(473 checks at `72ab039`, all passing; DE 0.7 had 357, DE 0.6 253).
 
 ### How a test drives the editor
 
