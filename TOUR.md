@@ -4,7 +4,7 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `ddbb35c`, which is
+Everything here was checked against the code at commit `2c04eb7`, which is
 DE 0.8: more colours for C and C++, screens bigger than 80 by 25, two
 views side by side, function hints and sessions. (The
 first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
@@ -2547,7 +2547,7 @@ each a line or two:
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(448 checks at `ddbb35c`, all passing; DE 0.7 had 357, DE 0.6 253).
+(466 checks at `2c04eb7`, all passing; DE 0.7 had 357, DE 0.6 253).
 
 ### How a test drives the editor
 
