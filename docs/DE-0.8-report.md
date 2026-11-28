@@ -114,5 +114,29 @@ split, then started with no file and coming back the same.
 - Ctrl-\ and Alt-F6 typed (menus were used: the tool cannot chord).
 - The crash handlers and atexit restoring the screen.
 - A real VGA, and a real 486's speed for hints and two views.
-- In DOS, a session's paths come back in lower case (`main.c`), as
-  DJGPP's `_fixpath` gives them; harmless, as DOS ignores case.
+
+## Review and fixes
+
+The review found no lost text; its 20,000-key two-view test and the
+fuzzing of `syn_line` and hints were clean. Each finding was checked
+first, then fixed test-first, in its own commit:
+
+| # | Finding | Commit | What was done |
+|---|---------|--------|---------------|
+| 1 | A session's column clamped to the wrong line; hints then read past the line | `8dcb077` | Line, column and top are kept per file and put in range when its block ends (the other view too). Hints never read past a line whatever the cursor, and skip lines over 2,000 characters. The reviewer's case is a test. |
+| 2 | A failed size change left `scr` at the old size | `81ee7fb` | `scr_sync` after every size change (failed or not), after Alt-F5, after a program, and at each paint. The host platform can fail a change and come back from Alt-F5 another size; tested with a split. |
+| 3 | `LONG_MIN - 1` in the session reader | `8dcb077` | Numbers are put in range before any arithmetic. |
+| 4 | 16 session files left no room for the file named | `8dcb077` | With a file named, the session opens at most 15. Tested. |
+| 5 | Documents; crash colours | `2c04eb7` | A crash or an early exit now calls `give_screen` whenever DE has the screen: size, font, colours, blinking, cursor and DOS's text go back (DOS.C is only type-checked on Linux, so this was checked by reading, not by a test). CHANGELOG, DE.TXT (19 lines, not 20) and TOUR.md corrected; every quoted block and reference checked. |
+| 6 | Preprocessor next to function on Paper (ΔE 8.4) | `02b05db` | The pair is in the test; Paper's preprocessor is grey. |
+| 7 | The wheel moved the cursor | `37f1a96` | Only the view moves; cursor and selection stay, out of sight if so, and the next key that moves or types brings the view back. The other view is only kept inside its file when drawn, no longer scrolled to its cursor. |
+| 8 | Hint caches | `5fef098` | Headers kept in memory (8, 64 KB); a save forgets only what it touched; names kept per file looked from (static functions); long lines skipped. A read counter test. |
+| 9 | Session paths in lower case | `8dcb077` | The file's name is written in the case it was opened with (seen in DOS: `MAIN.C`). |
+
+Also: Alt-F6 brings the newly active view inside its file if a reload
+shrank it (the reviewer's S1).
+
+`make test`: 466 passed, 0 failed. All make targets work with GNU Make
+4.3 and 4.2.1; the cross build has no warnings. In DOS: a hint in a split
+at 132x50, back to 80x25, quit (DOS's screen back), and the session
+coming back with the split and `MAIN.C` in its case.
