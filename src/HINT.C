@@ -80,14 +80,74 @@ static int open_paren(Buffer *b, int *pl, int *pc, int *arg)
 
 /* ---- where a function is written ---------------------------------------------- */
 
-typedef struct { char name[40]; int family; char sig[SIG]; char where[16]; int found; } Known;
-static Known known[32];
-static int nknown, next_slot, gen = 1;   /* gen: new after each hint_reset */
+/* A name looked for: from which file (ctx: a static function in two
+ * files is each file's own), and what was found, in which open file
+ * (from; NULL: a header or the reference). */
+typedef struct {
+    char name[40];
+    int family, found;
+    const Buffer *ctx, *from;
+    char sig[SIG], where[16];
+} Known;
+static Known known[48];
+static int nknown, next_slot, gen = 1;   /* gen: new whenever what is known changes */
 
+/* Headers read from disk, kept to be searched again: at most HEADERS of
+ * them and HEADER_BYTES in all; a header that is not there is kept too
+ * (b NULL), so it is not looked for on every name. */
+#define HEADERS 8
+#define HEADER_BYTES (64L * 1024)
+static struct { char path[DE_PATH]; Buffer *b; long bytes; } headers[HEADERS];
+static int nheaders;
+int hint_disk_reads;                   /* headers read: the tests see they are read once */
+
+static void header_drop(int i)
+{
+    if (headers[i].b)
+        buf_free(headers[i].b);
+    memmove(&headers[i], &headers[i + 1], (nheaders - i - 1) * sizeof headers[0]);
+    nheaders--;
+}
+
+static void known_drop(int i)
+{
+    known[i] = known[--nknown];
+    gen++;
+}
+
+/* A build: everything is looked for again, headers read again. */
 void hint_reset(void)
 {
     nknown = 0;
+    while (nheaders)
+        header_drop(0);
     gen++;
+}
+
+/* b was saved: what was found in it, or looked for from it, or not found
+ * at all (it may be there now) goes; and b's copy as a header, if any. */
+void hint_saved(const Buffer *b)
+{
+    char full[DE_PATH];
+    int i;
+    for (i = nknown - 1; i >= 0; i--)
+        if (known[i].ctx == b || known[i].from == b || !known[i].found)
+            known_drop(i);
+    if (!b->path[0])
+        return;
+    plat_fullpath(b->path, full);
+    for (i = nheaders - 1; i >= 0; i--)
+        if (ed_same_path(headers[i].path, full))
+            header_drop(i);
+}
+
+/* b is closing: nothing may point at it. */
+void hint_forget(const Buffer *b)
+{
+    int i;
+    for (i = nknown - 1; i >= 0; i--)
+        if (known[i].ctx == b || known[i].from == b)
+            known_drop(i);
 }
 
 /* The text from s[from] to the ) that closes the ( at or after it, over
@@ -187,8 +247,45 @@ static int search(const Line *ln, int n, const char *name, int nlen, char *sig)
     return 0;
 }
 
+/* A header, from the ones kept or read now; NULL if it is not there. */
+static Buffer *header(const char *full)
+{
+    Buffer *h;
+    long bytes = 0, total = 0;
+    int i;
+    for (i = 0; i < nheaders; i++)
+        if (!strcmp(headers[i].path, full))
+            return headers[i].b;
+    h = buf_new();
+    if (buf_load(h, full) != 0) {
+        buf_free(h);
+        h = NULL;
+    } else {
+        hint_disk_reads++;
+        for (i = 0; i < h->n; i++)
+            bytes += h->ln[i].len + 1;
+    }
+    if (bytes > HEADER_BYTES) {
+        static Buffer *big;            /* too big to keep: used once, let go the next time */
+        if (big)
+            buf_free(big);
+        big = h;
+        return h;
+    }
+    for (i = 0; i < nheaders; i++)
+        total += headers[i].bytes;
+    while (nheaders && (nheaders == HEADERS || total + bytes > HEADER_BYTES)) {
+        total -= headers[0].bytes;
+        header_drop(0);                /* the oldest goes */
+    }
+    snprintf(headers[nheaders].path, DE_PATH, "%s", full);
+    headers[nheaders].b = h;
+    headers[nheaders++].bytes = bytes;
+    return h;
+}
+
 /* A header the file includes, "NAME.H": from the file's folder or the
- * project's. Read into a scratch buffer, searched, and let go. */
+ * project's, from those already read if it was. */
 static int search_header(const Buffer *b, const char *inc, const char *name, int nlen, char *sig)
 {
     char dir[DE_PATH], full[DE_PATH];
@@ -206,10 +303,8 @@ static int search_header(const Buffer *b, const char *inc, const char *name, int
             snprintf(dir, sizeof dir, "%.250s/", p.dir);
         }
         snprintf(full, sizeof full, "%.200s%.50s", dir, inc);
-        h = buf_new();
-        if (buf_load(h, full) == 0)
+        if ((h = header(full)) != NULL)
             found = search(h->ln, h->n, name, nlen, sig);
-        buf_free(h);
     }
     return found;
 }
@@ -220,7 +315,8 @@ static const Known *lookup(Buffer *b, const char *name, int nlen, int member)
     const Ref *r;
     int i, l, family = lang_family(b->lang);
     for (i = 0; i < nknown; i++)
-        if (known[i].family == family && (int)strlen(known[i].name) == nlen && !memcmp(known[i].name, name, nlen))
+        if (known[i].ctx == b && known[i].family == family && (int)strlen(known[i].name) == nlen
+            && !memcmp(known[i].name, name, nlen))
             return known[i].found ? &known[i] : NULL;
     hint_lookups++;
     if (nknown < (int)(sizeof known / sizeof known[0]))
@@ -230,6 +326,8 @@ static const Known *lookup(Buffer *b, const char *name, int nlen, int member)
     snprintf(k->name, sizeof k->name, "%.*s", nlen, name);
     k->family = family;
     k->found = 0;
+    k->ctx = b;
+    k->from = NULL;
     k->where[0] = 0;
     /* the file itself, then the other open files of its family */
     for (i = -1; i < nfiles && !k->found; i++) {
@@ -238,6 +336,7 @@ static const Known *lookup(Buffer *b, const char *name, int nlen, int member)
             continue;
         if (search(f->ln, f->n, k->name, nlen, k->sig)) {
             k->found = 1;
+            k->from = f;
             snprintf(k->where, sizeof k->where, "%.15s", f->path[0] ? base_name(f->path) : "");
         }
     }

@@ -227,7 +227,9 @@ extern int opt_hints;
 const char *hint_now(Buffer *b, int *from, int *to, const char **where);
 void hint_fit(const char *sig, int from, int to, int w, char *out, int *ofrom, int *oto);   /* cut to w */
 #define SIG_MAX 200
-void hint_reset(void);                           /* a save or a build: look the names up again */
+void hint_reset(void);                           /* a build: look every name up again */
+void hint_saved(const Buffer *b);                /* b saved: what came from it is looked up again */
+void hint_forget(const Buffer *b);               /* b closing */
 
 /* ---- building, running and messages: PROJECT.C ----------------------------- */
 /* A project is the folder with project.ini (DOSDev's) above the file, or

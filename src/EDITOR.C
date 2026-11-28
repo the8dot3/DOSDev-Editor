@@ -286,6 +286,7 @@ void ed_forget(Buffer *b)
 {
     int i, k = 0;
     view_forget(b);
+    hint_forget(b);
     for (i = 0; i < nmarks; i++)
         if (marks[i].b != b)
             marks[k++] = marks[i];
@@ -525,7 +526,7 @@ static int save_file(int i, int as)
     if (opt_trim)
         trim_ends(b);
     r = buf_save(b, p);
-    hint_reset();               /* a signature may have changed */
+    hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;

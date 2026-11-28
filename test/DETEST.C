@@ -2583,7 +2583,7 @@ static void test_views(void)
 
 /* ---- function hints ------------------------------------------------------------ */
 
-extern int hint_lookups;
+extern int hint_lookups, hint_disk_reads;
 
 /* The hint for the cursor's place: its text, and the current argument in it. */
 static const char *hint_of(char *arg, int size)
@@ -2710,6 +2710,55 @@ static void test_hints(void)
         CHECK("in a header the file includes: the prototype, and where it is", h && !strcmp(h, "int spawn(int kind, int lane)")
               && where && strstr(where, "GAME.H"));
     }
+    /* a second name from the same header: not read from disk again */
+    write_file("HPROJ/GAME.H", "/* the game */\nint spawn(int kind, int lane);\nvoid score_add(long points);\n", -1);
+    write_file("HPROJ/MAIN.C", "#include \"GAME.H\"\nvoid go(void)\n{\n    spawn(3, 4);\n    score_add(5);\n}\n", -1);
+    fresh();
+    hint_reset();
+    ed_open(path("HPROJ/MAIN.C"), 0);
+    n = hint_disk_reads;
+    at_end_of("spawn(3, ");
+    h = hint_of(arg, sizeof arg);
+    at_end_of("score_add(");
+    CHECK("two names from one header: it is read from disk once", h && hint_of(arg, sizeof arg) && !strcmp(arg, "long points")
+          && hint_disk_reads == n + 1);
+    /* saving another file keeps what was found; saving the file it was found in does not */
+    write_file("HS1.C", "static int helper(int a)\n{\n    return a;\n}\nint one(void) { return helper(1); }\n", -1);
+    write_file("HS2.C", "static double helper(double x, double y)\n{\n    return x;\n}\nint two(void) { return helper(2, 3); }\n", -1);
+    ed_open(path("HS2.C"), 0);
+    ed_open(path("HS1.C"), 0);
+    at_end_of("return helper(");
+    h = hint_of(arg, sizeof arg);
+    CHECK("a static function in two files: each file's own (HS1)", h && !strcmp(h, "static int helper(int a)"));
+    ed_open(path("HS2.C"), 0);
+    at_end_of("return helper(2, ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("...(HS2)", h && !strcmp(h, "static double helper(double x, double y)") && !strcmp(arg, "double y"));
+    n = hint_lookups;
+    ed_open(path("HPROJ/MAIN.C"), 0);
+    keys(1, DK_F2);
+    run();
+    ed_open(path("HS2.C"), 0);
+    at_end_of("return helper(2, ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("saving another file keeps what was found: no new lookup", h && hint_lookups == n);
+    keys(2, KM_CTRL | DK_HOME, DK_END);
+    keys(1, DK_F2);
+    run();
+    at_end_of("return helper(2, ");
+    h = hint_of(arg, sizeof arg);
+    CHECK("...saving the file it was found in: looked up again", h && hint_lookups == n + 1);
+    /* a line too long to look at */
+    {
+        static char longl[2600];
+        memset(longl, ' ', 2500);
+        strcpy(longl + 2500, "total(1, 2);\nstatic int total(int a, int b) { return 0; }\n");
+        write_file("HLONG.C", longl, -1);
+        ed_open(path("HLONG.C"), 0);
+        at_end_of("total(1, ");
+        CHECK("a line over 2,000 characters: no hint", !hint_of(arg, sizeof arg));
+    }
+    ed_open(path("HPROJ/MAIN.C"), 0);
     /* both views */
     keys(1, KM_CTRL | '\\');
     keys(1, KM_ALT | DK_F6);
