@@ -362,6 +362,7 @@ void proj_build(int then_run)
     long start;
     int st, errors, warnings, made;
     hint_reset();               /* what was built may say otherwise now */
+    session_save();             /* so a crash loses little */
     proj_find(B_CUR, &p);
     if (!p.build[0]) {
         if (then_run == 2 || (then_run && p.run[0])) {

@@ -1350,6 +1350,7 @@ void ed_command(int cmd)
         for (i = 0; i < nfiles; i++)
             if (buf_modified(files[i]) && !save_file(i, 0))
                 break;
+        session_save();         /* so a crash loses little */
         break;
     case C_CLOSE: close_file(cur); break;
     case C_EXIT:
@@ -1422,6 +1423,7 @@ void ed_command(int cmd)
     case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SPLIT: view_split(); break;
     case C_HINTS: opt_hints = !opt_hints; break;
+    case C_SESSION: opt_session = !opt_session; break;
     case C_OTHERVIEW:
         if (split)
             view_other();

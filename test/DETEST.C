@@ -2724,6 +2724,120 @@ static void test_hints(void)
     fresh();
 }
 
+/* ---- sessions -------------------------------------------------------------------- */
+
+static int ses_has(const char *want)
+{
+    FILE *f = fopen(path("SPROJ/DE.SES"), "r");
+    char line[300];
+    int found = 0;
+    while (f && fgets(line, sizeof line, f))
+        if (!strcmp(line, want))
+            found = 1;
+    if (f)
+        fclose(f);
+    return found;
+}
+
+static Buffer *open_named(const char *name)
+{
+    int i;
+    for (i = 0; i < nfiles; i++)
+        if (strstr(files[i]->path, name))
+            return files[i];
+    return NULL;
+}
+
+static void test_sessions(void)
+{
+    char t[3000], line[40];
+    int i;
+    Buffer *a, *c;
+    puts("Sessions: DE.SES");
+    mkdir(path("SPROJ"), 0777);
+    mkdir(path("SPROJ/SRC"), 0777);
+    write_file("SPROJ/project.ini", "[project]\nname = Session\n", -1);
+    t[0] = 0;
+    for (i = 1; i <= 60; i++) {
+        snprintf(line, sizeof line, "row %d\n", i);
+        strcat(t, line);
+    }
+    write_file("SPROJ/SRC/A.C", t, -1);
+    write_file("SPROJ/SRC/B.C", t, -1);
+    write_file("SPROJ/C.H", t, -1);
+    fresh();
+    scr_size(25, 80);
+    session_find(path("SPROJ/SRC/A.C"));
+    ed_open(path("SPROJ/SRC/A.C"), 10);
+    ed_open(path("SPROJ/SRC/B.C"), 20);
+    ed_open(path("SPROJ/C.H"), 30);
+    keys(1, KM_CTRL | '\\');            /* split: both on C.H; the right one to A.C, line 45 */
+    keys(2, KM_ALT | DK_F6, KM_ALT | '1');
+    keys(1, KM_CTRL | 'G');
+    type("45\n");
+    keys(2, KM_ALT | DK_F6, KM_ALT | '2');   /* the left one to B.C */
+    run();
+    session_save();
+    CHECK("DE.SES: each file from the project's folder, its place, the file in front, the split", ses_has("file = SRC/A.C\n")
+          && ses_has("file = SRC/B.C\n") && ses_has("file = C.H\n") && ses_has("line = 20\n") && ses_has("current = 2\n")
+          && ses_has("split = 1\n") && ses_has("active = 0\n") && ses_has("other = 1\n") && ses_has("other_line = 45\n"));
+    fresh();
+    session_find(NULL);                   /* (the test's folder has no project.ini: no session) */
+    CHECK("no project, no session", session_load() == 0 && nfiles == 1);
+    fresh();
+    session_find(path("SPROJ/SRC/B.C"));
+    CHECK("read back: three files, in order", session_load() == 3 && nfiles == 3 && strstr(files[0]->path, "A.C")
+          && strstr(files[1]->path, "B.C") && strstr(files[2]->path, "C.H"));
+    run();
+    CHECK("...B.C in front at line 20, the others where they were", strstr(files[cur]->path, "B.C") && files[cur]->cy == 19
+          && open_named("C.H")->cy == 29);
+    CHECK("...and the split, the other view on A.C at line 45", split && active == 0 && view_other_buffer() == open_named("A.C")
+          && view_other_place()->cy == 44 && strstr(row_text(1) + 40, "A.C") && strstr(row_text(1), "B.C"));
+
+    /* a file gone, a place past the end */
+    remove(path("SPROJ/SRC/A.C"));
+    write_file("SPROJ/C.H", "short\n", -1);
+    fresh();
+    session_find(path("SPROJ/SRC/B.C"));
+    i = session_load();
+    run();
+    CHECK("a file that is gone is left out, quietly; the split with it", i == 2 && nfiles == 2 && !split && !open_named("A.C"));
+    c = open_named("C.H");
+    CHECK("...a line past the end comes to the last line", c && c->cy == 0 && c->top == 0);
+    write_file("SPROJ/SRC/A.C", t, -1);
+
+    /* damaged */
+    write_file("SPROJ/DE.SES", "file = SRC/A.C\nline = 3\n", -1);
+    fresh();
+    session_find(path("SPROJ/SRC/B.C"));
+    CHECK("a DE.SES that does not start as one is ignored", session_load() == 0 && nfiles == 1);
+    write_file("SPROJ/DE.SES", "# DE session\nfile = SRC/A.C\nline = banana\ncolumn = -7\ntop = 99999999999\nfile =\ncurrent = 9\n"
+               "split = 1\nother = 7\n\x01\x02 = \x03\nfile = SRC/B.C\nline = 5\n", -1);
+    fresh();
+    session_find(path("SPROJ/SRC/B.C"));
+    i = session_load();
+    run();
+    a = open_named("A.C");
+    CHECK("...and nonsense inside one is brought into range or skipped", i == 2 && a && a->cy == 0 && a->cx == 0
+          && a->top <= a->n - 1 && open_named("B.C")->cy == 4 && !split);
+
+    /* started with a file named: the session's files too, then that one in front */
+    ed_open(path("SPROJ/SRC/B.C"), 0);
+    keys(1, DK_F6);
+    run();
+    session_save();
+    fresh();
+    session_start(path("SPROJ/C.H"));
+    ed_open(path("SPROJ/C.H"), 1);
+    CHECK("DE C.H in the project: the session's files, then C.H, in front", nfiles == 3 && strstr(files[cur]->path, "C.H"));
+    opt_session = 0;
+    fresh();
+    session_start(path("SPROJ/SRC/B.C"));
+    CHECK("Reopen files off: nothing reopened", nfiles == 1 && !files[0]->path[0]);
+    opt_session = 1;
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2793,6 +2907,7 @@ int main(int argc, char **argv)
     test_screen_sizes();
     test_views();
     test_hints();
+    test_sessions();
     test_check_switch();
     test_random();
     test_raw_table_full();

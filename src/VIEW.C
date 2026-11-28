@@ -152,6 +152,18 @@ void view_forget(Buffer *b)
     view_split();                          /* nothing else to show: one view */
 }
 
+/* A session read back: the other view shows b, there; act says which
+ * view keys go to. Nothing if the screen is too narrow for two. */
+void view_restore(Buffer *b, const Place *p, int act)
+{
+    if (!fits())
+        return;
+    split = 1;
+    active = act != 0;
+    other_b = b;
+    other = *p;
+}
+
 void view_paint(void)
 {
     Place keep;

@@ -72,6 +72,7 @@ int config_load(void)
         else if (!strcmp(line, "suggest")) opt_suggest = v != 0;
         else if (!strcmp(line, "fastkeys")) opt_fastkeys = v != 0;
         else if (!strcmp(line, "hints")) opt_hints = v != 0;
+        else if (!strcmp(line, "session")) opt_session = v != 0;
         else if (!strcmp(line, "screen") && sscanf(eq + 1, "%dx%d", &cols, &rows) == 2) {
             opt_cols = cols;                /* kept, and saved again, even when not offered here */
             opt_rows = rows;
@@ -96,7 +97,7 @@ int config_save(void)
         return -1;
     fprintf(f, "numbers=%d\nspaces=%d\nindent=%d\ntab=%d\nautoindent=%d\ncolours=%s\nsuggest=%d\nfastkeys=%d\n",
             opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, theme_id[theme], opt_suggest, opt_fastkeys);
-    fprintf(f, "hints=%d\n", opt_hints);
+    fprintf(f, "hints=%d\nsession=%d\n", opt_hints, opt_session);
     if (opt_cols)
         fprintf(f, "screen=%dx%d\n", opt_cols, opt_rows);
     return fclose(f) ? -1 : 0;
@@ -181,6 +182,13 @@ int main(int argc, char **argv)
     ed_init();
     if (argc == 3 && is_opt(argv[1], "speed"))
         return speed(argv[2]);
+    {
+        const char *named = NULL;          /* the first file named, if any: its project's session */
+        for (i = 1; i < argc && !named; i++)
+            if (argv[i][0] != '+')
+                named = argv[i];
+        session_start(named);
+    }
     for (i = 1; i < argc; i++) {
         if (argv[i][0] == '+') {
             line = atoi(argv[i] + 1);
@@ -196,6 +204,7 @@ int main(int argc, char **argv)
         ed_new();
     while (running)
         ed_step();
+    session_save();
     theme_done();
     plat_done();
     return 0;

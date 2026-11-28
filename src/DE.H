@@ -299,6 +299,14 @@ int  view_hit(int row, int col);   /* a mouse press: in the other view? It becom
 void view_moved(Buffer *b, int inserted, int l1, int c1, int l2, int c2);   /* text changed: the other view keeps its place */
 void view_forget(Buffer *b);       /* b is closing: the other view shows another file, or the split ends */
 void view_paint(void);             /* the other view, then the active one */
+void view_restore(Buffer *b, const Place *p, int act);   /* a session's split, read back */
+
+/* ---- the session, DE.SES in the project's folder: SESSION.C ----------------- */
+extern int opt_session;            /* Options > Reopen files */
+void session_find(const char *file);   /* the project of this file (NULL: the current folder) */
+int  session_load(void);           /* open its files again: how many */
+void session_save(void);           /* write it: at the end, on Save all, on a build */
+void session_start(const char *named);   /* find and load, at DE's start */
 
 /* ---- the editor: EDITOR.C ------------------------------------------------ */
 #define B_CUR (files[cur])     /* the file being edited */
@@ -347,7 +355,7 @@ enum {
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
-    C_SPLIT, C_OTHERVIEW, C_HINTS,
+    C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 
