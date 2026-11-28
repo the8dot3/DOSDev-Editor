@@ -145,7 +145,7 @@ in the keys' colour, and where it was found. DE looks for a definition
 or a prototype in the file itself, in the other open files and in the
 headers the file includes with quotes (#include "GAME.H", from the
 file's folder or the project's), then in the reference. A #define with
-arguments counts too. The ( may be up to 20 lines above; commas and
+arguments counts too. The ( may be up to 19 lines above; commas and
 brackets inside strings, characters, comments and inner calls don't
 count. if (, while (, sizeof( and casts give no hint, and neither does
 a name DE finds nowhere. What DE found is kept until you save a file
@@ -454,7 +454,9 @@ can't read is left alone. Reopen files off: DE neither reads nor writes
 it.
 
 The mouse wheel scrolls the view under the pointer, three lines a step,
-if the mouse driver reports a wheel (CuteMouse does).
+if the mouse driver reports a wheel (CuteMouse does). Only the view
+moves: the cursor stays on its text, and the next key that moves it or
+types brings the view back.
 
 Follow DOSDev, the first choice, takes DOSDev's theme: in DOSDev, DE
 has the colours you picked in DOSDev's Settings. Outside DOSDev it is

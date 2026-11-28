@@ -31,6 +31,7 @@ static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
 static int crow = -1, ccol = -1, repeat_set, mode;
 static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
+static int have_screen;                /* DE has the screen (take_screen), not DOS */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -367,12 +368,12 @@ int plat_set_size(int r, int c)
 }
 
 /* On the way out however DE ends: an exit from anywhere, or a crash. */
+static void give_screen(void);
+
 static void back_to_dos(void)
 {
-    if (changed) {
-        size_back();
-        pal_show(0);
-    }
+    if (have_screen)
+        give_screen();                 /* the size and font, the colours, blinking, the cursor, DOS's text */
 }
 
 static void crashed(int sig)
@@ -406,6 +407,7 @@ static void put_user_screen(void)
 /* DE's screen, from nothing: after DE starts, and after a program ran. */
 static void take_screen(void)
 {
+    have_screen = 1;
     size_own();                        /* DE's own size again, after a program */
     rows = ScreenRows();
     cols = ScreenCols();
@@ -462,6 +464,7 @@ int plat_init(void)
 /* Give the screen back to DOS, as it was. */
 static void give_screen(void)
 {
+    have_screen = 0;
     if (has_mouse)
         mouse_call(2, NULL, NULL, NULL);
     size_back();                       /* DOS's own size and font */

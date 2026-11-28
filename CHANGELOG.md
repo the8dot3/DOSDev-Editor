@@ -6,7 +6,7 @@
   signature, the argument the cursor is in marked, from a definition or
   prototype in the file, the other open files or the headers it includes
   with quotes, else from the reference. Commas in strings, comments and
-  inner calls don't count; the `(` may be 20 lines up. Options > Function
+  inner calls don't count; the `(` may be 19 lines up. Options > Function
   hints (`hints=` in DE.CFG). This replaces the reference-only signature.
 - Sessions: in a project, DE writes `DE.SES` (the open files, their
   places, the file in front, the split) when it ends, on Save all and on
@@ -14,7 +14,8 @@
   files (`session=`).
 - Options > Trim line ends on save (`trim=`, off at first).
 - The mouse wheel scrolls the view under the pointer, with a driver that
-  reports one.
+  reports one. Only the view moves: the cursor and the selection stay, and
+  the next key that moves or types brings the view back to them.
 - Two views side by side: Window > Split (`Ctrl-\`) and Window > Other
   view (`Alt-F6`). Each view has its own file, cursor, scroll and
   selection, its own line numbers, scroll bar and marks; the one you type
@@ -22,7 +23,7 @@
   opening, F8, F12 and the lists act in the view you are in. With one
   file in both, what you type in one shows in the other, whose cursor
   stays on its text. Each view needs 38 columns: 80 columns split, and a
-  screen made narrower ends the split. Not kept between runs yet.
+  screen made narrower ends the split. A session (below) keeps it.
 - More colours for C and C++, so a page is no longer mostly one colour.
   A name followed by `(` is a function, whether called or defined. `+ - *
   / % = < > ! & | ^ ~ ? :`, `.` and `->` are operators. Names of two or
@@ -61,7 +62,9 @@
   keeps it in DE.CFG (`screen=132x43`), and DE takes it at the start when
   the display offers it. DOS gets its own size, font and colours back
   while a program runs from DE, after Alt-F5, when DE ends, and when it
-  crashes. The mouse is given the whole screen after each change.
+  crashes: a crash signal, or an exit that skips the usual ending, puts
+  back everything DE changed (size, font, colours, blinking, cursor, the
+  text DOS had) before DJGPP's report is printed. The mouse is given the whole screen after each change.
 
 ## 0.7
 
