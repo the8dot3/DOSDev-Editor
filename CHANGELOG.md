@@ -47,8 +47,8 @@
   green with white escapes; the preprocessor light red; brackets, `;` and
   `,` light grey, as plain text; comments cyan (they were light grey).
   The dark palettes (Midnight, Solar) take the same, with comments in
-  colour 9; Paper keeps its ink for text and gives functions colour 4 and
-  brackets grey. Every syntax colour has a contrast of at
+  colour 9; Paper keeps its ink for text and gives functions colour 4,
+  and brackets and the preprocessor grey. Every syntax colour has a contrast of at
   least 3:1 with the window on every palette, brackets 4.5:1, and colours
   side by side differ, as a test measures.
 - `FILE`, `DIR`, `WINDOW`, `va_list`, `jmp_buf`, `chtype` and `wchar_t`

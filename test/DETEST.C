@@ -1287,7 +1287,7 @@ static void test_syntax_contrast(void)
         { A_SYMBOL, A_FUNCTION }, { A_SYMBOL, A_KEYWORD }, { A_SYMBOL, A_STRING }, { A_SYMBOL, A_NUMBER }, { A_SYMBOL, A_TYPE },
         { A_SYMBOL, A_OPERATOR }, { A_OPERATOR, A_NUMBER }, { A_OPERATOR, A_STRING }, { A_OPERATOR, A_FUNCTION },
         { A_OPERATOR, A_TYPE }, { A_STRING, A_ESCAPE }, { A_KEYWORD, A_TYPE }, { A_KEYWORD, A_FUNCTION },
-        { A_TYPE, A_FUNCTION }, { A_FUNCTION, A_NUMBER }, { A_FUNCTION, A_CONSTANT }, { A_NUMBER, A_TYPE }, { A_CONSTANT, A_TYPE },
+        { A_TYPE, A_FUNCTION }, { A_PREPROC, A_FUNCTION }, { A_FUNCTION, A_NUMBER }, { A_FUNCTION, A_CONSTANT }, { A_NUMBER, A_TYPE }, { A_CONSTANT, A_TYPE },
     };
     static const char *const pal_name[] = { "Borland blue", "Midnight", "Paper", "Solar" };
     int t, i, low = 0, near_low = 0;
