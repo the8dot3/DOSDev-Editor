@@ -97,6 +97,7 @@ int  scr_size(int rows, int cols); /* change to it, if the display can: 0 done *
 extern int SR, SC;                 /* screen rows and columns */
 extern unsigned short *scr;        /* what's drawn, shown by show() */
 void scr_init(void);
+void scr_sync(void);               /* scr_init if the platform's size is not scr's */
 void put(int r, int c, int ch, int a);
 int  text(int r, int c, const char *s, int a, int w);   /* w < 0: no limit */
 int  hot(int r, int c, const char *s, int a, int ha);   /* ~X~ is the hot key */

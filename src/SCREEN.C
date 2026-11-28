@@ -152,15 +152,22 @@ void scr_init(void)
 int scr_size(int rows, int cols)
 {
     ScreenSize v[16];
-    int n = plat_sizes(v, 16), i;
+    int n = plat_sizes(v, 16), i, r;
     for (i = 0; i < n; i++)
         if (v[i].rows == rows && v[i].cols == cols) {
-            if (plat_set_size(rows, cols))
-                return -1;
-            scr_init();
-            return 0;
+            r = plat_set_size(rows, cols);
+            scr_sync();            /* failed or not, the screen is the size the platform says */
+            return r ? -1 : 0;
         }
     return -1;
+}
+
+/* The platform may give the screen back another size (a size change that
+ * failed and went back to DOS's, a program run): scr follows it. */
+void scr_sync(void)
+{
+    if (plat_rows() != SR || plat_cols() != SC)
+        scr_init();
 }
 
 void put(int r, int c, int ch, int a)

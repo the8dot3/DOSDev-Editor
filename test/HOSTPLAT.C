@@ -10,6 +10,7 @@
 #include "DE.H"
 
 Mouse mouse;
+int t_back_rows, t_back_cols;          /* Alt+F5 comes back at this size (0: as it was) */
 int t_wheel = 1;                       /* the steps a wheel event turns: + down */
 int t_keys[400000], t_nkeys, t_kpos, t_rows = 25, t_cols = 80, t_shift;
 unsigned short t_screen[132 * 60], t_snap[132 * 60];
@@ -31,7 +32,14 @@ int plat_exec(const char *cmd, const char *log)
     return st == -1 ? -1 : WEXITSTATUS(st);
 }
 
-void plat_user_screen(void) { t_user_screens++; }
+void plat_user_screen(void)
+{
+    t_user_screens++;
+    if (t_back_rows) {
+        t_rows = t_back_rows;
+        t_cols = t_back_cols;
+    }
+}
 
 /* The colours DE asked for: every call counted, the last set kept. */
 int t_pal_calls, t_pal_set, t_pal_restores;
@@ -78,6 +86,7 @@ ScreenSize t_sizes[16] = {
     { 25, 132, "VESA 109h" }, { 43, 132, "VESA 10Ah" }, { 50, 132, "VESA 10Bh" }, { 60, 132, "VESA 10Ch" },
 };
 int t_nsizes = 8, t_size_sets;
+int t_size_fail;                       /* the next changes fail, and leave DOS's 80 by 25, as DOS.C does */
 
 int plat_sizes(ScreenSize *out, int max)
 {
@@ -90,6 +99,11 @@ int plat_sizes(ScreenSize *out, int max)
 int plat_set_size(int rows, int cols)
 {
     int i;
+    if (t_size_fail) {
+        t_rows = 25;
+        t_cols = 80;
+        return -1;
+    }
     for (i = 0; i < t_nsizes; i++)
         if (t_sizes[i].rows == rows && t_sizes[i].cols == cols) {
             t_rows = rows;

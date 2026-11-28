@@ -327,8 +327,7 @@ static void run_cmd(const Project *p, const char *cmd)
     if (old[0] && chdir(old)) {
         /* the folder went away: carry on */
     }
-    if (plat_rows() != SR || plat_cols() != SC)
-        scr_init();             /* it left the screen another size */
+    scr_sync();                 /* it may have left the screen another size */
     first_word(cmd, what, sizeof what);
     if (st < 0)
         ed_message(1, "Couldn't start %s.", what);

@@ -1472,7 +1472,7 @@ void ed_command(int cmd)
     case C_BUILD: proj_build(0); break;
     case C_RUN: proj_build(1); break;
     case C_DEBUG: proj_debug(); break;
-    case C_USERSCREEN: plat_user_screen(); break;
+    case C_USERSCREEN: plat_user_screen(); scr_sync(); break;
     case C_MESSAGES: msgs_list(); break;
     case C_NEXTMSG: msgs_next(1); break;
     case C_PREVMSG: msgs_next(-1); break;
@@ -1865,6 +1865,7 @@ static void status_line(void)
 /* The whole screen: the menu bar, the view or views, the status line. */
 void ed_paint(void)
 {
+    scr_sync();                 /* (a program, Alt-F5 or a failed size change may have changed it) */
     sug_refresh();
     menu_bar();
     view_paint();               /* calls ed_paint_view for each view */

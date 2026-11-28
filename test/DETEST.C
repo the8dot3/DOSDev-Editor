@@ -2954,6 +2954,43 @@ static void test_wheel(void)
     fresh();
 }
 
+extern int t_size_fail, t_back_rows, t_back_cols;
+
+static void test_size_failures(void)
+{
+    puts("A size change that fails, and a screen that comes back another size");
+    fresh();
+    scr_size(50, 132);
+    write_file("SF.C", "int sf;\n", -1);
+    ed_open(path("SF.C"), 0);
+    keys(1, KM_CTRL | '\\');
+    run();
+    t_size_fail = 1;
+    CHECK("a change that fails says so", scr_size(43, 132) != 0);
+    CHECK("...and DE takes the size DOS is back at", SR == 25 && SC == 80 && t_rows == 25 && t_cols == 80);
+    run();
+    CHECK("...the two views laid out on it, drawn whole", split && scr_ch(1, 0) == CH_TLL && scr_ch(1, 79) == CH_TR
+          && scr_ch(23, 79) == CH_BR && ed_paint_check());
+    t_size_fail = 0;
+    scr_size(50, 132);
+    t_size_fail = 1;
+    keys(2, KM_ALT | 'O', 'z');
+    keys(2, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("from the menu: the same, and a message", SR == 25 && SC == 80 && strstr(row_text(24), "can't be") && ed_paint_check());
+    t_size_fail = 0;
+    scr_size(25, 80);
+    t_back_rows = 50;
+    t_back_cols = 132;
+    keys(1, KM_ALT | DK_F5);
+    run();
+    CHECK("Alt-F5, and the screen comes back 132 by 50: DE follows", SR == 50 && SC == 132 && scr_ch(48, 131) == CH_BR
+          && ed_paint_check());
+    t_back_rows = t_back_cols = 0;
+    scr_size(25, 80);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3026,6 +3063,7 @@ int main(int argc, char **argv)
     test_sessions();
     test_trim();
     test_wheel();
+    test_size_failures();
     test_check_switch();
     test_random();
     test_raw_table_full();

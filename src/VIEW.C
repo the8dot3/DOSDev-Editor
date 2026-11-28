@@ -92,6 +92,7 @@ void view_other(void)
     other_b = b;
     other = now;
     active = !active;
+    ed_follow(files[cur]);             /* the file may have shrunk under it (a reload) */
 }
 
 int view_hit(int row, int col)
