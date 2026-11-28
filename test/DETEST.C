@@ -2867,6 +2867,43 @@ static void test_trim(void)
     opt_trim = 0;
 }
 
+extern int t_wheel;
+
+static void test_wheel(void)
+{
+    char t[2000], line[20];
+    int i, top;
+    puts("The mouse wheel");
+    fresh();
+    t[0] = 0;
+    for (i = 1; i <= 100; i++) {
+        snprintf(line, sizeof line, "w%d\n", i);
+        strcat(t, line);
+    }
+    write_file("WHEEL.C", t, -1);
+    ed_open(path("WHEEL.C"), 0);
+    t_wheel = 1;
+    mouse_ev(M_WHEEL, 10, 20);
+    mouse_ev(M_WHEEL, 10, 20);
+    run();
+    CHECK("two steps down: three lines a step, the cursor carried along", files[cur]->top == 6 && files[cur]->cy == 6
+          && strstr(row_text(2), "w7"));
+    t_wheel = -1;
+    mouse_ev(M_WHEEL, 10, 20);
+    run();
+    CHECK("...and up", files[cur]->top == 3);
+    keys(1, KM_CTRL | '\\');
+    run();
+    top = view_other_place()->top;
+    t_wheel = 1;
+    mouse_ev(M_WHEEL, 10, 60);
+    run();
+    CHECK("split: the wheel over the other view scrolls it, and it stays the other one", active == 0
+          && view_other_place()->top == top + 3 && files[cur]->top == 3);
+    t_wheel = 1;
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2938,6 +2975,7 @@ int main(int argc, char **argv)
     test_hints();
     test_sessions();
     test_trim();
+    test_wheel();
     test_check_switch();
     test_random();
     test_raw_table_full();

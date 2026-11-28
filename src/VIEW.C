@@ -102,6 +102,28 @@ int view_hit(int row, int col)
     return 1;
 }
 
+/* The wheel turned over the other view: it scrolls, its cursor carried
+ * along if it would leave it; the active view stays the active one. */
+int view_wheel(int col, int lines)
+{
+    int th = SR - 4;
+    if (!split || (col >= SC / 2) == active)
+        return 0;
+    other.top += lines;
+    if (other.top > other_b->n - 1)
+        other.top = other_b->n - 1;
+    if (other.top < 0)
+        other.top = 0;
+    if (other.cy < other.top)
+        other.cy = other.top;
+    if (other.cy >= other.top + th)
+        other.cy = other.top + th - 1;
+    if (other.cy > other_b->n - 1)
+        other.cy = other_b->n - 1;
+    other.sel = 0;
+    return 1;
+}
+
 /* Text was inserted (from l1, c1 to l2, c2) or deleted (from l1, c1 to
  * l2, c2, as they were) in b. If the other view shows b, its cursor and
  * selection stay on the same text, and its top line on the same line. */

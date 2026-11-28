@@ -10,6 +10,7 @@
 #include "DE.H"
 
 Mouse mouse;
+int t_wheel = 1;                       /* the steps a wheel event turns: + down */
 int t_keys[400000], t_nkeys, t_kpos, t_rows = 25, t_cols = 80, t_shift;
 unsigned short t_screen[132 * 60], t_snap[132 * 60];
 int t_crow, t_ccol, t_cursor, t_extra, t_snapped;
@@ -129,6 +130,7 @@ int plat_key(void)
         int k = t_keys[t_kpos++];
         if (k == DK_MOUSE) {
             mouse.event = t_keys[t_kpos++];
+            mouse.wheel = mouse.event == M_WHEEL ? t_wheel : 0;
             mouse.row = t_keys[t_kpos++];
             mouse.col = t_keys[t_kpos++];
         }

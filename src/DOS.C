@@ -30,6 +30,7 @@ static int user_rows, user_cols, user_ok;
 static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
 static int crow = -1, ccol = -1, repeat_set, mode;
+static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -424,6 +425,14 @@ static void take_screen(void)
         lo = 0;
         hi = rows * 8 - 1;
         mouse_call(8, NULL, &lo, &hi);
+        /* CuteMouse's wheel: function 11h answers 574Dh ("WM") when the
+         * driver has it, and CX bit 0 when the mouse has a wheel; then
+         * function 3 gives the wheel's steps in BH. Other drivers don't
+         * answer, and DE sees no wheel. */
+        {
+            int bx = 0, cx = 0, dx = 0;
+            has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
+        }
         mouse_call(1, NULL, NULL, NULL);
     }
     buttons = 0;
@@ -654,6 +663,9 @@ int plat_key(void)
         if (has_mouse) {
             int b = 0, x = 0, y = 0, row, col;
             mouse_call(3, &b, &x, &y);
+            if (has_wheel)
+                wheel_left += (signed char)(b >> 8);   /* towards you is positive */
+            b &= 0xFF;
             row = y / 8;
             col = x / 8;
             if ((b & 1) != (buttons & 1)) {
@@ -671,6 +683,14 @@ int plat_key(void)
                 mouse.row = row;
                 mouse.col = col;
                 mouse.event = M_DRAG;
+                return DK_MOUSE;
+            }
+            if (wheel_left) {
+                mouse.row = row;
+                mouse.col = col;
+                mouse.event = M_WHEEL;
+                mouse.wheel = wheel_left;      /* all the steps so far, at once */
+                wheel_left = 0;
                 return DK_MOUSE;
             }
         }

@@ -33,8 +33,8 @@ enum {
 #define KBASE(k) ((k) & 0x0FFF)
 
 /* ---- the mouse (filled in by the platform before it returns DK_MOUSE) --- */
-enum { M_PRESS = 1, M_RELEASE, M_DRAG };
-typedef struct { int row, col, event; } Mouse;
+enum { M_PRESS = 1, M_RELEASE, M_DRAG, M_WHEEL };
+typedef struct { int row, col, event, wheel; } Mouse;   /* wheel: steps, + towards you (down) */
 extern Mouse mouse;
 
 /* ---- the platform: DOS.C on DOS ----------------------------------------- */
@@ -296,6 +296,7 @@ const Place *view_other_place(void);
 int  view_x(void);                 /* the view being worked in or drawn: its first column */
 int  view_w(void);                 /* ... and its width, frame included */
 int  view_hit(int row, int col);   /* a mouse press: in the other view? It becomes active (1) */
+int  view_wheel(int col, int lines);   /* the wheel over the other view: it scrolls (1) */
 void view_moved(Buffer *b, int inserted, int l1, int c1, int l2, int c2);   /* text changed: the other view keeps its place */
 void view_forget(Buffer *b);       /* b is closing: the other view shows another file, or the split ends */
 void view_paint(void);             /* the other view, then the active one */

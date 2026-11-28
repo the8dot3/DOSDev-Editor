@@ -1530,6 +1530,20 @@ static int nhints;
 static void mouse_key(Buffer *b)
 {
     int r = mouse.row, c = mouse.col, th = TH(), vx, vw, tx, i;
+    if (mouse.event == M_WHEEL) {
+        int lines = 3 * mouse.wheel;     /* three lines a step, as most programs scroll */
+        if (view_wheel(c, lines))
+            return;                      /* the other view's */
+        b->top += lines;
+        if (b->top > b->n - 1) b->top = b->n - 1;
+        if (b->top < 0) b->top = 0;
+        if (b->cy < b->top) b->cy = b->top;
+        if (b->cy >= b->top + th) b->cy = b->top + th - 1;
+        if (b->cy > b->n - 1) b->cy = b->n - 1;
+        b->sel = 0;
+        sane(b);
+        return;
+    }
     if (mouse.event == M_PRESS && view_hit(r, c))
         b = B;                           /* a press in the other view: it is the active one now */
     vx = view_x();
