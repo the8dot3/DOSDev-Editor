@@ -926,7 +926,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.8", t_snapped && snap_has("Version 0.8"));
+    CHECK("...and it says it's 0.8.1", t_snapped && snap_has("Version 0.8.1"));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -1974,7 +1974,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.8", !strcmp(DE_VERSION, "0.8"));
+    CHECK("DE 0.8.1", !strcmp(DE_VERSION, "0.8.1"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3047,6 +3047,60 @@ static void test_size_failures(void)
     fresh();
 }
 
+/* ---- the mouse pointer, drawn by DE -------------------------------------------- */
+
+#define T_MOVE 0x7FFF
+extern int t_cells;
+
+static void move_to(int row, int col)
+{
+    key(T_MOVE);
+    key(row);
+    key(col);
+}
+
+/* The pointer's look: the colours swapped, as the driver's text pointer. */
+static unsigned short look(unsigned short cell) { return (unsigned short)((cell & 0x77FF) ^ 0x7700); }
+static unsigned short scr_cell(int r, int c) { return scr[r * SC + c]; }
+static unsigned short shown_cell(int r, int c) { return t_screen[r * t_cols + c]; }
+
+static void test_pointer(void)
+{
+    int n;
+    puts("The mouse pointer, drawn by DE");
+    fresh();
+    write_file("PTR.C", "int pointer;\nint here;\n", -1);
+    ed_open(path("PTR.C"), 0);
+    move_to(10, 20);
+    keys(1, DK_RIGHT);
+    run();
+    CHECK("the pointer is drawn where the mouse is, in the driver's look", shown_cell(10, 20) == look(scr_cell(10, 20))
+          && shown_cell(10, 20) != scr_cell(10, 20) && shown_cell(10, 21) == scr_cell(10, 21));
+    n = t_cells;
+    move_to(11, 25);
+    run();
+    CHECK("moving it writes two cells, not the screen: the old one is itself again", t_cells == n + 2
+          && shown_cell(10, 20) == scr_cell(10, 20) && shown_cell(11, 25) == look(scr_cell(11, 25)));
+    move_to(2, 6);
+    type("xyz");
+    run();
+    CHECK("typing under the resting pointer: the cell is drawn new, with the pointer over it", shown_cell(2, 6) == look(scr_cell(2, 6))
+          && (scr_cell(2, 6) & 0xFF) == 'x');
+    CHECK("...and DE's own screen holds no pointer: no trail anywhere", shown_cell(11, 25) == scr_cell(11, 25));
+    move_to(12, 40);
+    keys(1, KM_CTRL | 'G');
+    run();
+    CHECK("over a dialog too", t_snapped && t_snap[12 * t_cols + 40] == look((unsigned short)(' ' | attr[A_DIALOG] << 8)));
+    scr_size(60, 132);
+    run();
+    CHECK("a size change: no pointer until the mouse reports again", shown_cell(12, 40) == scr_cell(12, 40));
+    move_to(59, 131);
+    run();
+    CHECK("...then on the last row and column", shown_cell(59, 131) == look(scr_cell(59, 131)));
+    scr_size(25, 80);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3062,7 +3116,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.8 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.8.1 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
@@ -3120,6 +3174,7 @@ int main(int argc, char **argv)
     test_trim();
     test_wheel();
     test_size_failures();
+    test_pointer();
     test_check_switch();
     test_random();
     test_raw_table_full();

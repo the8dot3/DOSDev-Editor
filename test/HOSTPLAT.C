@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "DE.H"
+#define T_MOVE 0x7FFF
 
 Mouse mouse;
 int t_back_rows, t_back_cols;          /* Alt+F5 comes back at this size (0: as it was) */
@@ -137,9 +138,25 @@ void plat_show(const unsigned short *cells, int row, int col, int cursor)
     t_cursor = cursor;
 }
 
-/* A mouse event is DK_MOUSE followed by its event, row and column. */
+/* DE draws the mouse pointer itself (the driver's is never shown): one
+ * cell, written straight to the screen when the mouse moves. */
+int t_cells;
+void plat_cell(int row, int col, unsigned short cell)
+{
+    if (row >= 0 && row < t_rows && col >= 0 && col < t_cols)
+        t_screen[row * t_cols + col] = cell;
+    t_cells++;
+}
+
+/* A mouse event is DK_MOUSE followed by its event, row and column.
+ * T_MOVE, row, column: the mouse moves there, with no button (the script
+ * goes on: it is no key). */
 int plat_key(void)
 {
+    while (t_kpos < t_nkeys && t_keys[t_kpos] == T_MOVE) {
+        scr_pointer(t_keys[t_kpos + 1], t_keys[t_kpos + 2]);
+        t_kpos += 3;
+    }
     if (t_kpos < t_nkeys) {
         int k = t_keys[t_kpos++];
         if (k == DK_MOUSE) {

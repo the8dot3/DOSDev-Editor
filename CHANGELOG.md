@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+
+- The mouse pointer shows in every screen size. The mouse driver draws
+  its text pointer only in the BIOS's own text modes, so in the VESA
+  ones (80 by 60, and 132 columns) it could not be seen, though presses
+  still landed. DE now keeps the driver's pointer hidden and draws its
+  own, in every size, with the same look (the cell's colours swapped).
+  It follows the mouse with no key pressed, writing only the cell it
+  leaves and the cell it reaches, and is never left behind on a cell.
+  Drawing the screen no longer hides and shows the driver's pointer
+  around each update, which saves two calls to the driver.
+
 ## 0.8
 
 - Function hints: inside a call's brackets the status line shows the

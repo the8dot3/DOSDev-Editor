@@ -4,8 +4,8 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `2c04eb7`, which is
-DE 0.8: more colours for C and C++, screens bigger than 80 by 25, two
+Everything here was checked against the code of DE 0.8.1 (the commit that made it, after
+`5c1f007`), which is DE 0.8 with DE drawing the mouse pointer itself. DE 0.8: more colours for C and C++, screens bigger than 80 by 25, two
 views side by side, function hints and sessions. (The
 first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
 DE 0.7, at `2874d71`.) References look like
@@ -203,23 +203,23 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 
 | File | Lines | Size | What it is responsible for |
 |------|------:|-----:|----------------------------|
-| `src/DE.H` | 389 | 21 KB | Every type, constant and function that more than one file shares. It is the program's table of contents. |
+| `src/DE.H` | 395 | 22 KB | Every type, constant and function that more than one file shares. It is the program's table of contents. |
 | `src/MAIN.C` | 213 | 7 KB | Starting and stopping: the command line, `DE /CHECK`, `DE /SPEED`, the options file `DE.CFG`, and the main loop. |
 | `src/EDITOR.C` | 2,068 | 62 KB | The editor itself: the open files, what every key does, the clipboard, find and replace, and drawing the editor window. |
 | `src/BUFFER.C` | 747 | 20 KB | One file in memory: its array of lines, the two basic changes (insert and delete), undo and redo, loading and saving, and running out of memory. |
 | `src/SYNTAX.C` | 1,169 | 41 KB | Syntax colours: which language a file is in (a `.H` by its text too), and a colour role for every byte of a line, with a state carried from one line to the next, C++'s raw strings included. |
-| `src/SCREEN.C` | 280 | 9 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
+| `src/SCREEN.C` | 326 | 11 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
 | `src/VIEW.C` | 214 | 6 KB | Two views side by side: where each view is, which one keys go to, the other view's place, and keeping it on its text when the file changes. |
 | `src/HINT.C` | 518 | 17 KB | Function hints: the call the cursor is in, which argument, and the function's signature from the open files, included headers or the reference. |
 | `src/SESSION.C` | 267 | 9 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
-| `src/DOS.C` | 783 | 25 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), running other programs. |
+| `src/DOS.C` | 801 | 26 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), running other programs. |
 | `src/DIALOG.C` | 794 | 28 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
 | `src/SUGGEST.C` | 608 | 19 KB | Suggestions while typing (the dimmed "ghost"), the Ctrl+Space list, each file's word index, and "which call is the cursor in". |
 | `src/REF.C` | 626 | 71 KB | The built-in reference: 492 one-line entries for C, C++, SDL3, PDCurses, DOS, assembly, Pascal and BASIC, and three functions to look them up. |
 | `src/SYMBOLS.C` | 1,094 | 40 KB | Finding functions, labels and types from the shape of lines (for C++, with the braces counted); Go to symbol (Ctrl+L) and Go to definition (F12). |
 | `src/PROJECT.C` | 1,047 | 32 KB | Projects (`project.ini`, `BUILD.BAT`), building and running, reading compiler messages, the Messages window, Find in files. |
 | `src/HELP.C` | 289 | 10 KB | The manual viewer (F1), the reference list (Shift+F1) and one reference entry (Ctrl+F1). |
-| `src/MANUAL.H` | 612 | 32 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
+| `src/MANUAL.H` | 616 | 32 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
 
 The source is about 9,950 lines; 9,430 without `MANUAL.H`.
 
@@ -315,7 +315,7 @@ The BIOS (the PC's built-in firmware) keeps typed keys in a small buffer.
 interrupt 16h, function 10h. An *interrupt* here is a numbered entry point
 into the BIOS.
 
-`src/DOS.C:652-665`
+`src/DOS.C:663-676`
 ```c
 int plat_key(void)
 {
@@ -335,10 +335,10 @@ int plat_key(void)
 
 The BIOS answers with a 16-bit number: the key's *scan code* (which physical
 key) in the high byte, and its character in the low byte. `translate`
-(`DOS.C:576`) turns that into one of DE's own key numbers. For a plain
+(`DOS.C:587`) turns that into one of DE's own key numbers. For a plain
 letter, the character is the answer:
 
-`src/DOS.C:633-635`
+`src/DOS.C:644-646`
 ```c
     if (ch < 32) return KM_CTRL | ('@' + ch) | shift;     /* Ctrl-A is 1 */
     if (ch == ' ' && (f & 4)) return KM_CTRL | ' ';         /* Ctrl-Space */
@@ -564,27 +564,34 @@ byte (`ch | a << 8`). Chapter 4 explains cells.
 
 ### Step 6: the screen (DOS.C)
 
-`show` (`SCREEN.C:277`) passes the array to `plat_show`. `plat_show` keeps a
+`show` passes the array to `plat_show`, with DE's mouse pointer on its
+cell (section 3, The mouse). `plat_show` keeps a
 copy of what is on the screen now (`shown`) and writes only the rows that
 differ:
 
-`src/DOS.C:490-504`
+`src/DOS.C:496-516`
 ```c
 void plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
-    int r, hidden = 0, n = cols * 2;
+    int r, n = cols * 2;
     for (r = 0; r < rows; r++) {
         const unsigned short *line = cells + r * cols;
         if (shown && !memcmp(shown + r * cols, line, n))
             continue;
-        if (has_mouse && !hidden) {
-            mouse_call(2, NULL, NULL, NULL);
-            hidden = 1;
-        }
         ScreenUpdateLine(line, r);
         if (shown)
             memcpy(shown + r * cols, line, n);
     }
+    if (cursor != shape) {
+        cursor_shape(cursor == 0 ? 0x2000 : cursor == 2 ? 0x0007 : 0x0607);
+        shape = cursor;
+    }
+    if (cursor && (row != crow || col != ccol)) {
+        ScreenSetCursor(row, col);
+        crow = row;
+        ccol = col;
+    }
+}
 ```
 
 After typing one letter, usually two rows differ: the line typed in and the
@@ -613,7 +620,7 @@ debugging tools. Talking to the BIOS is also slow and full of details.
 `DE.H` declares a small set of platform functions. Everything DOS-specific
 sits behind them:
 
-`src/DE.H:41-51`
+`src/DE.H:41-52`
 ```c
 int  plat_init(void);          /* 0: ready */
 void plat_done(void);          /* puts the DOS screen back */
@@ -622,6 +629,7 @@ int  plat_cols(void);
 /* Show a screen of cells (character | attribute << 8), and the cursor:
  * 0 hidden, 1 a line (insert), 2 a block (overwrite). */
 void plat_show(const unsigned short *cells, int row, int col, int cursor);
+void plat_cell(int row, int col, unsigned short cell);   /* one cell, straight to the screen: the pointer */
 int  plat_key(void);           /* waits for a key or a mouse event */
 int  plat_pending(void);       /* is a key waiting already? */
 int  plat_shift(void);         /* is Shift held down now? */
@@ -630,7 +638,7 @@ long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
 
 There are more below these: `plat_repeat`, `plat_exec`, `plat_user_screen`,
 `plat_fullpath`, `plat_palette`, `plat_mtime`, and `plat_sizes` and
-`plat_set_size` for the screen's size (`DE.H:52-71`).
+`plat_set_size` for the screen's size (`DE.H:53-72`).
 
 Two files define them:
 
@@ -655,7 +663,7 @@ avoids the trip wherever it can:
   data area*, at segment 40h (address 400h). DE reads it with `_farpeekb`
   and `_farpeekw` instead of calling the BIOS:
 
-  `src/DOS.C:36-42`
+  `src/DOS.C:37-43`
   ```c
   /* The BIOS data area, at segment 40h. */
   #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -667,14 +675,14 @@ avoids the trip wherever it can:
   ```
 
   "Is a key waiting?" is then just "is the buffer's head different from its
-  tail?" (`key_waiting`, `DOS.C:525`). The clock is the tick count times
-  54.9254 ms (`plat_ms`, `DOS.C:530`): 1000 / 18.2065 ticks a second.
+  tail?" (`key_waiting`, `DOS.C:536`). The clock is the tick count times
+  54.9254 ms (`plat_ms`, `DOS.C:541`): 1000 / 18.2065 ticks a second.
 
 - **Writing only what changed.** `plat_show` compares each row with what is
   already on the screen (step 6 above).
 
 - **Resting when idle.** When no key or mouse event is waiting, `plat_key`
-  calls `__dpmi_yield` (`DOS.C:700`), so DOSBox-X can give the time to the
+  calls `__dpmi_yield` (`DOS.C:718`), so DOSBox-X can give the time to the
   host.
 
 ### Keys as numbers
@@ -698,14 +706,14 @@ So Ctrl+Shift+Z is `0x2000 + 0x1000 + 'Z'` = `0x305A`, and `KBASE` of it is
 held?" and `k | KM_CTRL` adds Ctrl. This is the same idea as flags packed in
 an integer anywhere in graphics code.
 
-`translate` (`DOS.C:576`) does the mapping from BIOS scan codes. The BIOS
+`translate` (`DOS.C:587`) does the mapping from BIOS scan codes. The BIOS
 gives Ctrl+A as character 1, so `'@' + 1` is `'A'` and the key is
 `KM_CTRL | 'A'`. Keys with no character (arrows, F-keys, Alt+letters) come
 with character 0 and are told apart by scan code.
 
 ### The mouse
 
-`plat_key` also polls the mouse driver (`DOS.C:666-699`). In text mode the
+`plat_key` also polls the mouse driver (`DOS.C:677-717`). In text mode the
 driver reports positions in virtual pixels, eight to a character cell each
 way, so `row = y / 8` and `col = x / 8`. A change of the left button
 returns `DK_MOUSE` with the global `mouse` filled in (`M_PRESS` or
@@ -718,8 +726,43 @@ That works only if the driver's idea of the screen matches DE's. After
 every change of mode, `take_screen` resets the driver (function 0) and
 then tells it the screen's size outright: functions 7 and 8 set the
 horizontal and vertical range to `cols * 8 - 1` and `rows * 8 - 1`
-(`DOS.C:426`). A driver may not know a VESA text mode at all, and would
+(`DOS.C:427`). A driver may not know a VESA text mode at all, and would
 otherwise keep the pointer inside the first 80 by 25 cells.
+
+**DE draws the pointer.** A mouse driver draws its text-mode pointer by
+changing the cell under it in video memory, but only in the BIOS's own
+text modes (0 to 3 and 7). In a VESA text mode it takes the screen for
+graphics it does not know, and its pointer never shows, though presses
+still arrive. So 0.8.1 never shows the driver's pointer (a reset leaves it
+hidden) and draws its own, in every size, one path for all: it looks as
+the driver's does, the cell's colours swapped (AND 77FFh, XOR 7700h, the
+driver's default masks). The pointer is never in `scr`: `show` puts it on
+the cell only for the time `plat_show` copies the screen, then puts
+`scr` back. When the mouse moves with no key pressed, `plat_key` notices
+the new cell and calls `scr_pointer`, which writes two cells straight to
+the screen with `plat_cell`: the one left, from `scr`, and the one
+reached, swapped:
+
+`src/SCREEN.C:297-308`
+```c
+void scr_pointer(int row, int col)
+{
+    int at = pointer_at();
+    if (row == ptr_r && col == ptr_c)
+        return;
+    if (at >= 0)
+        plat_cell(ptr_r, ptr_c, scr[at]);  /* what was under it */
+    ptr_r = row;
+    ptr_c = col;
+    if ((at = pointer_at()) >= 0)
+        plat_cell(row, col, pointer_look(scr[at]));
+}
+```
+
+So there are no trails: the cell left always gets what DE drew there, and
+a cell that changes under a resting pointer is drawn with the pointer on
+it at the next `show`. A new screen (`scr_init`, `take_screen`) forgets
+where the pointer was until the mouse says again.
 
 ### Screen sizes: resolution, counted in characters
 
@@ -736,13 +779,13 @@ has fonts of 8, 14 and 16 lines in its BIOS:
 ```
 
 The columns stay 80: the VGA's text modes are 720 pixels wide, 9 to a
-character. `vga_text` (`DOS.C:186`) is the whole recipe: choose the scan
+character. `vga_text` (`DOS.C:187`) is the whole recipe: choose the scan
 lines (INT 10h, AH=12h, BL=30h), set mode 3 (which takes them), then load
 the font of that height (AX=1112h for 8 lines, 1111h for 14, 1114h for
 16). The BIOS works out the rows itself and writes them in its data area,
 where DJGPP's `ScreenRows()` reads them.
 
-`src/DOS.C:186-200`
+`src/DOS.C:187-201`
 ```c
 static void vga_text(int vmode, int lines, int font)
 {
@@ -771,7 +814,7 @@ ones:
  109h  132 by 25       10Bh  132 by 50
 ```
 
-A card need not have them, so `find_sizes` (`DOS.C:233`) asks. INT 10h
+A card need not have them, so `find_sizes` (`DOS.C:234`) asks. INT 10h
 AX=4F00h fills 512 bytes with "VESA" and a far pointer (segment and
 offset) to the list of mode numbers the card has, ending in FFFFh; for
 each of the five that is listed, AX=4F01h describes it, and DE keeps it
@@ -785,9 +828,9 @@ offered; on a plain VGA only the first three.
 DOS must get its own screen back, whatever happens. `plat_init` writes
 down what DOS had: the mode, the rows and columns, the font's height
 (BIOS data at 485h) and the VESA mode, if any (AX=4F03h). `size_back`
-(`DOS.C:298`) puts that back, and it is called from `give_screen`, so
+(`DOS.C:299`) puts that back, and it is called from `give_screen`, so
 every way the screen goes back to DOS does it: DE ending, a program run
-from DE, Alt+F5. `take_screen` calls `size_own` (`DOS.C:310`), so DE's
+from DE, Alt+F5. `take_screen` calls `size_own` (`DOS.C:311`), so DE's
 size comes back after each of these. For the ways out that skip
 `plat_done`, `plat_init` registers `back_to_dos` with `atexit`, and
 `crashed` as the handler of SIGSEGV, SIGFPE, SIGILL and SIGABRT. Both call
@@ -833,15 +876,15 @@ For example, attribute `0x1E` is foreground 14 (yellow) on background 1
 (blue): Borland's editor text, and DE's until 0.7. (0.8 draws plain text
 in `0x17`, light grey, and keeps yellow for function names.) The
 characters are code page 437, the PC's character set, which has the box-drawing characters DE uses for frames
-(`CH_H`, `CH_V` and the corners, `DE.H:112-131`).
+(`CH_H`, `CH_V` and the corners, `DE.H:118-137`).
 
 On the original PC, attribute bit 7 makes text blink. `take_screen` turns
-that off (`blink(0)`, `DOS.C:419`), so bit 7 instead gives the 8 bright
+that off (`blink(0)`, `DOS.C:420`), so bit 7 instead gives the 8 bright
 background colours, and all 16 colours can be backgrounds.
 
 Drawing is plain array writing. `put` is the smallest piece:
 
-`src/SCREEN.C:174-178`
+`src/SCREEN.C:175-179`
 ```c
 void put(int r, int c, int ch, int a)
 {
@@ -852,7 +895,7 @@ void put(int r, int c, int ch, int a)
 
 `text`, `fill`, `box`, `border` and `hot` build on it. `hot` draws a label
 such as `"~F~ile"`, where the letter between tildes is the hot key, in a
-second colour. `shadow` (`SCREEN.C:259`) keeps the characters under a
+second colour. `shadow` (`SCREEN.C:260`) keeps the characters under a
 window's shadow and only changes their attribute to `0x08`, dark grey on
 black.
 
@@ -864,7 +907,7 @@ editor into `scr`, then draws itself on top, then calls `show`.
 ### Colour roles
 
 No drawing code uses a colour number directly. It uses a *role*: what the
-thing is (`DE.H:79-86`, shortened here):
+thing is (`DE.H:80-87`, shortened here):
 
 ```c
 A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, ... A_FUNCTION, A_OPERATOR, A_CONSTANT,
@@ -970,8 +1013,8 @@ is `#f4f1e8`, so it is light; Midnight's `#2e3440` is dark.
 
 ### Putting colours on the VGA (DOS.C)
 
-`plat_palette` (`DOS.C:152`) receives the 48 bytes. `pal_show`
-(`DOS.C:136`) writes them into the DAC with INT 10h, function 1010h. The DAC
+`plat_palette` (`DOS.C:153`) receives the 48 bytes. `pal_show`
+(`DOS.C:137`) writes them into the DAC with INT 10h, function 1010h. The DAC
 holds 6 bits per channel (0 to 63), so each 8-bit value is shifted right by
 two: `pal_want[3 * i] >> 2` divides by 4.
 
@@ -980,14 +1023,14 @@ Two details matter:
 - A text colour number is not the DAC register number. It goes through the
   attribute controller first (on a standard VGA, colour 6 uses DAC register
   20, and colours 8 to 15 use registers 56 to 63). `pal_map`
-  (`DOS.C:93`) asks the BIOS which register each colour uses (function
-  1007h), and `pal_learn` (`DOS.C:106`) also what colour it holds
+  (`DOS.C:94`) asks the BIOS which register each colour uses (function
+  1007h), and `pal_learn` (`DOS.C:107`) also what colour it holds
   (function 1015h). A mode change can change which register a colour
   uses, so `pal_map` is asked again after each one (see [Screen
   sizes](#screen-sizes-resolution-counted-in-characters)).
 - What DE found is kept in `pal_found`. While another program has the
   screen, and after DE ends, those colours are put back (`give_screen`
-  calls `pal_show(0)`, `DOS.C:472`). So DOS and your own programs never see
+  calls `pal_show(0)`, `DOS.C:477`). So DOS and your own programs never see
   DE's theme.
 
 ### Choosing the colours of code
@@ -1049,7 +1092,7 @@ DE holds a file as an array of lines. Each line is its own growable string.
 This is not a *gap buffer* (one big array with a movable hole at the
 cursor) and not a *rope* (a tree of pieces). It is simpler than both.
 
-`src/DE.H:134-141`
+`src/DE.H:140-147`
 ```c
 typedef struct { char *s; int len, cap; unsigned stamp; } Line;   /* stamp: new for each change */
 typedef struct {
@@ -1064,7 +1107,7 @@ typedef struct {
 A `Line` has a pointer to its bytes (`s`), how many bytes it holds (`len`),
 how many it has room for (`cap`), and a stamp. The bytes never include the
 line break, and are always followed by a 0 byte, so `s` is also a normal C
-string. A `Buffer` (`DE.H:143-155`) holds the array `ln` of `n` lines, with
+string. A `Buffer` (`DE.H:149-161`) holds the array `ln` of `n` lines, with
 room for `cap`:
 
 ```
@@ -1833,7 +1876,7 @@ label that shows the setting, such as `[x] Line numbers`, and the Window
 menu gets one item per open file. `menu_run` (`DIALOG.C:150`) returns the
 command number chosen, or `C_NONE`.
 
-**Commands.** Every action has a number in the `C_` list (`DE.H:353-364`).
+**Commands.** Every action has a number in the `C_` list (`DE.H:359-370`).
 `ed_command` (`EDITOR.C:1362`) is one `switch` that carries them out. There
 are three ways to reach a command: a shortcut key (the table `shortcuts[]`,
 `EDITOR.C:1500`), a menu item, or a click on the status line. All three end
@@ -1855,7 +1898,7 @@ in `ed_command`, so a command behaves the same however it was chosen.
 
 `pick_run` is general because its caller passes in functions:
 
-`src/DE.H:376-382`
+`src/DE.H:382-388`
 ```c
 typedef struct {
     const char *title, *keys;
@@ -1936,7 +1979,7 @@ in your own files as well as the reference: section 8.10.
 233 for C (with 53 for SDL3 and 51 for PDCurses among them), 119 for C++,
 77 for assembly, 39 for Pascal and 24 for BASIC. Each entry is a language, a
 name, where it comes from, how it is written, and what it does (`Ref`,
-`DE.H:189-195`). A C++ class member is named with its class,
+`DE.H:195-201`). A C++ class member is named with its class,
 `vector::push_back`; the `:` keeps it out of the suggestions (they offer
 words), and Ctrl+F1 on `push_back`, finding no entry by that name, lists the
 entries that contain it. `ref_find` (`REF.C:611`) looks a name up by reading
@@ -2057,7 +2100,7 @@ project (`newest`, up to 3 folders deep).
 The build's output goes to a file: `plat_exec(p.build, log)`. In `DOS.C`,
 with a log, `plat_exec` points the standard output and standard error (file
 descriptors 1 and 2) at the log file with `dup2`, runs the command with
-`system`, and points them back (`DOS.C:722-744`). The screen stays DE's, and
+`system`, and points them back (`DOS.C:740-762`). The screen stays DE's, and
 `busy_box` stays up.
 
 **Reading compiler messages.** Every compiler says "error at line 12" in its
@@ -2098,7 +2141,7 @@ message that says where is shown the same way, whichever compiler said it:
 `FILE(LINE): text` (`PROJECT.C:767`).
 
 **The messages.** They are kept in a fixed array, `msgs[2000]`
-(`PROJECT.C:623`). Each `Msg` (`DE.H:239-245`) points at the open buffer
+(`PROJECT.C:623`). Each `Msg` (`DE.H:245-251`) points at the open buffer
 it belongs to, if the file is open. The line number moves with the text:
 when lines are inserted or deleted, `BUFFER.C` calls `msgs_shift`
 (`PROJECT.C:701`). `msgs_marks` gives `ed_paint` the worst message on each
@@ -2134,7 +2177,7 @@ size, and notice any files the program changed.
 
 **How.** `plat_exec` without a log file gives the program the screen:
 
-`src/DOS.C:745-761`
+`src/DOS.C:763-779`
 ```c
     /* the program gets the screen, as DOS had it */
     give_screen();
@@ -2155,7 +2198,7 @@ size, and notice any files the program changed.
     return st;
 ```
 
-- `give_screen` (`DOS.C:465`) hides the mouse, gives DOS back its own
+- `give_screen` (`DOS.C:470`) hides the mouse, gives DOS back its own
   screen size and font if DE changed them (`size_back`), turns blinking
   back on, puts back the colours DE found, sets the normal cursor, and puts back the DOS
   screen: as DE found it at the start, or as the last program left it (both
@@ -2167,7 +2210,7 @@ size, and notice any files the program changed.
   DE sets DOS's text mode back, so the message below can be read.
 - "Press a key" waits, so you can read the program's output. `wait_key`
   first throws away keys you typed for the program.
-- `take_screen` (`DOS.C:408`) takes the screen again, in DE's own size if
+- `take_screen` (`DOS.C:409`) takes the screen again, in DE's own size if
   one was chosen in Options (`size_own`). It fills `shown` with
   `0xFF`, which no real cell matches, so the next `plat_show` writes every
   row.
@@ -2290,7 +2333,7 @@ one window must show in the other.
 **The idea: two structs, one pointing at the other.** A *buffer* is a
 file in memory: its lines, its undo history, its syntax states. A *view*
 is a window onto a buffer: *which* buffer, and *where* in it. In C that is
-a pointer and a small struct of positions (`DE.H:291`):
+a pointer and a small struct of positions (`DE.H:297`):
 
 ```c
 typedef struct { int cy, cx, want, top, left, sel, sy, sx; } Place;
@@ -2547,7 +2590,7 @@ each a line or two:
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(466 checks at `2c04eb7`, all passing; DE 0.7 had 357, DE 0.6 253).
+(473 checks in DE 0.8.1, all passing; DE 0.7 had 357, DE 0.6 253).
 
 ### How a test drives the editor
 
@@ -2556,10 +2599,14 @@ keys, `t_keys`, that the test fills; a mouse event is `DK_MOUSE` followed by
 its event, row and column. Its `plat_show` copies the screen into
 `t_screen`.
 
-`test/HOSTPLAT.C:141-164`
+`test/HOSTPLAT.C:154-181`
 ```c
 int plat_key(void)
 {
+    while (t_kpos < t_nkeys && t_keys[t_kpos] == T_MOVE) {
+        scr_pointer(t_keys[t_kpos + 1], t_keys[t_kpos + 2]);
+        t_kpos += 3;
+    }
     if (t_kpos < t_nkeys) {
         int k = t_keys[t_kpos++];
         if (k == DK_MOUSE) {
@@ -2662,7 +2709,7 @@ it repeatable, and the C rounds are the same keys as before 0.7.
    }
    ```
 
-2. Call it from `main` (`DETEST.C:3076`), before `test_random()`.
+2. Call it from `main` (`DETEST.C:3130`), before `test_random()`.
 3. Run `make test`. Write the check first and see it fail, then change the
    code and see it pass: then you know the test really tests the change.
 
@@ -2716,7 +2763,7 @@ Labels, in assembly and in C (`again:`, and the name after `goto`), are
 coloured like directives (`A_PREPROC`). Give them their own role.
 
 - **Change, in three places:**
-  1. `DE.H:79-86`: add `A_LABEL` just before `A_COUNT`.
+  1. `DE.H:80-87`: add `A_LABEL` just before `A_COUNT`.
   2. `SCREEN.C:33-46`: add an attribute at the end of each of the three rows
      of `rows`, for example `0x12` (green on blue). Update the column
      comments above them.
@@ -2736,7 +2783,7 @@ coloured like directives (`A_PREPROC`). Give them their own role.
 Add Edit > Uppercase, which makes the selected text upper case.
 
 - **Change:**
-  1. `DE.H:353-364`: add `C_UPPER` before `C_FILE1` (which must stay last).
+  1. `DE.H:359-370`: add `C_UPPER` before `C_FILE1` (which must stay last).
   2. `m_edit` (`DIALOG.C:23`): add `{ "Upperca~s~e", "", C_UPPER },`. The
      letter `S` is not yet a hot key in that menu.
   3. `EDITOR.C`: write the function, above `ed_command`, and add
@@ -2785,7 +2832,7 @@ Add Edit > Uppercase, which makes the selected text upper case.
 Make Ctrl+J join the next line onto this one, with one space between.
 
 - **Check first** that the key is free: Ctrl+J is not in `shortcuts[]`
-  (`EDITOR.C:1500`), and `translate` (`DOS.C:633`) does deliver it as
+  (`EDITOR.C:1500`), and `translate` (`DOS.C:644`) does deliver it as
   `KM_CTRL | 'J'` (the BIOS gives character 10 with the J key's scan code,
   not Enter's).
 - **Change:** write `join_lines` in `EDITOR.C`, and add
@@ -3075,7 +3122,7 @@ a toolkit DE shares with other programs:
   two `number` (`SYNTAX.C:279`, `PROJECT.C:476`). This is legal, because
   `static` keeps each private to its file, but a search finds both.
 - The current buffer has two macro names: `B` (`EDITOR.C:23`) and `B_CUR`
-  (`DE.H:316`). `TH()` (`EDITOR.C:25`) is a function, though its capitals
+  (`DE.H:322`). `TH()` (`EDITOR.C:25`) is a function, though its capitals
   make it look like a macro.
 
 ### Code that is clever where it could be plain
@@ -3108,7 +3155,7 @@ a toolkit DE shares with other programs:
   drawn every time, which is correct but slower. The saved DOS screen holds
   at most 132 by 60 cells (`MAXCELLS`, `DOS.C:27`); a bigger one is not
   saved, and DE clears the screen instead of putting it back
-  (`put_user_screen`, `DOS.C:398`).
+  (`put_user_screen`, `DOS.C:399`).
 - **Memory that only grows.** The undo history keeps every change since the
   file was opened; there is no limit. The word index never removes a word: a
   word whose count falls to 0 stays as an unused entry (`SUGGEST.C:85`).
@@ -3169,7 +3216,7 @@ a toolkit DE shares with other programs:
   translation, the mouse, the palette and running programs are tested only
   by using DE; so are the screen sizes, which were tried in DOSBox-X's S3
 card, all eight, but not on a real VGA, and not with the mouse. The tests write their options file to a fixed path,
-  `/tmp/DE-test.CFG` (`DETEST.C:3082`), and `run.sh` uses `set -e`, so a
+  `/tmp/DE-test.CFG` (`DETEST.C:3136`), and `run.sh` uses `set -e`, so a
   failing run leaves its temporary folder behind.
 - **`MANUAL.H` must follow `DE.TXT`.** Building with `BUILD.BAT` uses the
   `src/MANUAL.H` that is in the folder. If `DE.TXT` was edited and `make` was

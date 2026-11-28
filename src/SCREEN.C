@@ -145,6 +145,7 @@ void scr_init(void)
     SC = plat_cols();
     free(scr);
     scr = xrealloc(NULL, SR * SC * sizeof *scr);
+    scr_pointer_lost();                    /* a new screen: the mouse will say where it is */
     fill(0, 0, SR, SC, ' ', 0x07);
 }
 
@@ -274,7 +275,52 @@ void shadow(int r, int c, int h, int w)
     }
 }
 
+/* ---- the mouse pointer -----------------------------------------------------------
+ * DE draws it itself, in every screen size: the mouse driver draws its
+ * text pointer only in the BIOS's own text modes, not in a VESA one. It
+ * looks as the driver's does: the cell's colours swapped (AND 77FFh, XOR
+ * 7700h, the driver's default masks). It is never in scr, which stays what
+ * DE drew: show() puts it on the copy that goes to the screen, and a move
+ * writes just the two cells, the one it leaves from scr, as it is. */
+static int ptr_r = -1, ptr_c = -1;
+
+static unsigned short pointer_look(unsigned short cell)
+{
+    return (unsigned short)((cell & 0x77FF) ^ 0x7700);
+}
+
+static int pointer_at(void)                /* its place in scr, or -1 */
+{
+    return ptr_r >= 0 && ptr_r < SR && ptr_c >= 0 && ptr_c < SC ? ptr_r * SC + ptr_c : -1;
+}
+
+void scr_pointer(int row, int col)
+{
+    int at = pointer_at();
+    if (row == ptr_r && col == ptr_c)
+        return;
+    if (at >= 0)
+        plat_cell(ptr_r, ptr_c, scr[at]);  /* what was under it */
+    ptr_r = row;
+    ptr_c = col;
+    if ((at = pointer_at()) >= 0)
+        plat_cell(row, col, pointer_look(scr[at]));
+}
+
+void scr_pointer_lost(void)
+{
+    ptr_r = ptr_c = -1;
+}
+
 void show(int row, int col, int cursor)
 {
+    int at = pointer_at();
+    unsigned short under = 0;
+    if (at >= 0) {
+        under = scr[at];
+        scr[at] = pointer_look(under);     /* on the copy shown only... */
+    }
     plat_show(scr, row, col, cursor);
+    if (at >= 0)
+        scr[at] = under;                   /* ...and scr is DE's drawing again */
 }

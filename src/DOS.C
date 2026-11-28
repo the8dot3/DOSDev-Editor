@@ -30,6 +30,7 @@ static int user_rows, user_cols, user_ok;
 static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
 static int crow = -1, ccol = -1, repeat_set, mode;
+static int prow = -1, pcol = -1;       /* where the mouse was last said to be, for DE's pointer */
 static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
 static int have_screen;                /* DE has the screen (take_screen), not DOS */
 
@@ -435,9 +436,13 @@ static void take_screen(void)
             int bx = 0, cx = 0, dx = 0;
             has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
         }
-        mouse_call(1, NULL, NULL, NULL);
+        /* The driver's own pointer stays hidden (a reset hides it): it is
+         * drawn only in the BIOS's text modes, not in VESA ones, so DE
+         * draws its own in every size (scr_pointer, SCREEN.C). */
     }
     buttons = 0;
+    prow = pcol = -1;
+    scr_pointer_lost();
 }
 
 int plat_init(void)
@@ -485,25 +490,20 @@ void plat_done(void)
 int plat_rows(void) { return rows; }
 int plat_cols(void) { return cols; }
 
-/* Only the rows that changed are written; the mouse pointer is taken off
- * the screen while they are, as the mouse driver asks. */
+/* Only the rows that changed are written. (The pointer DE draws is in
+ * the cells it is given: the driver's is never shown, so there is no
+ * hiding it while the screen is written.) */
 void plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
-    int r, hidden = 0, n = cols * 2;
+    int r, n = cols * 2;
     for (r = 0; r < rows; r++) {
         const unsigned short *line = cells + r * cols;
         if (shown && !memcmp(shown + r * cols, line, n))
             continue;
-        if (has_mouse && !hidden) {
-            mouse_call(2, NULL, NULL, NULL);
-            hidden = 1;
-        }
         ScreenUpdateLine(line, r);
         if (shown)
             memcpy(shown + r * cols, line, n);
     }
-    if (hidden)
-        mouse_call(1, NULL, NULL, NULL);
     if (cursor != shape) {
         cursor_shape(cursor == 0 ? 0x2000 : cursor == 2 ? 0x0007 : 0x0607);
         shape = cursor;
@@ -513,6 +513,17 @@ void plat_show(const unsigned short *cells, int row, int col, int cursor)
         crow = row;
         ccol = col;
     }
+}
+
+/* One cell, straight into the text screen's memory: the pointer as it
+ * moves, and the cell it leaves. */
+void plat_cell(int row, int col, unsigned short cell)
+{
+    if (row < 0 || row >= rows || col < 0 || col >= cols)
+        return;
+    _farpokew(_dos_ds, ScreenPrimary + 2 * (row * cols + col), cell);
+    if (shown)
+        shown[row * cols + col] = cell;
 }
 
 /* What INT 16h AH=12h would say about Shift and Ctrl, read straight from
@@ -671,6 +682,13 @@ int plat_key(void)
             b &= 0xFF;
             row = y / 8;
             col = x / 8;
+            if (row > rows - 1) row = rows - 1;
+            if (col > cols - 1) col = cols - 1;
+            if (row != prow || col != pcol) {
+                prow = row;            /* it moved: DE's pointer follows, two cells written */
+                pcol = col;
+                scr_pointer(row, col);
+            }
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
                 mrow = row;

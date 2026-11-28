@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.8"
+#define DE_VERSION "0.8.1"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -45,6 +45,7 @@ int  plat_cols(void);
 /* Show a screen of cells (character | attribute << 8), and the cursor:
  * 0 hidden, 1 a line (insert), 2 a block (overwrite). */
 void plat_show(const unsigned short *cells, int row, int col, int cursor);
+void plat_cell(int row, int col, unsigned short cell);   /* one cell, straight to the screen: the pointer */
 int  plat_key(void);           /* waits for a key or a mouse event */
 int  plat_pending(void);       /* is a key waiting already? */
 int  plat_shift(void);         /* is Shift held down now? */
@@ -108,6 +109,11 @@ void box(int r, int c, int h, int w, int a, int dbl);
 void border(int r, int c, int h, int w, int a, int dbl);   /* just the edges */
 void shadow(int r, int c, int h, int w);
 void show(int row, int col, int cursor);
+/* The mouse pointer, drawn by DE (the driver's is never shown): the
+ * platform says where the mouse is when it moves (-1: nowhere), and that
+ * it has lost track (a new screen, another size). */
+void scr_pointer(int row, int col);
+void scr_pointer_lost(void);
 
 /* Box-drawing characters (code page 437). */
 #define CH_H   0xC4

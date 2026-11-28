@@ -140,3 +140,30 @@ shrank it (the reviewer's S1).
 4.3 and 4.2.1; the cross build has no warnings. In DOS: a hint in a split
 at 132x50, back to 80x25, quit (DOS's screen back), and the session
 coming back with the split and `MAIN.C` in its case.
+
+## DE 0.8.1: the mouse pointer in the VESA sizes
+
+The owner found the mouse pointer missing in 80x60 and the 132-column
+sizes, though presses landed. Confirmed in DOSBox-X's S3: the screenshots
+of 0.8 at 132x50 have no pointer, those at 80x25 do. The INT 33h driver
+draws its text pointer only in the BIOS's text modes; in a VESA mode its
+"show pointer" draws nothing.
+
+DE now draws the pointer itself, in every size (one path, so it looks and
+behaves the same everywhere, and drawing no longer hides and shows the
+driver's pointer around each update). The driver's pointer stays hidden.
+DE's has the driver's look (AND 77FFh, XOR 7700h). It is never in `scr`:
+`show` puts it on the copy shown, and a mouse move with no key pressed
+writes two cells (`plat_cell`): the one left, from `scr`, and the one
+reached. Host tests: it appears where the mouse is, a move writes two
+cells, no trail when the screen changes under it, it shows over dialogs,
+and a size change forgets it until the mouse reports again.
+
+Seen in DOS with the X pointer moved by XTest: the pointer follows the
+mouse at 80x25, 80x60, 132x43 and 132x60, reaches the last row and
+column, a click on Options at 80x60 opens the menu, and a click in the
+right view of a split at 132x60 makes it active with the cursor where
+clicked. The driver reports cells of 8 by 8 virtual pixels in every size,
+as DE sets its ranges. The wheel did nothing: DOSBox-X's driver has no
+CuteMouse wheel, so it is harmless there; a real wheel is still not
+verified. `make test`: 473 passed.
