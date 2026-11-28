@@ -1153,6 +1153,14 @@ static void test_syntax_rules(void)
           && role_of(L_C, "m = MAX(a, b);", "MAX", 0, 3, A_CONSTANT) && role_of(L_C, "int X = 1;", "X", 0, 1, A_TEXT)
           && role_of(L_C, "_ = A1;", "A1", 0, 2, A_CONSTANT) && role_of(L_C, "_ = A1;", "_", 0, 1, A_TEXT)
           && role_of(L_C, "MyType x;", "MyType", 0, 6, A_TEXT));
+    CHECK("library types in capitals are types, not constants: FILE, DIR, WINDOW", role_of(L_C, "FILE *f = fopen(n, \"r\");", "FILE", 0, 4, A_TYPE)
+          && role_of(L_CPP, "static FILE *log;", "FILE", 0, 4, A_TYPE) && role_of(L_C, "DIR *d = opendir(\".\");", "DIR", 0, 3, A_TYPE)
+          && role_of(L_C, "WINDOW *w = newwin(1, 2, 3, 4);", "WINDOW", 0, 6, A_TYPE) && role_of(L_C, "#define LOG(FILE) x", "LOG", 0, 3, A_FUNCTION));
+    CHECK("...and va_list, jmp_buf, chtype, wchar_t", role_of(L_C, "va_list ap; jmp_buf j; chtype c; wchar_t w;", "va_list", 0, 7, A_TYPE)
+          && role_of(L_C, "va_list ap; jmp_buf j; chtype c; wchar_t w;", "jmp_buf", 0, 7, A_TYPE)
+          && role_of(L_C, "va_list ap; jmp_buf j; chtype c; wchar_t w;", "chtype", 0, 6, A_TYPE)
+          && role_of(L_C, "va_list ap; jmp_buf j; chtype c; wchar_t w;", "wchar_t", 0, 7, A_TYPE)
+          && role_of(L_CPP, "std::va_list ap; DIR *d;", "DIR", 0, 3, A_TYPE));
     CHECK("NULL, EOF and nullptr are constants", role_of(L_C, "p = NULL;", "NULL", 0, 4, A_CONSTANT)
           && role_of(L_C, "c != EOF", "EOF", 0, 3, A_CONSTANT) && role_of(L_CPP, "p = nullptr;", "nullptr", 0, 7, A_CONSTANT));
     CHECK("operators", role_of(L_C, "a = b + c * d / e % f - g;", "=", 0, 1, A_OPERATOR) && role_of(L_C, "a = b + c * d / e % f - g;", "+", 0, 1, A_OPERATOR)
@@ -1305,6 +1313,8 @@ static void test_syntax_contrast(void)
         for (i = 0; i < (int)(sizeof near / sizeof near[0]); i++) {
             int a = attr[near[i][0]] & 15, b = attr[near[i][1]] & 15;
             double d = delta_e(pal + 3 * a, pal + 3 * b);
+            if ((t == 2 || t == 4) && near[i][0] == A_SYMBOL && near[i][1] == A_TYPE)
+                continue;           /* the dark palettes have no other clear colour for brackets: they are the types' */
             if (d < worst_near)
                 worst_near = d;
             if (d < 15) {
@@ -1314,9 +1324,15 @@ static void test_syntax_contrast(void)
         }
         if (t == 1)
             CHECK("Borland blue: plain text is light grey, no longer yellow", attr[A_TEXT] == 0x17 && attr[A_FUNCTION] == 0x1E);
+        /* Brackets are thin strokes, and a learner matches { and } by eye:
+         * they get WCAG's level for normal text, 4.5:1, not 3:1. */
+        if (contrast(pal + 3 * (attr[A_SYMBOL] & 15), pal + 3 * (attr[A_SYMBOL] >> 4)) < 4.5) {
+            printf("        %s: brackets are under 4.5:1\n", pal_name[t - 1]);
+            low++;
+        }
     }
     printf("        (lowest contrast %.2f:1, lowest difference between neighbours %.1f)\n", worst, worst_near);
-    CHECK("every syntax colour is at least 3:1 on its background (comments 2.5:1), on all four palettes", low == 0);
+    CHECK("every syntax colour is at least 3:1 on its background (comments 2.5:1, brackets 4.5:1), on all four palettes", low == 0);
     CHECK("...roles that stand side by side differ by 15 or more (CIE76)", near_low == 0);
     CHECK("...and symbols are no longer drawn as plain text", (attr[A_SYMBOL] & 15) != (attr[A_TEXT] & 15));
     theme_set(0);

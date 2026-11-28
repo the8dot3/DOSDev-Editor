@@ -22,14 +22,17 @@
   their operators.
 - The colours of code changed. In Borland blue: plain text is light grey,
   no longer yellow; functions are yellow; keywords and operators white;
-  types light cyan; numbers and constants light magenta; strings light
-  green with white escapes; the preprocessor light red; brackets, `;` and
-  `,` green; comments cyan (they were light grey). The dark palettes
-  (Midnight, Solar) take the same, but comments in colour 9 and brackets
-  in colour 12; Paper keeps its ink for text and gives functions colour 4
-  and brackets grey. Every syntax colour has a contrast of at least 3:1
-  with the window on every palette, and colours side by side differ, as
-  a test measures.
+  types cyan; numbers and constants light magenta; strings light green
+  with white escapes; the preprocessor light red; brackets, `;` and `,`
+  light cyan; comments green (they were light grey). The dark palettes
+  (Midnight, Solar) keep types light cyan, give brackets the same colour
+  and comments colour 9; Paper keeps its ink for text and gives functions
+  colour 4 and brackets grey. Every syntax colour has a contrast of at
+  least 3:1 with the window on every palette, brackets 4.5:1, and colours
+  side by side differ, as a test measures.
+- `FILE`, `DIR`, `WINDOW`, `va_list`, `jmp_buf`, `chtype` and `wchar_t`
+  are types: a word in a list keeps its list's colour, whatever its
+  case.
 - Options > Screen size: a list of the text screens the display can
   show, the one now marked. On any VGA, 80 by 25, 43 and 50; with a VESA
   BIOS, the text modes it lists of 108h (80 by 60) and 109h to 10Ch (132

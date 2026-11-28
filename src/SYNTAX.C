@@ -512,7 +512,9 @@ static int all_caps(const char *s, int n)
     return cap;
 }
 
-/* What a C or C++ name is that is in no word list: a type (it ends in _t,
+/* (A word in a list, such as FILE among the types, keeps the list's colour:
+ * these rules are only for the rest.)
+ * What a C or C++ name is that is in no word list: a type (it ends in _t,
  * or comes after struct, union, enum, class or typename: tag), a label
  * (first on the line, then one :, or after goto), a constant, or a
  * function (a ( follows). Otherwise plain text. */
@@ -551,7 +553,8 @@ static const char *C_KEYWORDS =
     " asm _asm __asm near far huge interrupt cdecl pascal ";
 static const char *C_TYPES =
     " char short int long float double void signed unsigned bool _Bool size_t FILE"
-    " int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t BYTE WORD DWORD ";
+    " int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t BYTE WORD DWORD"
+    " DIR WINDOW va_list jmp_buf wchar_t ptrdiff_t chtype ";
 static const char *C_CONSTS = " NULL true false TRUE FALSE EOF ";
 
 /* C++17's keywords, the C++20 ones in common use, the alternative tokens
@@ -571,7 +574,7 @@ static const char *CPP_KEYWORDS =
 static const char *CPP_TYPES =
     " bool char char8_t char16_t char32_t wchar_t short int long float double void signed"
     " unsigned size_t ptrdiff_t nullptr_t FILE int8_t int16_t int32_t int64_t uint8_t"
-    " uint16_t uint32_t uint64_t BYTE WORD DWORD ";
+    " uint16_t uint32_t uint64_t BYTE WORD DWORD DIR WINDOW va_list jmp_buf chtype ";
 static const char *CPP_CONSTS = " nullptr true false NULL TRUE FALSE EOF ";
 
 /* C, and C++ (cpp): the same scanner, with C++'s words, raw strings, digit
