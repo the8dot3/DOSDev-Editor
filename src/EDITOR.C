@@ -8,7 +8,7 @@
 
 Buffer *files[MAXFILES];
 int nfiles, cur, running = 1, overwrite;
-int opt_numbers = 1, opt_spaces = 1, opt_indent = 4, opt_tab = 8, opt_auto = 1, opt_fastkeys = 1;
+int opt_numbers = 1, opt_spaces = 1, opt_indent = 4, opt_tab = 8, opt_auto = 1, opt_fastkeys = 1, opt_trim;
 
 static char msg[160];
 static int msg_err;
@@ -469,6 +469,30 @@ void ed_check_disk(void)
         ed_message(0, "%d files changed on disk; reloaded.", n);
 }
 
+/* Options > Trim line ends on save: spaces and tabs at the ends of lines
+ * go, as one step for Ctrl-Z. The cursor stays where it was. */
+static void trim_ends(Buffer *b)
+{
+    int l, cy = b->cy, cx = b->cx, grouped = 0;
+    for (l = 0; l < b->n; l++) {
+        const Line *L = &b->ln[l];
+        int e = L->len;
+        while (e > 0 && (L->s[e - 1] == ' ' || L->s[e - 1] == '\t'))
+            e--;
+        if (e < L->len) {
+            if (!grouped)
+                buf_group(b);
+            grouped = 1;
+            b->cy = cy;              /* (each change keeps the cursor before it, for undo) */
+            b->cx = cx;
+            buf_delete(b, l, e, l, L->len);
+        }
+    }
+    b->cy = cy;
+    b->cx = cx;
+    sane(b);
+}
+
 static int save_file(int i, int as)
 {
     Buffer *b = files[i];
@@ -498,6 +522,8 @@ static int save_file(int i, int as)
         if (a != 1)
             return 0;
     }
+    if (opt_trim)
+        trim_ends(b);
     r = buf_save(b, p);
     hint_reset();               /* a signature may have changed */
     if (r == 0) {
@@ -1424,6 +1450,7 @@ void ed_command(int cmd)
     case C_SPLIT: view_split(); break;
     case C_HINTS: opt_hints = !opt_hints; break;
     case C_SESSION: opt_session = !opt_session; break;
+    case C_TRIM: opt_trim = !opt_trim; break;
     case C_OTHERVIEW:
         if (split)
             view_other();

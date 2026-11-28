@@ -2838,6 +2838,35 @@ static void test_sessions(void)
     fresh();
 }
 
+static void test_trim(void)
+{
+    puts("Trim line ends on save");
+    fresh();
+    write_file("TRIM.C", "a = 1;   \nb\t\t\n  \nkeep\n", -1);
+    ed_open(path("TRIM.C"), 0);
+    keys(1, DK_F2);
+    run();
+    CHECK("off (as it starts): spaces at line ends are kept", file_is("TRIM.C", "a = 1;   \nb\t\t\n  \nkeep\n", -1));
+    opt_trim = 1;
+    keys(1, KM_CTRL | DK_END);
+    type("x");
+    keys(1, DK_F2);
+    run();
+    CHECK("on: Save takes spaces and tabs off every line's end", file_is("TRIM.C", "a = 1;\nb\n\nkeepx\n", -1));
+    CHECK("...and the cursor stays where it was", files[cur]->cy == 3 && files[cur]->cx == 5);
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...one Ctrl-Z puts them all back", text_is("a = 1;   \nb\t\t\n  \nkeepx"));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...and the next one takes back the typing", text_is("a = 1;   \nb\t\t\n  \nkeep"));
+    keys(2, KM_ALT | 'O', DK_ESC);
+    keys(1, KM_ALT | 'O');
+    run();
+    CHECK("Options says so", t_snapped && snap_has("[x] Trim line ends on save"));
+    opt_trim = 0;
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2908,6 +2937,7 @@ int main(int argc, char **argv)
     test_views();
     test_hints();
     test_sessions();
+    test_trim();
     test_check_switch();
     test_random();
     test_raw_table_full();

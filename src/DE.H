@@ -312,7 +312,7 @@ void session_start(const char *named);   /* find and load, at DE's start */
 #define B_CUR (files[cur])     /* the file being edited */
 extern Buffer *files[MAXFILES];
 extern int nfiles, cur, running, overwrite;
-extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys;
+extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);
@@ -355,7 +355,7 @@ enum {
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
-    C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION,
+    C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 
