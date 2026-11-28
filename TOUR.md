@@ -17,6 +17,7 @@ again, in two sentences.
 
 ## Contents
 
+0. [The C you will meet](#0-the-c-you-will-meet)
 1. [The map](#1-the-map)
 2. [The journey of one typed character](#2-the-journey-of-one-typed-character)
 3. [Only DOS.C knows about DOS](#3-only-dosc-knows-about-dos)
@@ -37,6 +38,158 @@ again, in two sentences.
 10. [How to change it: exercises](#10-how-to-change-it-exercises)
 11. [Glossary](#11-glossary)
 12. [Rough edges](#12-rough-edges)
+
+---
+
+## 0. The C you will meet
+
+Each piece of C below appears all through DE. One short example of
+each, copied from `src/`, with its file and function. Read this first,
+or come back to it when a line puzzles you.
+
+**Header guards and `extern`.** Every `.C` file includes `DE.H`, which
+is wrapped in `#ifndef DE_H` / `#define DE_H` / `#endif` so that a
+second inclusion is skipped. `extern` in a header says "this variable
+exists, in some other file"; exactly one file makes it. The open files
+are made in `EDITOR.C` (`Buffer *files[MAXFILES];`), and every file can
+use them because `DE.H` says `extern Buffer *files[MAXFILES];`.
+
+**`enum`: names for numbers.** An `enum` gives each name the next
+whole number. Keys that are not characters start at 100h, above every
+byte, so a key can be a character or a code without the two meeting.
+In `DE.H`, `enum { DK_UP = 0x100, DK_DOWN, DK_LEFT, ...` makes DK_DOWN
+101h, DK_LEFT 102h, and so on.
+
+**Bit operations and masks.** A key is one `int`: the low 12 bits say
+which key, and bits 12, 13 and 14 are Shift, Ctrl and Alt. `|` sets
+bits, `&` keeps the bits a mask has. So Ctrl+N is `KM_CTRL | 'N'`, and
+the table of shortcuts is written that way (`EDITOR.C`, the
+`shortcuts` table that `shortcut` reads):
+
+```c
+{ KM_CTRL | 'N', C_NEW }, { KM_CTRL | 'O', C_OPEN }, { DK_F2, C_SAVE }, { KM_CTRL | 'S', C_SAVE },
+```
+
+`move` takes a key apart again: `ctrl = k & KM_CTRL` is not 0 when Ctrl
+was held, and `KBASE(k)` is the key without its modifiers.
+
+**Macros with arguments.** `#define KBASE(k) ((k) & 0x0FFF)` in `DE.H`
+takes an argument. The preprocessor pastes it in as text before the
+compiler runs, so the brackets matter: without them, `KBASE(a + b)`
+would be `a + b & 0x0FFF`, which C reads as `a + (b & 0x0FFF)`.
+
+**`unsigned char`, and why bytes are unsigned.** A plain `char` is
+signed in DJGPP, so the byte 82h (an e with an accent in code page
+437) reads as -126. `toupper` wants 0 to 255, and an array indexed by
+a character must not get a negative index, so the code casts first
+(`BUFFER.C`, `eq_nocase`):
+
+```c
+if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
+```
+
+A screen cell is an `unsigned short`, 16 bits: the character in the
+low byte, the colour in the high one. `put` in `SCREEN.C` makes one
+with `(unsigned short)((ch & 0xFF) | (a & 0xFF) << 8)`.
+
+**Structs, pointers to them, and `->`.** A `Buffer` is one open file:
+its lines, cursor, undo list and more. Functions take a `Buffer *`, the
+address of one, so they change the caller's file and not a copy.
+`b->n` is the field `n` of the struct `b` points to, and `&b->ln[0]` is
+the address of its first line (`BUFFER.C`, `buf_new`):
+
+```c
+Buffer *b = xrealloc(NULL, sizeof *b);
+...
+line_set(&b->ln[0], "", 0);
+b->n = 1;
+```
+
+**`realloc`, and growing by doubling.** A line's text is in memory got
+from `realloc`. When it needs more room, the room is doubled, so a line
+typed one character at a time is copied only a few times. `xrealloc`
+is `realloc` that never returns `NULL`: when memory runs out it saves
+the files and stops. From `BUFFER.C`, `line_reserve`:
+
+```c
+int c = L->cap ? L->cap : 16;
+while (c < need + 1)
+    c *= 2;
+L->s = xrealloc(L->s, c);
+```
+
+**A struct whose inside is hidden.** `DE.H`, at the top level, has
+`typedef struct Words Words;`: it names the type but does not say what is in it. Other files
+can hold a `Words *` and pass it on, never look inside. Only
+`SUGGEST.C`, which writes out `struct Words { ... }`, can.
+
+**`static`, on functions and on variables.** Outside a function,
+`static` keeps a name inside its file: `static void *spare;` in
+`BUFFER.C` cannot be reached from `EDITOR.C`. Inside a function, a
+`static` variable keeps its value from one call to the next:
+`static int busy;` in `out_of_memory` (`BUFFER.C`) stops a second
+emergency save while the first is running.
+
+**`const`, and `const char *const`.** `const Buffer *b` in a function's
+arguments promises the function only reads the file. A table of names
+has two: the characters are not changed, and nor is the pointer to
+them (`SCREEN.C`, at the top level):
+
+```c
+const char *const theme_name[NTHEMES] = { "Follow DOSDev", "Borland blue", "Midnight", "Paper", "Solar" };
+```
+
+**Pointers to functions, in a struct, and `(void)x`.** The pick lists
+(the Messages window, the symbol lists) share one routine, `pick_run`.
+Each list gives it a `Pick` holding functions of its own: one counts
+the lines, one gives line `i` (`DE.H`, the `Pick` struct):
+
+```c
+int (*count)(const char *filter);
+void (*item)(int i, char *tag, char *text, int size, int *tagrole);
+```
+
+`msgs_list` in `PROJECT.C` sets `p.count = list_count;` and `pick_run`
+calls `p->count(f)`. The messages list does not filter (`p.filter =
+0;`), so `list_count` writes `(void)f;`: the argument is unused on
+purpose, and the compiler does not warn.
+
+**A function with `...`.** `ed_message` takes a format and any number
+of values after it, as `printf` does; `<stdarg.h>`'s `va_list` passes
+them on to `vsnprintf` (`EDITOR.C`, `ed_message`):
+
+```c
+va_start(ap, fmt);
+vsnprintf(msg, sizeof msg, fmt, ap);
+va_end(ap);
+```
+
+**Reaching DOS: `__dpmi_regs` and `_farpeekw`.** DE runs in protected
+mode, so a BIOS call is asked of DPMI with `__dpmi_int`, the registers
+in a `__dpmi_regs`, a `union` where `r.x.ax` and `r.h.ah` share bytes.
+The BIOS's own memory, below 1 MB, is read through the selector
+`_dos_ds` (`DOS.C`, `key_waiting`):
+
+```c
+return _farpeekw(_dos_ds, BIOS_KBD_HEAD) != _farpeekw(_dos_ds, BIOS_KBD_TAIL);
+```
+
+**`#ifdef` for the tests.** `test/run.sh` builds DE on Linux with
+`-DDE_TEST`. Lines between `#ifdef DE_TEST` and `#endif` are compiled
+only there; here a test can make the Nth allocation fail
+(`BUFFER.C`, `xrealloc`):
+
+```c
+#ifdef DE_TEST
+    if (de_fail_alloc && --de_fail_alloc == 0)
+        q = NULL;
+#endif
+```
+
+Where each is met first: `__dpmi_regs`, `static`, `Buffer *`, the key
+bits and `realloc` in chapter 2; `_farpeekw` and `KBASE` in 3; cells
+in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
+`DE_TEST` in 8.8.
 
 ---
 
