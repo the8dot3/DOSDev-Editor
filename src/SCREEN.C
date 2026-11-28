@@ -9,6 +9,7 @@ int SR, SC;
 unsigned short *scr;
 unsigned char attr[A_COUNT];
 int theme;
+int opt_rows, opt_cols;
 
 const char *const theme_name[NTHEMES] = { "Follow DOSDev", "Borland blue", "Midnight", "Paper", "Solar" };
 const char *const theme_id[NTHEMES] = { "follow", "borland", "midnight", "paper", "solar" };
@@ -142,6 +143,22 @@ void scr_init(void)
     free(scr);
     scr = xrealloc(NULL, SR * SC * sizeof *scr);
     fill(0, 0, SR, SC, ' ', 0x07);
+}
+
+/* Options > Screen size, and DE.CFG's screen=: a size the display offers
+ * (plat_sizes), or nothing changes. */
+int scr_size(int rows, int cols)
+{
+    ScreenSize v[16];
+    int n = plat_sizes(v, 16), i;
+    for (i = 0; i < n; i++)
+        if (v[i].rows == rows && v[i].cols == cols) {
+            if (plat_set_size(rows, cols))
+                return -1;
+            scr_init();
+            return 0;
+        }
+    return -1;
 }
 
 void put(int r, int c, int ch, int a)

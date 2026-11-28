@@ -70,6 +70,35 @@ int plat_mtime(const char *path, long *out)
     return 0;
 }
 
+/* The sizes an S3 card with a VESA BIOS offers (t_nsizes of them), and
+ * how many times DE changed it. */
+ScreenSize t_sizes[16] = {
+    { 25, 80, "VGA" }, { 43, 80, "VGA" }, { 50, 80, "VGA" }, { 60, 80, "VESA 108h" },
+    { 25, 132, "VESA 109h" }, { 43, 132, "VESA 10Ah" }, { 50, 132, "VESA 10Bh" }, { 60, 132, "VESA 10Ch" },
+};
+int t_nsizes = 8, t_size_sets;
+
+int plat_sizes(ScreenSize *out, int max)
+{
+    int i;
+    for (i = 0; i < t_nsizes && i < max; i++)
+        out[i] = t_sizes[i];
+    return i;
+}
+
+int plat_set_size(int rows, int cols)
+{
+    int i;
+    for (i = 0; i < t_nsizes; i++)
+        if (t_sizes[i].rows == rows && t_sizes[i].cols == cols) {
+            t_rows = rows;
+            t_cols = cols;
+            t_size_sets++;
+            return 0;
+        }
+    return -1;
+}
+
 int plat_init(void) { return 0; }
 void plat_done(void) {}
 int plat_rows(void) { return t_rows; }

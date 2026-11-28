@@ -12,6 +12,7 @@
 #include <go32.h>
 #include <pc.h>
 #include <sys/farptr.h>
+#include <sys/movedata.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,7 @@ static int crow = -1, ccol = -1, repeat_set, mode;
 #define BIOS_KBD_TAIL 0x41C            /* ... and where the next one goes */
 #define BIOS_TICKS    0x46C            /* timer ticks, 18.2 a second */
 #define BIOS_MODE     0x449            /* the video mode */
+#define BIOS_FONT     0x485            /* the character height, in scan lines */
 
 static void bios(int vec, __dpmi_regs *r)
 {
@@ -85,16 +87,26 @@ static unsigned char pal_found[48];    /* their colours when DE first changed th
 static unsigned char pal_want[48];     /* DE's colours (8-bit), while it has some */
 static int pal_known, pal_wanted, pal_shown;
 
-static void pal_learn(void)
+/* Which DAC register each text colour uses: a mode change may change it. */
+static void pal_map(void)
 {
     __dpmi_regs r;
     int i;
     for (i = 0; i < 16; i++) {
         memset(&r, 0, sizeof r);
-        r.x.ax = 0x1007;               /* which DAC register a text colour uses */
+        r.x.ax = 0x1007;
         r.h.bl = (unsigned char)i;
         bios(0x10, &r);
         pal_dac[i] = r.h.bh;
+    }
+}
+
+static void pal_learn(void)
+{
+    __dpmi_regs r;
+    int i;
+    pal_map();
+    for (i = 0; i < 16; i++) {
         memset(&r, 0, sizeof r);
         r.x.ax = 0x1015;               /* what colour it holds */
         r.x.bx = pal_dac[i];
@@ -147,6 +159,228 @@ void plat_palette(const unsigned char rgb[48])
     }
 }
 
+/* ---- the screen's size -----------------------------------------------------------
+ * A text screen's "resolution" is counted in characters. A VGA shows 80
+ * columns in 400 scan lines (or 350): with its 8 by 16 font that is 25
+ * rows, with the 8 by 8 font 50 rows (43 in 350 lines). A card with a
+ * VESA BIOS may have text modes of its own (108h is 80 by 60, 109h to 10Ch
+ * are 132 columns by 25, 43, 50 and 60): it lists the ones it has. */
+static int dos_rows, dos_cols, dos_font, dos_vesa;   /* the screen DOS had */
+static int own_rows, own_cols;         /* DE's own size; 0: DOS's */
+static int changed;                    /* the card is in DE's mode, not DOS's */
+static ScreenSize found[12];
+static int found_mode[12], nfound = -1;   /* 3: VGA's, 100h and up: VESA's, -1: DOS's own */
+
+static int is_vga(void)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x1A00;                   /* the display: 7 or 8 is a VGA */
+    bios(0x10, &r);
+    return r.h.al == 0x1A && (r.h.bl == 7 || r.h.bl == 8);
+}
+
+/* A VGA text mode: so many scan lines, then a font of 8, 14 or 16 lines. */
+static void vga_text(int vmode, int lines, int font)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.h.ah = 0x12;
+    r.h.bl = 0x30;                     /* the scan lines the next mode set gives */
+    r.h.al = (unsigned char)(lines <= 200 ? 0 : lines <= 350 ? 1 : 2);
+    bios(0x10, &r);
+    memset(&r, 0, sizeof r);
+    r.h.al = (unsigned char)(vmode & 0x7F);   /* AH 0: set the mode */
+    bios(0x10, &r);
+    memset(&r, 0, sizeof r);
+    r.x.ax = font == 8 ? 0x1112 : font == 14 ? 0x1111 : 0x1114;   /* the BIOS's font of that height */
+    bios(0x10, &r);
+}
+
+static int vesa_set(int vmode)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F02;
+    r.x.bx = (unsigned short)vmode;
+    bios(0x10, &r);
+    return r.x.ax == 0x004F;
+}
+
+static int vesa_now(void)              /* the VESA mode now, or 0 */
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F03;
+    bios(0x10, &r);
+    return r.x.ax == 0x004F && (r.x.bx & 0x3FFF) >= 0x100 ? r.x.bx & 0x3FFF : 0;
+}
+
+static void add_size(int r, int c, int vmode, const char *how)
+{
+    if (nfound < (int)(sizeof found / sizeof found[0]) && r * c <= MAXCELLS) {
+        found[nfound].rows = r;
+        found[nfound].cols = c;
+        snprintf(found[nfound].how, sizeof found[0].how, "%s", how);
+        found_mode[nfound++] = vmode;
+    }
+}
+
+/* What this display offers: the VGA's three sizes, and the VESA text modes
+ * the card lists (INT 10h 4F00h) and says it can show (4F01h). */
+static void find_sizes(void)
+{
+    static const struct { int vmode, rows, cols; } vesa[] = {
+        { 0x108, 60, 80 }, { 0x109, 25, 132 }, { 0x10A, 43, 132 }, { 0x10B, 50, 132 }, { 0x10C, 60, 132 } };
+    unsigned short list[256];
+    unsigned char info[20];
+    __dpmi_regs r;
+    unsigned long at;
+    int n = 0, i, k, dos_listed = 0;
+    nfound = 0;
+    if (is_vga()) {
+        add_size(25, 80, 3, "VGA, the 8 by 16 font");
+        add_size(43, 80, 3, "VGA, 8 by 8 font, 350 lines");
+        add_size(50, 80, 3, "VGA, 8 by 8 font, 400 lines");
+    }
+    memset(info, 0, sizeof info);
+    dosmemput(info, 4, __tb);
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F00;                   /* the VESA BIOS: is there one, and its modes */
+    r.x.es = (unsigned short)(__tb >> 4);
+    r.x.di = (unsigned short)(__tb & 15);
+    bios(0x10, &r);
+    if (r.x.ax == 0x004F) {
+        dosmemget(__tb, 18, info);
+        if (!memcmp(info, "VESA", 4)) {
+            /* the list is a far pointer, segment:offset; read it before
+             * 4F01h writes over the transfer buffer, where it may be */
+            at = (unsigned long)(info[16] | info[17] << 8) * 16 + (info[14] | info[15] << 8);
+            while (n < 255 && (list[n] = _farpeekw(_dos_ds, at + 2 * n)) != 0xFFFF)
+                n++;
+        }
+    }
+    for (i = 0; i < (int)(sizeof vesa / sizeof vesa[0]); i++)
+        for (k = 0; k < n; k++)
+            if (list[k] == vesa[i].vmode) {
+                memset(&r, 0, sizeof r);
+                r.x.ax = 0x4F01;       /* about this mode */
+                r.x.cx = (unsigned short)vesa[i].vmode;
+                r.x.es = (unsigned short)(__tb >> 4);
+                r.x.di = (unsigned short)(__tb & 15);
+                bios(0x10, &r);
+                dosmemget(__tb, 2, info);
+                /* bit 0: the card can show it now; bit 4 clear: text */
+                if (r.x.ax == 0x004F && (info[0] & 1) && !(info[0] & 0x10)) {
+                    char how[40];
+                    sprintf(how, "VESA text mode %Xh", vesa[i].vmode);
+                    add_size(vesa[i].rows, vesa[i].cols, vesa[i].vmode, how);
+                }
+                break;
+            }
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == dos_rows && found[i].cols == dos_cols)
+            dos_listed = 1;
+    if (!dos_listed && nfound < (int)(sizeof found / sizeof found[0])) {
+        memmove(found + 1, found, nfound * sizeof found[0]);
+        memmove(found_mode + 1, found_mode, nfound * sizeof found_mode[0]);
+        found[0].rows = dos_rows;
+        found[0].cols = dos_cols;
+        strcpy(found[0].how, "as DOS had it");
+        found_mode[0] = -1;
+        nfound++;
+    }
+}
+
+/* DOS's own size and font back, if DE changed them. */
+static void size_back(void)
+{
+    if (!changed)
+        return;
+    changed = 0;
+    if (!dos_vesa || !vesa_set(dos_vesa))
+        vga_text(mode, dos_rows * dos_font, dos_font);
+    pal_map();
+    pal_shown = pal_known;             /* the mode set put the VGA's own colours in */
+}
+
+/* DE's own size, if one was chosen: 0 if the screen is that now. */
+static int size_own(void)
+{
+    int i;
+    if (!own_rows || changed)
+        return 0;
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == own_rows && found[i].cols == own_cols && found_mode[i] > 0) {
+            if (!pal_known)
+                pal_learn();           /* DOS's colours, before a mode set loses them */
+            changed = 1;
+            if (found_mode[i] >= 0x100) {
+                if (!vesa_set(found_mode[i]))
+                    break;
+            } else
+                vga_text(3, own_rows == 43 ? 350 : 400, own_rows == 25 ? 16 : 8);
+            pal_map();
+            if (ScreenRows() == own_rows && ScreenCols() == own_cols)
+                return 0;
+            break;
+        }
+    size_back();
+    own_rows = own_cols = 0;
+    return -1;
+}
+
+int plat_sizes(ScreenSize *out, int max)
+{
+    int i;
+    if (nfound < 0)
+        find_sizes();
+    for (i = 0; i < nfound && i < max; i++)
+        out[i] = found[i];
+    return i;
+}
+
+static void take_screen(void);
+
+int plat_set_size(int r, int c)
+{
+    int i, ok = -1;
+    if (nfound < 0)
+        find_sizes();
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == r && found[i].cols == c)
+            ok = 0;
+    if (ok)
+        return -1;
+    if (has_mouse)
+        mouse_call(2, NULL, NULL, NULL);
+    own_rows = own_cols = 0;
+    size_back();
+    if (r != dos_rows || c != dos_cols) {
+        own_rows = r;
+        own_cols = c;
+        ok = size_own();
+    }
+    take_screen();
+    return ok;
+}
+
+/* On the way out however DE ends: an exit from anywhere, or a crash. */
+static void back_to_dos(void)
+{
+    if (changed) {
+        size_back();
+        pal_show(0);
+    }
+}
+
+static void crashed(int sig)
+{
+    back_to_dos();
+    signal(sig, SIG_DFL);
+    raise(sig);                        /* DJGPP's own report, on DOS's screen */
+}
+
 /* Keep the DOS screen as it is now, to put back later. */
 static void keep_user_screen(void)
 {
@@ -171,6 +405,7 @@ static void put_user_screen(void)
 /* DE's screen, from nothing: after DE starts, and after a program ran. */
 static void take_screen(void)
 {
+    size_own();                        /* DE's own size again, after a program */
     rows = ScreenRows();
     cols = ScreenCols();
     free(shown);
@@ -181,8 +416,16 @@ static void take_screen(void)
     blink(0);
     pal_show(1);                       /* a program's mode change put the VGA's own colours back */
     has_mouse = (mouse_call(0, NULL, NULL, NULL) & 0xFFFF) == 0xFFFF;
-    if (has_mouse)
+    if (has_mouse) {
+        /* the whole screen, eight virtual pixels to a cell, whatever the
+         * driver takes the mode to be (it may not know a VESA one) */
+        int lo = 0, hi = cols * 8 - 1;
+        mouse_call(7, NULL, &lo, &hi);
+        lo = 0;
+        hi = rows * 8 - 1;
+        mouse_call(8, NULL, &lo, &hi);
         mouse_call(1, NULL, NULL, NULL);
+    }
     buttons = 0;
 }
 
@@ -191,9 +434,18 @@ int plat_init(void)
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
     mode = _farpeekb(_dos_ds, BIOS_MODE);
+    dos_rows = ScreenRows();
+    dos_cols = ScreenCols();
+    dos_font = _farpeekw(_dos_ds, BIOS_FONT);
+    dos_vesa = vesa_now();
     keep_user_screen();
     __djgpp_set_ctrl_c(0);             /* Ctrl-C is Copy, not Stop */
     signal(SIGINT, SIG_IGN);
+    atexit(back_to_dos);
+    signal(SIGSEGV, crashed);
+    signal(SIGFPE, crashed);
+    signal(SIGILL, crashed);
+    signal(SIGABRT, crashed);
     take_screen();
     return 0;
 }
@@ -203,6 +455,7 @@ static void give_screen(void)
 {
     if (has_mouse)
         mouse_call(2, NULL, NULL, NULL);
+    size_back();                       /* DOS's own size and font */
     blink(1);
     pal_show(0);
     cursor_shape(0x0607);

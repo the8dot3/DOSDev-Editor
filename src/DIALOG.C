@@ -47,7 +47,7 @@ static const Item m_window[] = {
 };
 static const Item m_options[] = {
     { "", "", C_NUMBERS }, { "", "", C_SPACES }, { "", "", C_INDENTSIZE }, { "", "", C_TABSIZE },
-    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_THEME }, { "", "", C_FASTKEYS }, SEP,
+    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_THEME }, { "", "", C_SCREENSIZE }, { "", "", C_FASTKEYS }, SEP,
     { "Sa~v~e options", "", C_SAVEOPTS }, END
 };
 static const Item m_help[] = {
@@ -81,6 +81,7 @@ static int build(int m, Item *out)
             case C_AUTO: sprintf(dyn[n], "[%c] ~A~uto-indent", opt_auto ? 'x' : ' '); break;
             case C_SUGGEST: sprintf(dyn[n], "[%c] Su~g~gestions as you type", opt_suggest ? 'x' : ' '); break;
             case C_THEME: sprintf(dyn[n], "~C~olours: %s", theme_name[theme]); break;
+            case C_SCREENSIZE: sprintf(dyn[n], "Screen si~z~e: %dx%d", SC, SR); break;
             case C_FASTKEYS: sprintf(dyn[n], "[%c] Fast ~k~ey repeat", opt_fastkeys ? 'x' : ' '); break;
             }
             out[n].label = dyn[n];
@@ -723,6 +724,57 @@ int pick_run(const Pick *p, int sel)
                 return -1;
         }
     }
+}
+
+/* ---- the screen's size ------------------------------------------------------------ */
+
+static ScreenSize sizes[16];
+static int nsizes;
+
+static int size_count(const char *filter)
+{
+    (void)filter;
+    return nsizes = plat_sizes(sizes, 16);
+}
+
+static void size_item(int i, char *tag, char *t, int size, int *role)
+{
+    strcpy(tag, sizes[i].rows == SR && sizes[i].cols == SC ? "now" : "");
+    *role = A_HELPHEAD;
+    snprintf(t, size, "%3d columns, %2d rows    %s", sizes[i].cols, sizes[i].rows, sizes[i].how);
+}
+
+static const char *size_info(int i)
+{
+    static char t[80];
+    snprintf(t, sizeof t, "%d characters on the screen at once", sizes[i].rows * sizes[i].cols);
+    return t;
+}
+
+/* Options > Screen size: the text screens this display can show. The one
+ * picked is kept for Save options. */
+void size_box(void)
+{
+    static const Pick p = { "Screen size", " Enter Use it   Esc Cancel ", size_count, size_item, size_info, 0 };
+    int i, now = 0;
+    size_count("");
+    for (i = 0; i < nsizes; i++)
+        if (sizes[i].rows == SR && sizes[i].cols == SC)
+            now = i;
+    i = pick_run(&p, now);
+    if (i < 0 || i >= nsizes)
+        return;
+    if (sizes[i].rows == SR && sizes[i].cols == SC) {
+        opt_rows = SR;
+        opt_cols = SC;
+        return;
+    }
+    if (scr_size(sizes[i].rows, sizes[i].cols) == 0) {
+        opt_rows = SR;
+        opt_cols = SC;
+        ed_message(0, "The screen is now %d by %d. Options > Save options keeps it.", SC, SR);
+    } else
+        ed_message(1, "The screen can't be %d by %d here.", sizes[i].cols, sizes[i].rows);
 }
 
 /* Something is happening that takes a while: say so, and go on. */

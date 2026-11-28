@@ -964,7 +964,7 @@ static void test_speed(void)
     CHECK("Options: fast key repeat, off", !opt_fastkeys && t_repeat == 0);
     keys(1, KM_ALT | 'O');
     run();
-    CHECK("...the menu says so", t_snapped && strstr(snap_row(9), "[ ] Fast key repeat"));
+    CHECK("...the menu says so", t_snapped && strstr(snap_row(10), "[ ] Fast key repeat"));
     keys(1, KM_ALT | 'O');
     key('k');
     run();
@@ -2265,6 +2265,151 @@ static void test_big_and_memory(void)
     CHECK("...the real file untouched", file_is("KEEP.TXT", "kept\n", -1) && mtime_now("WORK.TXT") < 0);
 }
 
+/* ---- screen sizes ----------------------------------------------------------- */
+
+extern ScreenSize t_sizes[];
+extern int t_nsizes, t_size_sets;
+
+static int snap_ch(int r, int c) { return t_snap[r * t_cols + c] & 0xFF; }
+static int scr_ch(int r, int c) { return t_screen[r * t_cols + c] & 0xFF; }
+
+/* The window on top when the keys ran out: a double frame, not the
+ * editor's own (which starts at column 0). Is it whole on the screen, and in the middle
+ * from left to right? */
+static int window_ok(const char *what)
+{
+    int r, c, c2, r2;
+    for (r = 1; r < t_rows; r++)
+        for (c = 1; c < t_cols; c++)
+            if (snap_ch(r, c) == CH_TLL) {
+                for (c2 = c + 1; c2 < t_cols && snap_ch(r, c2) != CH_TRR; c2++)
+                    ;
+                for (r2 = r + 1; r2 < t_rows && snap_ch(r2, c) != CH_BLL; r2++)
+                    ;
+                if (c2 >= t_cols || r2 >= t_rows || snap_ch(r2, c2) != CH_BRR) {
+                    printf("        %s at %dx%d: a frame at %d,%d is not whole\n", what, t_cols, t_rows, r, c);
+                    return 0;
+                }
+                if (c != (t_cols - (c2 - c + 1)) / 2) {
+                    printf("        %s at %dx%d: columns %d to %d are not in the middle\n", what, t_cols, t_rows, c, c2);
+                    return 0;
+                }
+                return 1;
+            }
+    printf("        %s at %dx%d: no window\n", what, t_cols, t_rows);
+    return 0;
+}
+
+static void test_screen_sizes(void)
+{
+    FILE *f;
+    char line[80], want[40];
+    int k, ok = 1, saved = 0;
+    puts("Screen sizes");
+    write_file("SIZE.C", "#include <stdio.h>\n\nint main(void)\n{\n    printf(\"%d\\n\", 42);\n    return 0;\n}\n", -1);
+    for (k = 0; k < t_nsizes; k++) {
+        int rows = t_sizes[k].rows, cols = t_sizes[k].cols, r;
+        char t[16];
+        fresh();
+        if (scr_size(rows, cols) || SR != rows || SC != cols || t_rows != rows || t_cols != cols) {
+            printf("        %dx%d could not be set\n", cols, rows);
+            ok = 0;
+            continue;
+        }
+        ed_open(path("SIZE.C"), 0);
+        for (r = 0; r < 70; r++)
+            type("x\n");
+        keys(1, KM_CTRL | DK_HOME);
+        run();
+        snprintf(t, sizeof t, "DE %s ", DE_VERSION);
+        if (!ed_paint_check() || scr_ch(1, 0) != CH_TLL || scr_ch(1, cols - 1) != CH_TRR || scr_ch(rows - 2, 0) != CH_BLL
+            || scr_ch(rows - 2, cols - 1) != CH_BRR || col_of(0, t) != cols - (int)strlen(t) || !strstr(row_text(rows - 1), "F1 Help")
+            || !strstr(row_text(rows - 3), "x")) {
+            printf("        the editor at %dx%d is not laid out on the whole screen\n", cols, rows);
+            ok = 0;
+        }
+        keys(1, KM_CTRL | 'G');
+        run();
+        ok &= t_snapped && window_ok("Go to line");
+        keys(1, KM_CTRL | 'O');
+        run();
+        ok &= t_snapped && window_ok("Open");
+        keys(2, KM_ALT | 'H', 'a');
+        run();
+        ok &= t_snapped && window_ok("About") && snap_has("A colour text editor");
+        keys(1, DK_F1);
+        run();
+        ok &= t_snapped && window_ok("The manual") && snap_has("DE manual");
+        keys(2, DK_F1, DK_ENTER);
+        run();
+        ok &= t_snapped && window_ok("A topic of the manual");
+        keys(1, KM_CTRL | 'L');
+        run();
+        ok &= t_snapped && window_ok("Go to symbol") && snap_has("main");
+        keys(1, KM_SHIFT | DK_F1);
+        run();
+        ok &= t_snapped && window_ok("The reference");
+        keys(2, KM_ALT | 'O', 'z');
+        run();
+        ok &= t_snapped && window_ok("Screen size") && snap_has("now");
+        keys(1, KM_ALT | 'O');
+        run();
+        snprintf(want, sizeof want, "Screen size: %dx%d", cols, rows);
+        if (!t_snapped || !snap_has(want) || !snap_has("Save options")) {
+            printf("        the Options menu at %dx%d does not say %s\n", cols, rows, want);
+            ok = 0;
+        }
+    }
+    CHECK("at every size from 80x25 to 132x60: the editor, dialogs, the manual and lists fill the screen or sit in its middle", ok);
+
+    fresh();
+    scr_size(25, 80);
+    t_size_sets = 0;
+    keys(2, KM_ALT | 'O', 'z');
+    run();
+    CHECK("Options > Screen size lists what the display offers, the size now marked", t_snapped && snap_has("80 columns, 25 rows")
+          && snap_has("132 columns, 60 rows") && snap_has("VESA 10Bh") && snap_has("now"));
+    keys(2, KM_ALT | 'O', 'z');
+    keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("...picking 132 x 50 makes the screen that size", SR == 50 && SC == 132 && t_rows == 50 && t_cols == 132 && t_size_sets == 1
+          && opt_rows == 50 && opt_cols == 132);
+    CHECK("...and the whole of it is drawn", scr_ch(48, 131) == CH_BRR && strstr(row_text(49), "Save options keeps it"));
+    remove(cfg_path);
+    keys(2, KM_ALT | 'O', 'v');
+    run();
+    f = fopen(cfg_path, "r");
+    while (f && fgets(line, sizeof line, f))
+        if (!strcmp(line, "screen=132x50\n"))
+            saved = 1;
+    if (f)
+        fclose(f);
+    CHECK("Save options keeps it in DE.CFG", saved);
+    scr_size(25, 80);
+    opt_rows = opt_cols = 0;
+    config_load();
+    CHECK("...and DE takes it again when it starts", SR == 50 && SC == 132 && opt_cols == 132);
+    scr_size(25, 80);
+    f = fopen(cfg_path, "w");
+    fputs("screen=100x40\n", f);
+    fclose(f);
+    config_load();
+    CHECK("a size the display does not offer: DOS's size stays", SR == 25 && SC == 80);
+    t_nsizes = 3;                         /* a VGA with no VESA BIOS */
+    f = fopen(cfg_path, "w");
+    fputs("screen=132x43\n", f);
+    fclose(f);
+    config_load();
+    CHECK("...as on a card with no VESA text modes", SR == 25 && SC == 80);
+    keys(2, KM_ALT | 'O', 'z');
+    run();
+    CHECK("...whose list has only the VGA's sizes", t_snapped && snap_has("80 columns, 50 rows") && !snap_has("132 columns"));
+    t_nsizes = 8;
+    opt_rows = opt_cols = 0;
+    remove(cfg_path);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2331,6 +2476,7 @@ int main(int argc, char **argv)
     test_disk_changes();
     test_make_tabs();
     test_big_and_memory();
+    test_screen_sizes();
     test_check_switch();
     test_random();
     test_raw_table_full();

@@ -63,6 +63,12 @@ void plat_palette(const unsigned char rgb[48]);
 /* When a file was last changed, as seconds (any fixed origin): 0 if it could
  * be read, -1 if not (it is not there). */
 int  plat_mtime(const char *path, long *out);
+/* The text screens this display can show (DOS's own among them), and
+ * changing to one: 0 if the screen is now that size. Whatever DE changes,
+ * DOS gets its own size back while a program runs and when DE ends. */
+typedef struct { int rows, cols; char how[40]; } ScreenSize;
+int  plat_sizes(ScreenSize *out, int max);
+int  plat_set_size(int rows, int cols);
 
 /* ---- memory ------------------------------------------------------------- */
 void *xrealloc(void *p, size_t n);
@@ -85,6 +91,8 @@ extern const char *const theme_name[NTHEMES];
 extern const char *const theme_id[NTHEMES];   /* as DE.CFG saves them */
 void theme_set(int t);
 void theme_done(void);             /* before DE ends: the colours DE found */
+extern int opt_rows, opt_cols;     /* the screen size chosen in Options; 0: DOS's */
+int  scr_size(int rows, int cols); /* change to it, if the display can: 0 done */
 
 extern int SR, SC;                 /* screen rows and columns */
 extern unsigned short *scr;        /* what's drawn, shown by show() */
@@ -307,7 +315,8 @@ enum {
     C_NEXT, C_PREV, C_NUMBERS, C_SPACES, C_INDENTSIZE, C_TABSIZE, C_AUTO,
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
-    C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_FILE1
+    C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
+    C_FILE1                    /* ... and one for each open file: keep it last */
 };
 
 /* ---- menus and dialogs: DIALOG.C ----------------------------------------- */
@@ -329,6 +338,7 @@ typedef struct {
 } Pick;
 int  pick_run(const Pick *p, int sel);    /* the line picked, or -1 */
 void busy_box(const char *title, const char *line1, const char *line2);   /* shown, not waited on */
+void size_box(void);                      /* Options > Screen size */
 void frame(int r, int c, int h, int w, const char *title);
 int  wrap(const char *s, int w, char lines[][72], int max);
 

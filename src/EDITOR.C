@@ -1411,6 +1411,7 @@ void ed_command(int cmd)
     case C_TABSIZE: opt_tab = opt_tab == 8 ? 4 : 8; break;
     case C_AUTO: opt_auto = !opt_auto; break;
     case C_THEME: theme_set((theme + 1) % NTHEMES); break;
+    case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SAVEOPTS:
         if (config_save() == 0)
             ed_message(0, "Options saved in %s.", cfg_path);
