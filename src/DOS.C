@@ -724,7 +724,7 @@ int plat_exec(const char *cmd, const char *log)
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
-        __dpmi_regs r;                 /* it changed the video mode: back to DE's */
+        __dpmi_regs r;                 /* it changed the video mode: DOS's again, for the message */
         memset(&r, 0, sizeof r);
         r.h.al = (unsigned char)mode;
         bios(0x10, &r);
