@@ -22,6 +22,7 @@
  * not a session and is ignored; a line DE doesn't know is skipped; a
  * file that is not there any more is left out; a number out of range is
  * brought into it. */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,12 +74,24 @@ static void put_place(FILE *f, const char *pre, int line, int col, int top)
 
 /* A path as the session keeps it: from the project's folder if it is in
  * it, else whole. */
+static int same_char(int a, int b)
+{
+    if (a == '\\')
+        a = '/';
+    if (b == '\\')
+        b = '/';
+    return tolower(a) == tolower(b);       /* DOS: C:/GAME/MAIN.C is c:/game/main.c */
+}
+
 static const char *short_path(const char *full)
 {
-    size_t n = strlen(ses_dir);
-    if (n && !strncmp(full, ses_dir, n) && (full[n] == '/' || full[n] == '\\'))
-        return full + n + 1;
-    return full;
+    size_t n = strlen(ses_dir), i;
+    for (i = 0; i < n; i++)
+        if (!full[i] || !same_char((unsigned char)full[i], (unsigned char)ses_dir[i]))
+            return full;
+    if (n && (ses_dir[n - 1] == '/' || ses_dir[n - 1] == '\\'))
+        return full + n;                   /* a drive's root: C:/ */
+    return full[n] == '/' || full[n] == '\\' ? full + n + 1 : full;
 }
 
 void session_save(void)

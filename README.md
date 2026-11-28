@@ -8,7 +8,9 @@ colours functions, types, constants, operators and the escapes inside
 strings each their own way. Its screen can be 80 columns by 25, 43 or 50
 rows on any VGA, and up to 132 by 60 where the card's VESA BIOS has the
 text modes (Options > Screen size), and it can show two views side by
-side (Window > Split). It is the editor of DOSDev, a DOS
+side (Window > Split). Inside a call it shows the function's
+signature with the current argument marked, and in a project it opens
+the files of last time again. It is the editor of DOSDev, a DOS
 development environment for Linux, and it also works on its own in any DOS
 system with a 386 or newer and a DPMI server (CWSDPMI).
 

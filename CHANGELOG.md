@@ -2,6 +2,19 @@
 
 ## 0.8
 
+- Function hints: inside a call's brackets the status line shows the
+  signature, the argument the cursor is in marked, from a definition or
+  prototype in the file, the other open files or the headers it includes
+  with quotes, else from the reference. Commas in strings, comments and
+  inner calls don't count; the `(` may be 20 lines up. Options > Function
+  hints (`hints=` in DE.CFG). This replaces the reference-only signature.
+- Sessions: in a project, DE writes `DE.SES` (the open files, their
+  places, the file in front, the split) when it ends, on Save all and on
+  a build, and opens them again at the next start there. Options > Reopen
+  files (`session=`).
+- Options > Trim line ends on save (`trim=`, off at first).
+- The mouse wheel scrolls the view under the pointer, with a driver that
+  reports one.
 - Two views side by side: Window > Split (`Ctrl-\`) and Window > Other
   view (`Alt-F6`). Each view has its own file, cursor, scroll and
   selection, its own line numbers, scroll bar and marks; the one you type

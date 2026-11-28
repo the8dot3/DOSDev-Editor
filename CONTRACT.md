@@ -69,9 +69,16 @@ and `DJDIR\include`, in that order. Find in files leaves `LIBS` out.
 
 DE keeps its options in `DE.CFG`, in the folder `DE.EXE` is in. It is a text
 file of `key=value` lines: `numbers`, `spaces`, `indent`, `tab`,
-`autoindent`, `colours`, `suggest`, `fastkeys` and `screen` (the screen
-size, as `COLSxROWS`, such as `132x43`; only when one was chosen). DOSDev
-does not write it.
+`autoindent`, `colours`, `suggest`, `fastkeys`, `hints`, `session`, `trim`
+and `screen` (the screen size, as `COLSxROWS`, such as `132x43`; only when
+one was chosen). DOSDev does not write it.
+
+## DE.SES
+
+In a project's folder, DE writes `DE.SES`: the files that were open, as
+`key = value` lines (DE.TXT, "Options and colours"). It is DE's own; `.SES`
+is not an extension DOSDev counts as a source, so it never makes a project
+look changed since its last build. DOSDev may leave it out of copies.
 
 ## Build interface
 

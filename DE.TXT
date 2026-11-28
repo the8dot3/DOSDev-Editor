@@ -140,7 +140,16 @@ Comments and strings get no suggestions. In assembly, Pascal and BASIC,
 where case doesn't matter, typing in capitals gives capitals.
 
 Inside a function's brackets, such as printf("x=%d", |, the status line
-shows how the function is written, for any function in the reference.
+shows how the function is written, with the argument the cursor is in
+in the keys' colour, and where it was found. DE looks for a definition
+or a prototype in the file itself, in the other open files and in the
+headers the file includes with quotes (#include "GAME.H", from the
+file's folder or the project's), then in the reference. A #define with
+arguments counts too. The ( may be up to 20 lines above; commas and
+brackets inside strings, characters, comments and inner calls don't
+count. if (, while (, sizeof( and casts give no hint, and neither does
+a name DE finds nowhere. What DE found is kept until you save a file
+or build. Options > Function hints turns them off.
 
 Options > Suggestions as you type turns the dimmed suggestion off; the
 Ctrl-Space list still works.
@@ -415,6 +424,8 @@ The Options menu has:
   Tab width                  How wide a tab character shows: 4 or 8.
   Auto-indent                Enter keeps the indentation.
   Suggestions as you type    The dimmed suggestion.
+  Function hints             The signature of the call the cursor is
+                             in, on the status line.
   Colours                    Follow DOSDev, Borland blue, Midnight,
                              Paper or Solar.
   Screen size                How many columns and rows: a list of what
@@ -423,9 +434,27 @@ The Options menu has:
   Fast key repeat            A key held down repeats after a quarter
                              of a second, 30 times a second. Off: after
                              half a second, as DOS starts.
+  Reopen files               In a project, open the files of last time
+                             again (see below).
+  Trim line ends on save     Spaces and tabs at the ends of lines go
+                             when you save; one Ctrl-Z brings them back.
+                             Off at first.
   Save options               Keeps them for next time.
 
 Options are kept in DE.CFG, next to DE.EXE.
+
+In a project (a folder with project.ini), DE remembers the files you
+had open: when it ends, when you save all and when you build, it writes
+DE.SES in the project's folder, a short text file. Started there again
+with no file named, DE opens those files, each where its cursor was,
+the same one in front, and the two views if you had them. Started with
+a file named (DOSDev's F4 does this), it opens them too and then the
+one named, in front. A file that is gone is left out, and a DE.SES DE
+can't read is left alone. Reopen files off: DE neither reads nor writes
+it.
+
+The mouse wheel scrolls the view under the pointer, three lines a step,
+if the mouse driver reports a wheel (CuteMouse does).
 
 Follow DOSDev, the first choice, takes DOSDev's theme: in DOSDev, DE
 has the colours you picked in DOSDev's Settings. Outside DOSDev it is
@@ -533,6 +562,8 @@ How DE works
   SYNTAX.C   Syntax colours
   SCREEN.C   The screen and the colour themes
   VIEW.C     Two views side by side
+  HINT.C     Function hints
+  SESSION.C  DE.SES: the files of last time
   DOS.C      The DOS side: the screen, keyboard and mouse
   DE.H       What they share
   MANUAL.H   This manual, made from DE.TXT by make
