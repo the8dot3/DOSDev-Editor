@@ -1534,14 +1534,12 @@ static void mouse_key(Buffer *b)
         int lines = 3 * mouse.wheel;     /* three lines a step, as most programs scroll */
         if (view_wheel(c, lines))
             return;                      /* the other view's */
+        /* Only the view moves: the cursor and the selection stay on their
+         * text, out of sight if so, and the next key that moves the cursor
+         * or types brings the view back to it (follow). */
         b->top += lines;
         if (b->top > b->n - 1) b->top = b->n - 1;
         if (b->top < 0) b->top = 0;
-        if (b->cy < b->top) b->cy = b->top;
-        if (b->cy >= b->top + th) b->cy = b->top + th - 1;
-        if (b->cy > b->n - 1) b->cy = b->n - 1;
-        b->sel = 0;
-        sane(b);
         return;
     }
     if (mouse.event == M_PRESS && view_hit(r, c))

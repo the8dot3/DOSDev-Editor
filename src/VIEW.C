@@ -39,6 +39,20 @@ static void set_place(Buffer *b, const Place *p)
     b->sx = p->sx;
 }
 
+/* A place inside its file, after the file changed under it; the view
+ * is not scrolled to the cursor (the wheel may have moved it away). */
+static void clamp_place(Buffer *b)
+{
+    if (b->cy > b->n - 1) b->cy = b->n - 1;
+    if (b->cy < 0) b->cy = 0;
+    if (b->cx > b->ln[b->cy].len) b->cx = b->ln[b->cy].len;
+    if (b->sy > b->n - 1) b->sy = b->n - 1;
+    if (b->sy < 0) b->sy = 0;
+    if (b->sx > b->ln[b->sy].len) b->sx = b->ln[b->sy].len;
+    if (b->top > b->n - 1) b->top = b->n - 1;
+    if (b->top < 0) b->top = 0;
+}
+
 void view_init(void)
 {
     split = active = 0;
@@ -103,25 +117,17 @@ int view_hit(int row, int col)
     return 1;
 }
 
-/* The wheel turned over the other view: it scrolls, its cursor carried
- * along if it would leave it; the active view stays the active one. */
+/* The wheel turned over the other view: it scrolls, its cursor where it
+ * was; the active view stays the active one. */
 int view_wheel(int col, int lines)
 {
-    int th = SR - 4;
     if (!split || (col >= SC / 2) == active)
         return 0;
-    other.top += lines;
+    other.top += lines;                /* only the view moves, as in the active one */
     if (other.top > other_b->n - 1)
         other.top = other_b->n - 1;
     if (other.top < 0)
         other.top = 0;
-    if (other.cy < other.top)
-        other.cy = other.top;
-    if (other.cy >= other.top + th)
-        other.cy = other.top + th - 1;
-    if (other.cy > other_b->n - 1)
-        other.cy = other_b->n - 1;
-    other.sel = 0;
     return 1;
 }
 
@@ -198,7 +204,7 @@ void view_paint(void)
         get_place(other_b, &keep);         /* (the active view's, if it is the same file) */
         set_place(other_b, &other);
         drawing = !active;
-        ed_follow(other_b);                /* the file may have changed under it */
+        clamp_place(other_b);              /* the file may have changed under it */
         ed_paint_view(other_b, 0);
         get_place(other_b, &other);
         drawing = -1;
