@@ -17,7 +17,7 @@ DOSDev.
 
 `DE /CHECK FILE` is for a build to prove that the DE.EXE it made starts. It
 needs no keyboard. DE sets the screen up as at a normal start, puts it back,
-writes `DE 0.7 ok` and a line feed (not a carriage return) in FILE, and
+writes `DE 0.8 ok` and a line feed (not a carriage return) in FILE, and
 ends with exit code 0. If it cannot start, or cannot write FILE, it says why
 on the error output and ends with exit code 1. The number is DE's version.
 
@@ -69,7 +69,9 @@ and `DJDIR\include`, in that order. Find in files leaves `LIBS` out.
 
 DE keeps its options in `DE.CFG`, in the folder `DE.EXE` is in. It is a text
 file of `key=value` lines: `numbers`, `spaces`, `indent`, `tab`,
-`autoindent`, `colours`, `suggest` and `fastkeys`. DOSDev does not write it.
+`autoindent`, `colours`, `suggest`, `fastkeys` and `screen` (the screen
+size, as `COLSxROWS`, such as `132x43`; only when one was chosen). DOSDev
+does not write it.
 
 ## Build interface
 

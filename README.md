@@ -3,9 +3,13 @@
 DE is a colour text editor and IDE for DOS programmers, in the style of the
 Borland IDEs. It builds and runs your programs, colours C, C++, assembly,
 Pascal and BASIC, suggests words as you type, and knows the C library, the
-everyday C++ library, and the SDL3 and PDCurses functions. It is the editor of DOSDev, a DOS development environment for Linux,
-and it also works on its own in any DOS system with a 386 or newer and a DPMI
-server (CWSDPMI).
+everyday C++ library, and the SDL3 and PDCurses functions. In C and C++ it
+colours functions, types, constants, operators and the escapes inside
+strings each their own way. Its screen can be 80 columns by 25, 43 or 50
+rows on any VGA, and up to 132 by 60 where the card's VESA BIOS has the
+text modes (Options > Screen size). It is the editor of DOSDev, a DOS
+development environment for Linux, and it also works on its own in any DOS
+system with a 386 or newer and a DPMI server (CWSDPMI).
 
 The manual is `DE.TXT`. It is also inside DE: press F1.
 

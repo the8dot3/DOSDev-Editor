@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.8
+
+- More colours for C and C++, so a page is no longer mostly one colour.
+  A name followed by `(` is a function, whether called or defined. `+ - *
+  / % = < > ! & | ^ ~ ? :`, `.` and `->` are operators. Names of two or
+  more capitals (`MAX_LEN`, `RED`, a macro `MAX(a, b)`) are constants, as
+  are `NULL`, `EOF`, `true`, `false` and `nullptr` (which were coloured as
+  numbers). Names ending in `_t`, and the name after `struct`, `union`,
+  `enum`, `class` and `typename`, are types. Inside strings and
+  characters, escapes (`\n`, `\x1B`, `\033`, `\\`) and printf's
+  conversions (`%d`, `%-5.2f`, `%lu`, `%%`) have a colour of their own; a
+  `%` followed by a space is not one, so `"100% sure"` stays a string.
+  `#define NAME` colours its name as a constant, or as a function when a
+  `(` follows with no space; `#` and `##` in a macro and `defined` are
+  preprocessor; an `#include "file"` has no escapes. A label at the start
+  of a line, and the name after `goto`, are coloured as assembly's labels
+  are.
+- Pascal: a name followed by `(` is a function, and `:=`, `+` and the
+  other operators are operators. Assembly, BASIC and makefiles colour
+  their operators.
+- The colours of code changed. In Borland blue: plain text is light grey,
+  no longer yellow; functions are yellow; keywords and operators white;
+  types light cyan; numbers and constants light magenta; strings light
+  green with white escapes; the preprocessor light red; brackets, `;` and
+  `,` green; comments cyan (they were light grey). The dark palettes
+  (Midnight, Solar) take the same, but comments in colour 9 and brackets
+  in colour 12; Paper keeps its ink for text and gives functions colour 4
+  and brackets grey. Every syntax colour has a contrast of at least 3:1
+  with the window on every palette, and colours side by side differ, as
+  a test measures.
+- Options > Screen size: a list of the text screens the display can
+  show, the one now marked. On any VGA, 80 by 25, 43 and 50; with a VESA
+  BIOS, the text modes it lists of 108h (80 by 60) and 109h to 10Ch (132
+  by 25, 43, 50 and 60). The Options menu shows the size. Save options
+  keeps it in DE.CFG (`screen=132x43`), and DE takes it at the start when
+  the display offers it. DOS gets its own size, font and colours back
+  while a program runs from DE, after Alt-F5, when DE ends, and when it
+  crashes. The mouse is given the whole screen after each change.
+
 ## 0.7
 
 - C++ is a language of its own. `.CPP`, `.CXX`, `.CC`, `.HPP`, `.HH` and

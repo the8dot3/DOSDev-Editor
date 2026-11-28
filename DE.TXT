@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.7. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.8. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -20,7 +20,7 @@ Start DE with the files to edit:
   DE +12 HELLO.C      A file, at line 12 (HELLO.C +12 works too)
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.7 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.8 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -50,6 +50,10 @@ LF), and INS or OVR. When a suggestion is showing, it says what Tab
 will type; on a line with an error from the last build, what's wrong;
 inside a function's brackets, how the function is written. Messages,
 such as "Saved", appear there too, until the next key.
+
+The screen can be bigger than 80 by 25: Options > Screen size offers
+80 by 43 and 80 by 50 on any VGA, and 80 by 60 and 132 columns by 25,
+43, 50 or 60 rows on a card whose VESA BIOS has those text modes.
 
 Moving around
 -------------
@@ -399,6 +403,9 @@ The Options menu has:
   Suggestions as you type    The dimmed suggestion.
   Colours                    Follow DOSDev, Borland blue, Midnight,
                              Paper or Solar.
+  Screen size                How many columns and rows: a list of what
+                             this display can show, the size now
+                             marked "now".
   Fast key repeat            A key held down repeats after a quarter
                              of a second, 30 times a second. Off: after
                              half a second, as DOS starts.
@@ -411,6 +418,39 @@ has the colours you picked in DOSDev's Settings. Outside DOSDev it is
 Borland blue. The other themes are DOSDev's four, picked here. DE
 changes the screen's colours only while it has the screen: a program
 you run from DE, and DOS after you leave DE, have the colours DE found.
+
+What the colours of code mean, in Borland blue (the other themes keep
+the same parts apart in their own colours):
+
+  Light grey     Plain names: variables, parameters, members
+  White          Keywords (if, return, struct) and operators (= + ->)
+  Yellow         Functions: a name followed by (, called or defined
+  Light cyan     Types: int, size_t, any name ending in _t, the name
+                 after struct, union, enum, class or typename
+  Light magenta  Numbers, and constants: NULL, EOF, true, and names in
+                 capitals, such as MAX_LEN or a macro MAX(a, b)
+  Light green    Strings and characters; inside them, white for escapes
+                 (\n, \x1B, \\) and printf's conversions (%d, %5.2f, %%)
+  Light red      The preprocessor (#include, #define), and labels with
+                 the name after goto
+  Green          Brackets, ; and ,
+  Cyan           Comments
+
+A % is a conversion only when it is one for printf: "100% sure" is not
+coloured. A name DE can't place by these rules, such as a type your
+program defines with typedef, is plain text. In #define NAME, the name
+is a constant, or a function when a ( follows it with no space.
+
+Screen size lists the sizes this display can show. A VGA can show 80
+columns by 25 rows (its 8 by 16 font on 400 scan lines), 80 by 43 and
+80 by 50 (the 8 by 8 font on 350 or 400 lines). A card with a VESA
+BIOS may add text modes of its own, which it lists: 80 by 60 (mode
+108h) and 132 columns by 25, 43, 50 and 60 rows (109h to 10Ch). DE
+offers only what the card says it can show. Save options keeps the
+size in DE.CFG (screen=132x43), and DE takes it at its next start if
+the display still offers it; if not, DE keeps the size DOS has. DOS
+gets its own size back while a program you run has the screen, and
+when you leave DE, however you leave it.
 
 Keys at a glance
 ----------------
@@ -454,7 +494,7 @@ the time each takes. A key held down repeats every 33 ms; anything
 under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.7 ok" and a line break in
+does at a start, puts it back, writes "DE 0.8 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 
