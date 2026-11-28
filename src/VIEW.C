@@ -1,0 +1,173 @@
+/* DE - two views side by side. A Buffer is a file in memory; a view is a
+ * window onto one: which buffer, and where in it the cursor, the scroll
+ * and the selection are. Two views may show two files, or the same one.
+ *
+ * The view that keys go to, the active one, always shows files[cur], and
+ * its place is the one in that Buffer (cy, cx, top ...), as when there is
+ * only one view: so the whole editor works on it as before. The other
+ * view keeps its own Place here, and is drawn by putting that place into
+ * its buffer for the time it takes to draw it. */
+#include <string.h>
+#include "DE.H"
+
+int split, active;
+static Buffer *other_b;            /* what the other view shows */
+static Place other;                /* ... and where in it */
+static int drawing = -1;           /* the view being drawn now, -1: none (the active one is worked in) */
+
+static void get_place(const Buffer *b, Place *p)
+{
+    p->cy = b->cy;
+    p->cx = b->cx;
+    p->want = b->want;
+    p->top = b->top;
+    p->left = b->left;
+    p->sel = b->sel;
+    p->sy = b->sy;
+    p->sx = b->sx;
+}
+
+static void set_place(Buffer *b, const Place *p)
+{
+    b->cy = p->cy;
+    b->cx = p->cx;
+    b->want = p->want;
+    b->top = p->top;
+    b->left = p->left;
+    b->sel = p->sel;
+    b->sy = p->sy;
+    b->sx = p->sx;
+}
+
+void view_init(void)
+{
+    split = active = 0;
+    other_b = NULL;
+}
+
+Buffer *view_other_buffer(void) { return split ? other_b : NULL; }
+const Place *view_other_place(void) { return &other; }
+
+/* Where a view is: the left one is the first half of the screen, the
+ * right one the rest. Each has its own frame. */
+static int which(void) { return drawing >= 0 ? drawing : active; }
+int view_x(void) { return split && which() ? SC / 2 : 0; }
+int view_w(void) { return !split ? SC : which() ? SC - SC / 2 : SC / 2; }
+
+static int fits(void)
+{
+    return SC / 2 - 2 >= MIN_VIEW;
+}
+
+void view_split(void)
+{
+    if (split) {
+        split = active = 0;
+        other_b = NULL;
+        return;
+    }
+    if (!fits()) {
+        ed_message(1, "The screen is too narrow for two views (%d columns): Options > Screen size.", SC);
+        return;
+    }
+    split = 1;
+    active = 0;
+    other_b = files[cur];              /* both show this file, at the same place */
+    get_place(other_b, &other);
+}
+
+/* The other view becomes the active one: swap the two places. */
+void view_other(void)
+{
+    Place now;
+    Buffer *b = files[cur];
+    int i;
+    if (!split)
+        return;
+    get_place(b, &now);
+    for (i = 0; i < nfiles; i++)
+        if (files[i] == other_b)
+            cur = i;
+    set_place(files[cur], &other);
+    other_b = b;
+    other = now;
+    active = !active;
+}
+
+int view_hit(int row, int col)
+{
+    if (!split || row < 1 || row > SR - 2 || (col >= SC / 2) == active)
+        return 0;
+    view_other();
+    return 1;
+}
+
+/* Text was inserted (from l1, c1 to l2, c2) or deleted (from l1, c1 to
+ * l2, c2, as they were) in b. If the other view shows b, its cursor and
+ * selection stay on the same text, and its top line on the same line. */
+static void shift(int ins, int l1, int c1, int l2, int c2, int *l, int *c)
+{
+    if (ins) {
+        if (*l == l1 && *c >= c1) {
+            *c = c2 + *c - c1;
+            *l = l2;
+        } else if (*l > l1)
+            *l += l2 - l1;
+        return;
+    }
+    if (*l < l1 || (*l == l1 && *c <= c1))
+        return;                            /* before what went */
+    if (*l < l2 || (*l == l2 && *c < c2)) {
+        *l = l1;                           /* inside it */
+        *c = c1;
+    } else if (*l == l2) {
+        *c = c1 + *c - c2;
+        *l = l1;
+    } else
+        *l -= l2 - l1;
+}
+
+void view_moved(Buffer *b, int ins, int l1, int c1, int l2, int c2)
+{
+    int t = 0;
+    if (!split || b != other_b || drawing >= 0)
+        return;
+    shift(ins, l1, c1, l2, c2, &other.cy, &other.cx);
+    shift(ins, l1, c1, l2, c2, &other.sy, &other.sx);
+    if (other.top > l1)
+        shift(ins, l1, c1, l2, c2, &other.top, &t);
+}
+
+void view_forget(Buffer *b)
+{
+    int i;
+    if (!split || other_b != b)
+        return;
+    for (i = 0; i < nfiles; i++)
+        if (files[i] != b) {
+            other_b = files[i];
+            get_place(other_b, &other);
+            return;
+        }
+    view_split();                          /* nothing else to show: one view */
+}
+
+void view_paint(void)
+{
+    Place keep;
+    if (split && !fits()) {
+        view_split();
+        ed_message(1, "The screen is too narrow for two views now: one view.");
+    }
+    if (split && other_b) {
+        get_place(other_b, &keep);         /* (the active view's, if it is the same file) */
+        set_place(other_b, &other);
+        drawing = !active;
+        ed_follow(other_b);                /* the file may have changed under it */
+        ed_paint_view(other_b, 0);
+        get_place(other_b, &other);
+        drawing = -1;
+        set_place(other_b, &keep);
+    }
+    ed_paint_view(files[cur], 1);
+}

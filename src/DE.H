@@ -271,6 +271,26 @@ void help_lookup(Buffer *b);                     /* Ctrl+F1 */
 void help_entry(const Ref *r);                   /* one entry */
 int  has_text(const char *s, const char *f);      /* f in s, any case */
 
+/* ---- two views side by side: VIEW.C --------------------------------------- */
+/* A view is a window onto a buffer: which buffer, and where in it (the
+ * cursor, the scroll, the selection). The view keys go to is the active
+ * one, and shows files[cur]; its place is kept in the buffer itself, as
+ * when there is one view. The other view's place is kept in a Place. */
+typedef struct { int cy, cx, want, top, left, sel, sy, sx; } Place;
+#define MIN_VIEW 38                /* the narrowest a view's text may be, line numbers included */
+extern int split, active;          /* split in two; the active view: 0 left, 1 right */
+void view_init(void);
+void view_split(void);             /* Window > Split, and Unsplit */
+void view_other(void);             /* Window > Other view: the other one is active */
+Buffer *view_other_buffer(void);   /* what the other view shows; NULL: not split */
+const Place *view_other_place(void);
+int  view_x(void);                 /* the view being worked in or drawn: its first column */
+int  view_w(void);                 /* ... and its width, frame included */
+int  view_hit(int row, int col);   /* a mouse press: in the other view? It becomes active (1) */
+void view_moved(Buffer *b, int inserted, int l1, int c1, int l2, int c2);   /* text changed: the other view keeps its place */
+void view_forget(Buffer *b);       /* b is closing: the other view shows another file, or the split ends */
+void view_paint(void);             /* the other view, then the active one */
+
 /* ---- the editor: EDITOR.C ------------------------------------------------ */
 #define B_CUR (files[cur])     /* the file being edited */
 extern Buffer *files[MAXFILES];
@@ -283,6 +303,8 @@ void ed_new(void);
 void ed_check_disk(void);      /* after a run: offer to reload each file that changed on disk */
 void ed_emergency_save(void);  /* out of memory: every unsaved file is written as NAME.SAV */
 void ed_paint(void);           /* draw everything into scr */
+void ed_paint_view(Buffer *b, int is_active);   /* ... one view, at view_x() */
+void ed_follow(Buffer *b);     /* scroll a view so its cursor shows */
 int  ed_paint_check(void);     /* for the tests: does it draw the same without its row cache? */
 void ed_draw(void);            /* ... and show it */
 void ed_key(int k);
@@ -316,6 +338,7 @@ enum {
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
+    C_SPLIT, C_OTHERVIEW,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 

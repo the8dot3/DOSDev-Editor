@@ -187,7 +187,7 @@ static void edit_end(Buffer *b)
 
 static void follow(Buffer *b)
 {
-    int th = TH(), tw = SC - 2 - gutter(b), x;
+    int th = TH(), tw = view_w() - 2 - gutter(b), x;
     if (b->cy >= b->n) b->cy = b->n - 1;
     if (b->cy < 0) b->cy = 0;
     if (b->cx > b->ln[b->cy].len) b->cx = b->ln[b->cy].len;
@@ -199,6 +199,11 @@ static void follow(Buffer *b)
     x = x_of(&b->ln[b->cy], b->cx);
     if (x < b->left) b->left = x < 8 ? 0 : x - 8;
     if (x >= b->left + tw) b->left = x - tw + 8;
+}
+
+void ed_follow(Buffer *b)
+{
+    follow(b);
 }
 
 static void center(Buffer *b)
@@ -280,6 +285,7 @@ void ed_back(void)
 void ed_forget(Buffer *b)
 {
     int i, k = 0;
+    view_forget(b);
     for (i = 0; i < nmarks; i++)
         if (marks[i].b != b)
             marks[k++] = marks[i];
@@ -320,6 +326,7 @@ void ed_init(void)
     nfiles = 0;
     cur = 0;
     running = 1;
+    view_init();
 }
 
 void ed_new(void)
@@ -1412,6 +1419,13 @@ void ed_command(int cmd)
     case C_AUTO: opt_auto = !opt_auto; break;
     case C_THEME: theme_set((theme + 1) % NTHEMES); break;
     case C_SCREENSIZE: size_box(); follow(b); break;
+    case C_SPLIT: view_split(); break;
+    case C_OTHERVIEW:
+        if (split)
+            view_other();
+        else
+            ed_message(0, "There is one view: Window > Split (Ctrl-\\) makes two.");
+        break;
     case C_SAVEOPTS:
         if (config_save() == 0)
             ed_message(0, "Options saved in %s.", cfg_path);
@@ -1465,7 +1479,8 @@ static const struct { int key, cmd; } shortcuts[] = {
     { KM_CTRL | DK_F1, C_LOOKUP }, { KM_CTRL | ' ', C_COMPLETE }, { KM_ALT | '/', C_COMPLETE },
     { DK_F9, C_BUILD }, { KM_CTRL | DK_F9, C_RUN }, { KM_ALT | DK_F5, C_USERSCREEN }, { DK_F7, C_MESSAGES },
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
-    { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK }, { 0, 0 }
+    { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
+    { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { 0, 0 }
 };
 
 static int shortcut(int k)
@@ -1483,7 +1498,12 @@ static int nhints;
 
 static void mouse_key(Buffer *b)
 {
-    int r = mouse.row, c = mouse.col, th = TH(), tx = 1 + gutter(b), i;
+    int r = mouse.row, c = mouse.col, th = TH(), vx, vw, tx, i;
+    if (mouse.event == M_PRESS && view_hit(r, c))
+        b = B;                           /* a press in the other view: it is the active one now */
+    vx = view_x();
+    vw = view_w();
+    tx = vx + 1 + gutter(b);
     if (mouse.event == M_PRESS) {
         dragging = 0;
         if (r == 0) {
@@ -1498,7 +1518,7 @@ static void mouse_key(Buffer *b)
                     ed_command(hints[i].cmd == C_NONE ? menu_run(0) : hints[i].cmd);
             return;
         }
-        if (c == SC - 1 && r >= TY && r < TY + th) {
+        if (c == vx + vw - 1 && r >= TY && r < TY + th) {
             if (r == TY)
                 move(b, DK_UP);
             else if (r == TY + th - 1)
@@ -1513,7 +1533,7 @@ static void mouse_key(Buffer *b)
             follow(b);
             return;
         }
-        if (r >= TY && r < TY + th && c >= 1 && c < SC - 1) {
+        if (r >= TY && r < TY + th && c > vx && c < vx + vw - 1) {
             int l = b->top + r - TY, x = b->left + (c >= tx ? c - tx : 0);
             if (l >= b->n)
                 l = b->n - 1;
@@ -1545,6 +1565,8 @@ static void mouse_key(Buffer *b)
         }
         l = b->top + rr - TY;
         if (l >= b->n) l = b->n - 1;
+        if (c > vx + vw - 2)
+            c = vx + vw - 2;             /* a drag stays in its own view */
         x = b->left + (c >= tx ? c - tx : 0);
         b->cy = l;
         b->cx = c_of(&b->ln[l], x);
@@ -1616,12 +1638,13 @@ void ed_key(int k)
 
 static unsigned char *roles;
 static int rolecap;
+static int painting_active = 1;          /* the view being drawn is the one typed in */
 
 static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl1, int sc1, int sl2, int sc2,
                       int bl, int bc, int ml, int mc)
 {
     const Line *L = &b->ln[l];
-    const char *g = l == b->cy ? sug_ghost(b, NULL) : NULL;
+    const char *g = painting_active && l == b->cy ? sug_ghost(b, NULL) : NULL;
     unsigned short *rp = scr + row * SC + tx;   /* the cell of column x is rp[x - b->left] */
     int i, k, x = 0;
     if (rolecap < L->len + 1) {
@@ -1677,7 +1700,7 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
 {
     LineKey k;
     const Line *L = &b->ln[l];
-    int i = (int)(L->stamp % SLOTS);
+    int i = (int)((L->stamp + tx) % SLOTS);   /* (+ tx: the same line in two views takes two slots) */
     memset(&k, 0, sizeof k);
     k.b = b;
     k.stamp = L->stamp;
@@ -1697,7 +1720,7 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
     }
     k.m1 = l == bl ? bc : -1;
     k.m2 = l == ml ? mc : -1;
-    if (no_cache || tx + tw > COLS || (l == b->cy && sug_ghost(b, NULL))) {
+    if (no_cache || tx + tw > COLS || (painting_active && l == b->cy && sug_ghost(b, NULL))) {
         draw_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
         return;                          /* (the ghost isn't kept) */
     }
@@ -1712,7 +1735,7 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
 
 static void scrollbar(Buffer *b, int th)
 {
-    int i, pos, c = SC - 1;
+    int i, pos, c = view_x() + view_w() - 1;
     put(TY, c, CH_UP, attr[A_SCROLL]);
     put(TY + th - 1, c, CH_DOWN, attr[A_SCROLL]);
     for (i = TY + 1; i < TY + th - 1; i++)
@@ -1784,30 +1807,45 @@ static void status_line(void)
     text(r, SC - (int)strlen(right), right, attr[A_STATUS], -1);
 }
 
+/* The whole screen: the menu bar, the view or views, the status line. */
 void ed_paint(void)
 {
-    Buffer *b = B;
-    int th = TH(), g = gutter(b), tx = 1 + g, tw = SC - 2 - g, r, sel = has_sel(b);
+    sug_refresh();
+    menu_bar();
+    view_paint();               /* calls ed_paint_view for each view */
+    status_line();
+}
+
+/* One view of b, in its frame, at view_x(): the active one with a double
+ * frame and the title in its colour, the other with a single frame. */
+void ed_paint_view(Buffer *b, int is_active)
+{
+    int vx = view_x(), vw = view_w();
+    int th = TH(), g = gutter(b), tx = vx + 1 + g, tw = vw - 2 - g, r, sel = has_sel(b), i, n = 0;
     int sl1 = 0, sc1 = 0, sl2 = 0, sc2 = 0, bl = -1, bc = -1, ml = -1, mc = -1;
     char t[DE_PATH + 16];
     const char *name = b->path[0] ? base_name(b->path) : "UNTITLED";
 
     unsigned char kinds[132];
 
-    sug_refresh();
-    menu_bar();
-    border(1, 0, SR - 2, SC, attr[A_FRAME], 1);   /* everything inside is drawn below */
-    put(1, 2, '[', attr[A_FRAME]);
-    put(1, 3, CH_THUMB, attr[A_FRAME]);
-    put(1, 4, ']', attr[A_FRAME]);
+    painting_active = is_active;
+    border(1, vx, SR - 2, vw, attr[A_FRAME], is_active);   /* everything inside is drawn below */
+    if (is_active) {
+        put(1, vx + 2, '[', attr[A_FRAME]);
+        put(1, vx + 3, CH_THUMB, attr[A_FRAME]);
+        put(1, vx + 4, ']', attr[A_FRAME]);
+    }
     sprintf(t, " %s%s ", buf_modified(b) ? "*" : "", name);
-    text(1, (SC - (int)strlen(t)) / 2, t, attr[A_TITLE], SC - 10);
+    text(1, vx + (vw - (int)strlen(t)) / 2, t, attr[is_active ? A_TITLE : A_FRAME], vw - 10);
+    for (i = 0; i < nfiles; i++)
+        if (files[i] == b)
+            n = i + 1;
     if (nfiles > 1) {
-        sprintf(t, " %d/%d ", cur + 1, nfiles);
-        text(1, SC - 3 - (int)strlen(t), t, attr[A_FRAME], -1);
+        sprintf(t, " %d/%d ", n, nfiles);
+        text(1, vx + vw - 3 - (int)strlen(t), t, attr[A_FRAME], -1);
     }
     sprintf(t, " %d:%d ", b->cy + 1, x_of(&b->ln[b->cy], b->cx) + 1);
-    text(SR - 2, 2, t, attr[A_FRAME], -1);
+    text(SR - 2, vx + 2, t, attr[A_FRAME], -1);
 
     if (sel)
         sel_range(b, &sl1, &sc1, &sl2, &sc2);
@@ -1822,9 +1860,9 @@ void ed_paint(void)
                 int a = r >= 132 || kinds[r] == M_TEXT ? (l == b->cy ? A_GUTTERCUR : A_GUTTER)
                       : kinds[r] == M_ERROR ? A_MARKERR : A_MARKWARN;
                 line_number(t, g - 1, l + 1);
-                text(row, 1, t, attr[a], g);
+                text(row, vx + 1, t, attr[a], g);
             } else
-                fill(row, 1, 1, g, ' ', attr[A_GUTTER]);
+                fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
         }
         if (l < b->n)
             cached_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
@@ -1832,7 +1870,7 @@ void ed_paint(void)
             fill(row, tx, 1, tw, ' ', attr[A_TEXT]);
     }
     scrollbar(b, th);
-    status_line();
+    painting_active = 1;
 }
 
 /* For the tests: the same screen, drawn with no cache. */
@@ -1856,8 +1894,8 @@ int ed_cursor(int *row, int *col)
     Buffer *b = B;
     int g = gutter(b);
     *row = TY + b->cy - b->top;
-    *col = 1 + g + x_of(&b->ln[b->cy], b->cx) - b->left;
-    return *row >= TY && *row < TY + TH() && *col >= 1 + g && *col < SC - 1;
+    *col = view_x() + 1 + g + x_of(&b->ln[b->cy], b->cx) - b->left;
+    return *row >= TY && *row < TY + TH() && *col >= view_x() + 1 + g && *col < view_x() + view_w() - 1;
 }
 
 /* The main loop, once round. The screen is drawn only when no key is
@@ -1871,10 +1909,9 @@ void ed_step(void)
 
 void ed_draw(void)
 {
-    Buffer *b = B;
-    int g = gutter(b), row = TY + b->cy - b->top, col = 1 + g + x_of(&b->ln[b->cy], b->cx) - b->left;
-    int visible = row >= TY && row < TY + TH() && col >= 1 + g && col < SC - 1;
-    ed_paint();
+    int row, col, visible;
+    ed_paint();                 /* (first: it may end a split the screen is too narrow for) */
+    visible = ed_cursor(&row, &col);
     show(row, col, visible ? (overwrite ? 2 : 1) : 0);
 }
 

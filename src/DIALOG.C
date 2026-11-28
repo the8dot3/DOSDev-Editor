@@ -43,7 +43,8 @@ static const Item m_project[] = {
     { "~P~revious message", "Shift-F8", C_PREVMSG }, SEP, { "~C~ommands...", "", C_COMMANDS }, END
 };
 static const Item m_window[] = {
-    { "~N~ext", "F6", C_NEXT }, { "~P~revious", "Shift-F6", C_PREV }, { "~C~lose", "Ctrl-W", C_CLOSE }, END
+    { "~N~ext", "F6", C_NEXT }, { "~P~revious", "Shift-F6", C_PREV }, { "~C~lose", "Ctrl-W", C_CLOSE }, SEP,
+    { "", "Ctrl-\\", C_SPLIT }, { "~O~ther view", "Alt-F6", C_OTHERVIEW }, END
 };
 static const Item m_options[] = {
     { "", "", C_NUMBERS }, { "", "", C_SPACES }, { "", "", C_INDENTSIZE }, { "", "", C_TABSIZE },
@@ -81,6 +82,7 @@ static int build(int m, Item *out)
             case C_AUTO: sprintf(dyn[n], "[%c] ~A~uto-indent", opt_auto ? 'x' : ' '); break;
             case C_SUGGEST: sprintf(dyn[n], "[%c] Su~g~gestions as you type", opt_suggest ? 'x' : ' '); break;
             case C_THEME: sprintf(dyn[n], "~C~olours: %s", theme_name[theme]); break;
+            case C_SPLIT: strcpy(dyn[n], split ? "Un~s~plit" : "~S~plit"); break;
             case C_SCREENSIZE: sprintf(dyn[n], "Screen si~z~e: %dx%d", SC, SR); break;
             case C_FASTKEYS: sprintf(dyn[n], "[%c] Fast ~k~ey repeat", opt_fastkeys ? 'x' : ' '); break;
             }

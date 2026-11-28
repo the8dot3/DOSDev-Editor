@@ -456,7 +456,7 @@ static void test_menus_dialogs_files(void)
             CHECK("Alt-2 to the second", cur == 1);
             keys(2, KM_ALT | 'W', DK_END);
             run();
-            CHECK("the Window menu lists them", t_snapped && strstr(snap_row(6), "1 ONE.TXT") && strstr(snap_row(7), "2 TWO.TXT"));
+            CHECK("the Window menu lists them", t_snapped && strstr(snap_row(9), "1 ONE.TXT") && strstr(snap_row(10), "2 TWO.TXT"));
             keys(1, KM_CTRL | 'O');
             keys(3, DK_TAB, DK_HOME, DK_DOWN);
             run();
@@ -2426,6 +2426,157 @@ static void test_screen_sizes(void)
     fresh();
 }
 
+/* ---- two views ---------------------------------------------------------------- */
+
+static int views_at(int rows, int cols)
+{
+    char t[2000], line[40];
+    int i, ok = 1, half;
+    fresh();
+    if (scr_size(rows, cols))
+        return 0;
+    half = SC / 2;
+    t[0] = 0;
+    for (i = 1; i <= 40; i++) {
+        snprintf(line, sizeof line, "line%d = %d;\n", i, i);
+        strcat(t, line);
+    }
+    write_file("VA.C", t, -1);
+    write_file("VB.C", "int b;\n", -1);
+    ed_open(path("VA.C"), 0);
+    keys(1, KM_CTRL | '\\');
+    run();
+#define V_CHECK(what, cond) do { if (!(cond)) { printf("        %dx%d: %s\n", cols, rows, what); ok = 0; } } while (0)
+    V_CHECK("Ctrl-\\ splits the window", split && active == 0 && view_other_buffer() == files[cur]);
+    V_CHECK("two frames, the active one double", scr_ch(1, 0) == CH_TLL && scr_ch(1, half - 1) == CH_TRR && scr_ch(1, half) == CH_TL
+            && scr_ch(1, SC - 1) == CH_TR && scr_ch(SR - 2, half) == CH_BL);
+    V_CHECK("both show the file, each with numbers and a scroll bar", strstr(row_text(2), "1 line1") && strstr(row_text(2) + half, "1 line1")
+            && scr_ch(2, half - 1) == CH_UP && scr_ch(2, SC - 1) == CH_UP);
+    V_CHECK("the screen is drawn the same with no row cache", ed_paint_check());
+    /* the right view at line 10, the left one types three lines above it */
+    keys(1, KM_ALT | DK_F6);
+    keys(1, KM_CTRL | 'G');
+    type("10\n");
+    keys(1, KM_ALT | DK_F6);
+    run();
+    V_CHECK("Alt-F6 goes to the other view and back", active == 0 && view_other_place()->cy == 9 && files[cur]->cy == 0);
+    keys(1, DK_HOME);
+    type("hello\n\n\n");
+    run();
+    V_CHECK("typing in one view shows in the other", strstr(row_text(2) + half, "hello"));
+    V_CHECK("...and the other view's cursor stays on its line", view_other_place()->cy == 12
+            && !strncmp(files[cur]->ln[view_other_place()->cy].s, "line10", 6));
+    keys(1, KM_ALT | DK_F6);
+    run();
+    V_CHECK("...where the other view takes it up", active == 1 && files[cur]->cy == 12 && files[cur]->ln[12].s[4] == '1');
+    keys(1, KM_ALT | DK_F6);
+    for (i = 0; i < 6; i++)
+        keys(1, KM_CTRL | 'Z');
+    run();
+    V_CHECK("undo in the left view moves the right view's cursor back with its line", active == 0 && files[cur]->n == 40
+            && view_other_place()->cy == 9 && !strncmp(files[cur]->ln[9].s, "line10", 6));
+    /* a press in the other view makes it active */
+    mouse_ev(M_PRESS, 6, half + 8);
+    mouse_ev(M_RELEASE, 6, half + 8);
+    run();
+    V_CHECK("a click in the other view makes it active", active == 1);
+    V_CHECK("...and its frame the double one", scr_ch(1, half) == CH_TLL && scr_ch(1, 0) == CH_TL);
+    mouse_ev(M_PRESS, 6, 3);
+    mouse_ev(M_RELEASE, 6, 3);
+    run();
+    V_CHECK("...and back", active == 0 && scr_ch(1, 0) == CH_TLL);
+    /* F6 and opening change only the active view */
+    ed_open(path("VB.C"), 0);
+    run();
+    V_CHECK("opening a file shows it in the active view only", strstr(row_text(1), "VB.C") && strstr(row_text(1) + half, "VA.C"));
+    keys(1, KM_CTRL | 'W');
+    run();
+    V_CHECK("closing it leaves both views on VA.C", split && files[cur] == view_other_buffer() && strstr(row_text(1), "VA.C"));
+    keys(1, KM_ALT | DK_F6);
+    run();
+    ed_open(path("VB.C"), 0);
+    run();
+    V_CHECK("in the right view, VB.C; VA.C on the left", active == 1 && strstr(row_text(1) + half, "VB.C") && strstr(row_text(1), "VA.C"));
+    V_CHECK("...drawn the same with no row cache", ed_paint_check());
+    mouse_ev(M_PRESS, 2, half + 6);
+    mouse_ev(M_DRAG, 2, SC - 2);
+    mouse_ev(M_RELEASE, 2, SC - 2);
+    run();
+    V_CHECK("a drag in the right view selects there, and shows it", active == 1 && files[cur]->sel && files[cur]->cx > 0
+            && attr_at(2, half + 6) == attr[A_SELECT]);
+    keys(1, DK_ESC);
+    keys(1, DK_F6);
+    run();
+    V_CHECK("F6 in the right view: VA.C there, the left as it was", active == 1 && files[cur] == view_other_buffer()
+            && strstr(row_text(1) + half, "VA.C"));
+    keys(3, DK_F6, KM_ALT | DK_F6, DK_F6);
+    keys(1, KM_CTRL | 'W');
+    run();
+    V_CHECK("closing the file the other view shows: it shows another", split && nfiles == 1 && view_other_buffer() == files[cur]
+            && strstr(row_text(1) + half, "VA.C"));
+    keys(1, KM_CTRL | '\\');
+    run();
+    if (split) {
+        keys(1, KM_CTRL | '\\');
+        run();
+    }
+    V_CHECK("Ctrl-\\ again: one view", !split && scr_ch(1, SC - 1) == CH_TRR && strstr(row_text(2), "line1"));
+    return ok;
+#undef V_CHECK
+}
+
+static void test_views(void)
+{
+    puts("Two views");
+    CHECK("80x25: split, type, the other cursor, a click, F6, close", views_at(25, 80));
+    CHECK("132x43: the same", views_at(43, 132));
+    CHECK("132x60: the same", views_at(60, 132));
+
+    /* a build while split: F8 goes to the error in the active view */
+    fresh();
+    scr_size(25, 80);
+    mkdir(path("VPROJ"), 0777);
+    write_file("VPROJ/project.ini", "[project]\nname = Views\nbuild_on = dos\nbuild = printf 'MAIN.C:3:10: error: expected semicolon\\n'\n", -1);
+    write_file("VPROJ/MAIN.C", "int main(void)\n{\n    int x\n    return 0;\n}\n", -1);
+    write_file("VB.C", "int b;\n", -1);
+    ed_open(path("VB.C"), 0);
+    ed_open(path("VPROJ/MAIN.C"), 0);
+    keys(1, KM_CTRL | '\\');
+    keys(1, KM_ALT | DK_F6);
+    keys(1, DK_F6);
+    keys(1, KM_ALT | DK_F6);
+    run();
+    CHECK("split: the left view on MAIN.C, the right on VB.C", split && active == 0 && strstr(files[cur]->path, "MAIN.C")
+          && strstr(view_other_buffer()->path, "VB.C"));
+    keys(2, DK_F9, DK_ESC);
+    keys(1, DK_F8);
+    run();
+    CHECK("F9, then F8: the error, in the active view; the other view as it was", split && strstr(files[cur]->path, "MAIN.C")
+          && files[cur]->cy == 2 && strstr(view_other_buffer()->path, "VB.C"));
+    CHECK("...and its mark in the left view's margin", attr_at(4, 1) == attr[A_MARKERR]);
+    keys(2, KM_ALT | 'W', 'o');
+    run();
+    CHECK("Window > Other view", active == 1 && strstr(files[cur]->path, "VB.C"));
+    keys(1, KM_ALT | 'W');
+    run();
+    CHECK("...the Window menu offers Unsplit", t_snapped && snap_has("Unsplit") && snap_has("Other view"));
+
+    /* the screen made narrower than two views need */
+    t_sizes[t_nsizes].rows = 30;
+    t_sizes[t_nsizes].cols = 70;
+    strcpy(t_sizes[t_nsizes].how, "a pretend size");
+    t_nsizes++;
+    scr_size(30, 70);
+    run();
+    CHECK("a screen too narrow for two views ends the split, and says so", !split && strstr(row_text(SR - 1), "narrow"));
+    keys(1, KM_CTRL | '\\');
+    run();
+    CHECK("...and Ctrl-\\ will not split it", !split && strstr(row_text(SR - 1), "narrow"));
+    t_nsizes--;
+    scr_size(25, 80);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -2493,6 +2644,7 @@ int main(int argc, char **argv)
     test_make_tabs();
     test_big_and_memory();
     test_screen_sizes();
+    test_views();
     test_check_switch();
     test_random();
     test_raw_table_full();

@@ -179,6 +179,7 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
         *el = l;
         *ec = c + n;
         words_line(b, l, 1);
+        view_moved(b, 1, l, c, l, c + n);   /* the other view, if it shows this file, keeps its place */
         return;
     }
     taillen = L->len - c;
@@ -218,6 +219,7 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
     for (k = l; k <= *el; k++)
         words_line(b, k, 1);
     msgs_shift(b, l, nl);       /* messages below move down with their lines */
+    view_moved(b, 1, l, c, *el, *ec);
 }
 
 static void raw_delete(Buffer *b, int l1, int c1, int l2, int c2)
@@ -226,6 +228,7 @@ static void raw_delete(Buffer *b, int l1, int c1, int l2, int c2)
     int i, rest;
 
     touched(b, l1, l2 > l1);
+    view_moved(b, 0, l1, c1, l2, c2);
     for (i = l1; i <= l2; i++)
         words_line(b, i, -1);
     restamp(A);

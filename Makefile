@@ -12,7 +12,7 @@ CC     = i586-pc-msdosdjgpp-gcc
 STRIP  = i586-pc-msdosdjgpp-strip
 CFLAGS = -Wall -O2 -g
 OUT    = build
-SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C DOS.C)
+SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C DOS.C)
 
 all: $(OUT)/DE.EXE
 
