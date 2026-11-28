@@ -4,11 +4,11 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `2874d71`, which is
-DE 0.7, the version that made C++ a language of its own, after the fixes of
-its two reviews. (The first edition
-of this tour described DE 0.6, at `5f6fe6a`.) References look like
-`EDITOR.C:1864`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
+Everything here was checked against the code at commit `3c2105c`, which is
+DE 0.8: more colours for C and C++, and screens bigger than 80 by 25. (The
+first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
+DE 0.7, at `2874d71`.) References look like
+`EDITOR.C:1865`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
 function names stay useful: search for the name.
 
 A note on words. When a C or DOS term is used for the first time, it is
@@ -199,20 +199,20 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 
 | File | Lines | Size | What it is responsible for |
 |------|------:|-----:|----------------------------|
-| `src/DE.H` | 335 | 17 KB | Every type, constant and function that more than one file shares. It is the program's table of contents. |
-| `src/MAIN.C` | 193 | 6 KB | Starting and stopping: the command line, `DE /CHECK`, `DE /SPEED`, the options file `DE.CFG`, and the main loop. |
-| `src/EDITOR.C` | 1,975 | 58 KB | The editor itself: the open files, what every key does, the clipboard, find and replace, and drawing the editor window. |
+| `src/DE.H` | 345 | 18 KB | Every type, constant and function that more than one file shares. It is the program's table of contents. |
+| `src/MAIN.C` | 201 | 6 KB | Starting and stopping: the command line, `DE /CHECK`, `DE /SPEED`, the options file `DE.CFG`, and the main loop. |
+| `src/EDITOR.C` | 1,976 | 58 KB | The editor itself: the open files, what every key does, the clipboard, find and replace, and drawing the editor window. |
 | `src/BUFFER.C` | 744 | 20 KB | One file in memory: its array of lines, the two basic changes (insert and delete), undo and redo, loading and saving, and running out of memory. |
-| `src/SYNTAX.C` | 1,001 | 35 KB | Syntax colours: which language a file is in (a `.H` by its text too), and a colour role for every byte of a line, with a state carried from one line to the next, C++'s raw strings included. |
-| `src/SCREEN.C` | 241 | 8 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
-| `src/DOS.C` | 507 | 15 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, running other programs. |
-| `src/DIALOG.C` | 737 | 26 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
+| `src/SYNTAX.C` | 1,166 | 41 KB | Syntax colours: which language a file is in (a `.H` by its text too), and a colour role for every byte of a line, with a state carried from one line to the next, C++'s raw strings included. |
+| `src/SCREEN.C` | 270 | 9 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
+| `src/DOS.C` | 760 | 24 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), running other programs. |
+| `src/DIALOG.C` | 789 | 28 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
 | `src/SUGGEST.C` | 642 | 19 KB | Suggestions while typing (the dimmed "ghost"), the Ctrl+Space list, each file's word index, and "which call is the cursor in". |
 | `src/REF.C` | 626 | 71 KB | The built-in reference: 492 one-line entries for C, C++, SDL3, PDCurses, DOS, assembly, Pascal and BASIC, and three functions to look them up. |
 | `src/SYMBOLS.C` | 1,094 | 40 KB | Finding functions, labels and types from the shape of lines (for C++, with the braces counted); Go to symbol (Ctrl+L) and Go to definition (F12). |
 | `src/PROJECT.C` | 1,046 | 32 KB | Projects (`project.ini`, `BUILD.BAT`), building and running, reading compiler messages, the Messages window, Find in files. |
 | `src/HELP.C` | 289 | 10 KB | The manual viewer (F1), the reference list (Shift+F1) and one reference entry (Ctrl+F1). |
-| `src/MANUAL.H` | 523 | 27 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
+| `src/MANUAL.H` | 563 | 29 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
 
 The source is about 9,950 lines; 9,430 without `MANUAL.H`.
 
@@ -238,12 +238,12 @@ Around the source:
    draws uses it.
 4. **`BUFFER.C`**. The heart of the data: how text is held and changed.
 5. **`EDITOR.C`**. The longest file. Read it in this order: `ed_key`
-   (`EDITOR.C:1555`), then `move` (`EDITOR.C:584`), `type_char`
+   (`EDITOR.C:1556`), then `move` (`EDITOR.C:584`), `type_char`
    (`EDITOR.C:722`), then the drawing code from `draw_line`
-   (`EDITOR.C:1619`) to `ed_draw` (`EDITOR.C:1871`). The rest is commands
+   (`EDITOR.C:1620`) to `ed_draw` (`EDITOR.C:1872`). The rest is commands
    built from the same pieces.
-6. **`SYNTAX.C`**. Start with `syn_line` (`SYNTAX.C:951`) and `syn_c`
-   (`SYNTAX.C:446`).
+6. **`SYNTAX.C`**. Start with `syn_line` (`SYNTAX.C:1116`) and `syn_c`
+   (`SYNTAX.C:579`).
 7. **`DOS.C`**. Now that you know what the rest asks of it.
 8. **`DIALOG.C`**, then **`SUGGEST.C`** with **`REF.C`**, **`SYMBOLS.C`**,
    **`PROJECT.C`**, **`HELP.C`**: the features, in any order.
@@ -308,7 +308,7 @@ The BIOS (the PC's built-in firmware) keeps typed keys in a small buffer.
 interrupt 16h, function 10h. An *interrupt* here is a numbered entry point
 into the BIOS.
 
-`src/DOS.C:387-400`
+`src/DOS.C:640-653`
 ```c
 int plat_key(void)
 {
@@ -328,10 +328,10 @@ int plat_key(void)
 
 The BIOS answers with a 16-bit number: the key's *scan code* (which physical
 key) in the high byte, and its character in the low byte. `translate`
-(`DOS.C:311`) turns that into one of DE's own key numbers. For a plain
+(`DOS.C:564`) turns that into one of DE's own key numbers. For a plain
 letter, the character is the answer:
 
-`src/DOS.C:368-370`
+`src/DOS.C:621-623`
 ```c
     if (ch < 32) return KM_CTRL | ('@' + ch) | shift;     /* Ctrl-A is 1 */
     if (ch == ' ' && (f & 4)) return KM_CTRL | ' ';         /* Ctrl-Space */
@@ -344,7 +344,7 @@ So `a` becomes the number 97. Chapter 3 explains the key numbers.
 
 `main` ends in a loop that runs until the user leaves DE:
 
-`src/MAIN.C:187-188`
+`src/MAIN.C:195-196`
 ```c
     while (running)
         ed_step();
@@ -352,7 +352,7 @@ So `a` becomes the number 97. Chapter 3 explains the key numbers.
 
 `ed_step` is one turn of the loop:
 
-`src/EDITOR.C:1864-1869`
+`src/EDITOR.C:1865-1870`
 ```c
 void ed_step(void)
 {
@@ -370,12 +370,12 @@ on" after you let go.
 
 ### Step 3: what the key means (EDITOR.C)
 
-`ed_key` (`EDITOR.C:1555`) tries the meanings of a key in order: Tab taking
+`ed_key` (`EDITOR.C:1556`) tries the meanings of a key in order: Tab taking
 a suggestion, the mouse, F10, Alt+digit, the shortcut table, Alt+letter for
 a menu, the moving keys, and the editing keys. A plain character falls
 through to the end:
 
-`src/EDITOR.C:1606-1611`
+`src/EDITOR.C:1607-1612`
 ```c
     default:
         if (k >= 32 && k <= 255)
@@ -483,7 +483,7 @@ left it (chapter 7).
 
 The next `ed_step` finds no key waiting, so it calls `ed_draw`:
 
-`src/EDITOR.C:1871-1878`
+`src/EDITOR.C:1872-1879`
 ```c
 void ed_draw(void)
 {
@@ -495,18 +495,18 @@ void ed_draw(void)
 }
 ```
 
-`ed_paint` (`EDITOR.C:1786`) draws the whole editor into an array in
+`ed_paint` (`EDITOR.C:1787`) draws the whole editor into an array in
 memory: the menu bar, the frame, each visible line, the scroll bar and the
 status line. It first makes sure the syntax state at the start of every
-visible line is known (`buf_state(b, b->top + th)`, `EDITOR.C:1815`). Each
-line then goes through `cached_line` (`EDITOR.C:1674`). If nothing about the
+visible line is known (`buf_state(b, b->top + th)`, `EDITOR.C:1816`). Each
+line then goes through `cached_line` (`EDITOR.C:1675`). If nothing about the
 line changed since it was last drawn, its cells are copied from a cache. The
 line we typed in has a new stamp, so it is drawn again by `draw_line`
-(`EDITOR.C:1619`).
+(`EDITOR.C:1620`).
 
 `draw_line` asks `syn_line` for a colour role for every byte:
 
-`src/SYNTAX.C:951-965`
+`src/SYNTAX.C:1116-1130`
 ```c
 int syn_line(int lang, const char *s, int n, int state, unsigned char *role)
 {
@@ -529,7 +529,7 @@ Then it turns each byte into a screen cell. A role (such as `A_KEYWORD`)
 becomes an attribute through the table `attr[]`. A tab becomes several
 spaces. The selection and a matching bracket override the colour:
 
-`src/EDITOR.C:1640-1653`
+`src/EDITOR.C:1641-1654`
 ```c
         ch = (unsigned char)L->s[i];
         a = attr[roles[i]];
@@ -553,11 +553,11 @@ byte (`ch | a << 8`). Chapter 4 explains cells.
 
 ### Step 6: the screen (DOS.C)
 
-`show` (`SCREEN.C:238`) passes the array to `plat_show`. `plat_show` keeps a
+`show` (`SCREEN.C:267`) passes the array to `plat_show`. `plat_show` keeps a
 copy of what is on the screen now (`shown`) and writes only the rows that
 differ:
 
-`src/DOS.C:225-239`
+`src/DOS.C:478-492`
 ```c
 void plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
@@ -618,7 +618,8 @@ long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
 ```
 
 There are more below these: `plat_repeat`, `plat_exec`, `plat_user_screen`,
-`plat_fullpath`, `plat_palette` and `plat_mtime` (`DE.H:52-65`).
+`plat_fullpath`, `plat_palette`, `plat_mtime`, and `plat_sizes` and
+`plat_set_size` for the screen's size (`DE.H:52-71`).
 
 Two files define them:
 
@@ -643,7 +644,7 @@ avoids the trip wherever it can:
   data area*, at segment 40h (address 400h). DE reads it with `_farpeekb`
   and `_farpeekw` instead of calling the BIOS:
 
-  `src/DOS.C:33-38`
+  `src/DOS.C:34-39`
   ```c
   /* The BIOS data area, at segment 40h. */
   #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -654,14 +655,14 @@ avoids the trip wherever it can:
   ```
 
   "Is a key waiting?" is then just "is the buffer's head different from its
-  tail?" (`key_waiting`, `DOS.C:260`). The clock is the tick count times
-  54.9254 ms (`plat_ms`, `DOS.C:265`): 1000 / 18.2065 ticks a second.
+  tail?" (`key_waiting`, `DOS.C:513`). The clock is the tick count times
+  54.9254 ms (`plat_ms`, `DOS.C:518`): 1000 / 18.2065 ticks a second.
 
 - **Writing only what changed.** `plat_show` compares each row with what is
   already on the screen (step 6 above).
 
 - **Resting when idle.** When no key or mouse event is waiting, `plat_key`
-  calls `__dpmi_yield` (`DOS.C:424`), so DOSBox-X can give the time to the
+  calls `__dpmi_yield` (`DOS.C:677`), so DOSBox-X can give the time to the
   host.
 
 ### Keys as numbers
@@ -685,18 +686,102 @@ So Ctrl+Shift+Z is `0x2000 + 0x1000 + 'Z'` = `0x305A`, and `KBASE` of it is
 held?" and `k | KM_CTRL` adds Ctrl. This is the same idea as flags packed in
 an integer anywhere in graphics code.
 
-`translate` (`DOS.C:311`) does the mapping from BIOS scan codes. The BIOS
+`translate` (`DOS.C:564`) does the mapping from BIOS scan codes. The BIOS
 gives Ctrl+A as character 1, so `'@' + 1` is `'A'` and the key is
 `KM_CTRL | 'A'`. Keys with no character (arrows, F-keys, Alt+letters) come
 with character 0 and are told apart by scan code.
 
 ### The mouse
 
-`plat_key` also polls the mouse driver (`DOS.C:401-423`). In text mode the
+`plat_key` also polls the mouse driver (`DOS.C:654-676`). In text mode the
 driver reports positions in virtual pixels, eight to a character cell each
 way, so `row = y / 8` and `col = x / 8`. A change of the left button
 returns `DK_MOUSE` with the global `mouse` filled in (`M_PRESS` or
 `M_RELEASE`); moving with the button held returns `M_DRAG`.
+
+That works only if the driver's idea of the screen matches DE's. After
+every change of mode, `take_screen` resets the driver (function 0) and
+then tells it the screen's size outright: functions 7 and 8 set the
+horizontal and vertical range to `cols * 8 - 1` and `rows * 8 - 1`
+(`DOS.C:423`). A driver may not know a VESA text mode at all, and would
+otherwise keep the pointer inside the first 80 by 25 cells.
+
+### Screen sizes: resolution, counted in characters
+
+In a text mode the card draws the characters itself, from a font, so a
+text screen's "resolution" is counted in cells, not pixels. The cells
+come from two numbers: how many scan lines the card shows, and how tall
+the font is. A VGA shows 400 scan lines (or 350, the EGA's number) and
+has fonts of 8, 14 and 16 lines in its BIOS:
+
+```
+ 400 lines / 16-line font = 25 rows      (the usual 80 by 25)
+ 350 lines /  8-line font = 43 rows      (EGA's 43-line mode)
+ 400 lines /  8-line font = 50 rows
+```
+
+The columns stay 80: the VGA's text modes are 720 pixels wide, 9 to a
+character. `vga_text` (`DOS.C:184`) is the whole recipe: choose the scan
+lines (INT 10h, AH=12h, BL=30h), set mode 3 (which takes them), then load
+the font of that height (AX=1112h for 8 lines, 1111h for 14, 1114h for
+16). The BIOS works out the rows itself and writes them in its data area,
+where DJGPP's `ScreenRows()` reads them.
+
+`src/DOS.C:184-198`
+```c
+static void vga_text(int vmode, int lines, int font)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.h.ah = 0x12;
+    r.h.bl = 0x30;                     /* the scan lines the next mode set gives */
+    r.h.al = (unsigned char)(lines <= 200 ? 0 : lines <= 350 ? 1 : 2);
+    bios(0x10, &r);
+    memset(&r, 0, sizeof r);
+    r.h.al = (unsigned char)(vmode & 0x7F);   /* AH 0: set the mode */
+    bios(0x10, &r);
+    memset(&r, 0, sizeof r);
+    r.x.ax = font == 8 ? 0x1112 : font == 14 ? 0x1111 : 0x1114;   /* the BIOS's font of that height */
+    bios(0x10, &r);
+}
+```
+
+More columns need a card with more: a *VESA BIOS* (the VBE, VESA BIOS
+Extensions) numbers the modes a card has beyond the VGA's from 100h up.
+Most are graphics; a few are text, and these numbers are the standard
+ones:
+
+```
+ 108h   80 by 60       10Ah  132 by 43       10Ch  132 by 60
+ 109h  132 by 25       10Bh  132 by 50
+```
+
+A card need not have them, so `find_sizes` (`DOS.C:231`) asks. INT 10h
+AX=4F00h fills 512 bytes with "VESA" and a far pointer (segment and
+offset) to the list of mode numbers the card has, ending in FFFFh; for
+each of the five that is listed, AX=4F01h describes it, and DE keeps it
+only if bit 0 of its attributes says the card can show it now and bit 4
+says it is text. AX=4F02h sets one (`vesa_set`). These calls write to
+memory, and the BIOS can only reach the first megabyte, so DE gives them
+DJGPP's *transfer buffer* (`__tb`, a block below 1 MB) and copies the
+answer out with `dosmemget`. On DOSBox-X's S3 card all eight sizes are
+offered; on a plain VGA only the first three.
+
+DOS must get its own screen back, whatever happens. `plat_init` writes
+down what DOS had: the mode, the rows and columns, the font's height
+(BIOS data at 485h) and the VESA mode, if any (AX=4F03h). `size_back`
+(`DOS.C:296`) puts that back, and it is called from `give_screen`, so
+every way the screen goes back to DOS does it: DE ending, a program run
+from DE, Alt+F5. `take_screen` calls `size_own` (`DOS.C:308`), so DE's
+size comes back after each of these. For the ways out that skip
+`plat_done`, `plat_init` registers `back_to_dos` with `atexit`, and
+`crashed` as the handler of SIGSEGV, SIGFPE, SIGILL and SIGABRT: it puts
+the screen back, then lets DJGPP's own handler print its report on DOS's
+screen. (Ctrl+C and Ctrl+Break do not end DE: SIGINT is ignored.)
+
+A mode set also resets the VGA's colours. The colours DOS had were read
+before DE's first mode change (`pal_learn`), so `pal_show(0)` can still
+put them back.
 
 ---
 
@@ -729,17 +814,18 @@ Each cell is 16 bits, exactly as the PC's text-mode video memory stores it:
 ```
 
 For example, attribute `0x1E` is foreground 14 (yellow) on background 1
-(blue): Borland's editor text. The characters are code page 437, the PC's
-character set, which has the box-drawing characters DE uses for frames
-(`CH_H`, `CH_V` and the corners, `DE.H:103-122`).
+(blue): Borland's editor text, and DE's until 0.7. (0.8 draws plain text
+in `0x17`, light grey, and keeps yellow for function names.) The
+characters are code page 437, the PC's character set, which has the box-drawing characters DE uses for frames
+(`CH_H`, `CH_V` and the corners, `DE.H:111-130`).
 
 On the original PC, attribute bit 7 makes text blink. `take_screen` turns
-that off (`blink(0)`, `DOS.C:181`), so bit 7 instead gives the 8 bright
+that off (`blink(0)`, `DOS.C:416`), so bit 7 instead gives the 8 bright
 background colours, and all 16 colours can be backgrounds.
 
 Drawing is plain array writing. `put` is the smallest piece:
 
-`src/SCREEN.C:135-139`
+`src/SCREEN.C:164-168`
 ```c
 void put(int r, int c, int ch, int a)
 {
@@ -750,7 +836,7 @@ void put(int r, int c, int ch, int a)
 
 `text`, `fill`, `box`, `border` and `hot` build on it. `hot` draws a label
 such as `"~F~ile"`, where the letter between tildes is the hot key, in a
-second colour. `shadow` (`SCREEN.C:220`) keeps the characters under a
+second colour. `shadow` (`SCREEN.C:249`) keeps the characters under a
 window's shadow and only changes their attribute to `0x08`, dark grey on
 black.
 
@@ -762,14 +848,16 @@ editor into `scr`, then draws itself on top, then calls `show`.
 ### Colour roles
 
 No drawing code uses a colour number directly. It uses a *role*: what the
-thing is (`DE.H:73-80`, shortened here):
+thing is (`DE.H:79-86`, shortened here):
 
 ```c
-A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, ... A_MENU, A_STATUS, ... A_GHOST,
-A_MARKERR, A_MARKWARN, A_COUNT
+A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, ... A_FUNCTION, A_OPERATOR, A_CONSTANT,
+A_ESCAPE, A_SELECT, ... A_MENU, A_STATUS, ... A_GHOST, A_MARKERR, A_MARKWARN,
+A_COUNT
 ```
 
-There are 35 roles; `A_COUNT` is how many. The table `attr[A_COUNT]` gives
+There are 39 roles: the first twelve are for code (`syn_line` gives them),
+the rest for the editor's own parts; `A_COUNT` is how many. The table `attr[A_COUNT]` gives
 the attribute for each role in the current theme. So `draw_line` writes
 `attr[roles[i]]`, and a menu writes `attr[A_MENU]`. Changing the theme only
 changes the table.
@@ -784,7 +872,7 @@ A theme in DE is two tables:
  colour number (0..15)  --VGA DAC-->  red, green, blue
 ```
 
-1. **Role to attribute** (`rows[3][A_COUNT]`, `SCREEN.C:21-30`). There are
+1. **Role to attribute** (`rows[3][A_COUNT]`, `SCREEN.C:30-43`). There are
    three rows: Borland blue, dark palettes and light palettes.
 2. **Colour number to RGB**. The VGA card turns each of the 16 colour
    numbers into a real colour through its *DAC* registers. DE can load new
@@ -794,11 +882,11 @@ A theme in DE is two tables:
 So "Midnight" does not repaint the text with different attribute numbers.
 The text is still "colour 14 on colour 1", but colour 1 now looks like
 `#2e3440` instead of blue. The palettes of DOSDev's themes are in
-`palettes[3][16]` (`SCREEN.C:34-41`), as `0xRRGGBB` numbers.
+`palettes[3][16]` (`SCREEN.C:47-54`), as `0xRRGGBB` numbers.
 
 `theme_set` chooses both layers:
 
-`src/SCREEN.C:95-118`
+`src/SCREEN.C:108-131`
 ```c
 void theme_set(int t)
 {
@@ -827,7 +915,7 @@ void theme_set(int t)
 ```
 
 The themes are numbered 0 Follow DOSDev, 1 Borland blue, 2 Midnight,
-3 Paper, 4 Solar (`theme_name`, `SCREEN.C:13`). Borland blue uses the
+3 Paper, 4 Solar (`theme_name`, `SCREEN.C:14`). Borland blue uses the
 PC's own colours, so it sets no palette (`pal` stays `NULL`).
 
 ### Following DOSDev: DOSDEV_PALETTE
@@ -835,14 +923,14 @@ PC's own colours, so it sets no palette (`pal` stays `NULL`).
 DOSDev sets the environment variable `DOSDEV_PALETTE` in every DOSBox-X it
 starts (`CONTRACT.md`). It is 96 hexadecimal digits: 16 colours, times 3
 bytes (red, green, blue), times 2 digits per byte. `dosdev_palette`
-(`SCREEN.C:61`) reads it. Anything that is not exactly 96 hex digits is not
+(`SCREEN.C:74`) reads it. Anything that is not exactly 96 hex digits is not
 used, and DE stays in Borland blue. If the palette is the PC's own (`cga`,
-`SCREEN.C:44`), DE changes nothing, because nothing would change.
+`SCREEN.C:57`), DE changes nothing, because nothing would change.
 
 Which role row to use depends on whether the window background (colour 1)
 is light or dark:
 
-`src/SCREEN.C:78-82`
+`src/SCREEN.C:91-95`
 ```c
 static int light(const unsigned char rgb[48])
 {
@@ -866,8 +954,8 @@ is `#f4f1e8`, so it is light; Midnight's `#2e3440` is dark.
 
 ### Putting colours on the VGA (DOS.C)
 
-`plat_palette` (`DOS.C:138`) receives the 48 bytes. `pal_show`
-(`DOS.C:122`) writes them into the DAC with INT 10h, function 1010h. The DAC
+`plat_palette` (`DOS.C:150`) receives the 48 bytes. `pal_show`
+(`DOS.C:134`) writes them into the DAC with INT 10h, function 1010h. The DAC
 holds 6 bits per channel (0 to 63), so each 8-bit value is shifted right by
 two: `pal_want[3 * i] >> 2` divides by 4.
 
@@ -875,13 +963,46 @@ Two details matter:
 
 - A text colour number is not the DAC register number. It goes through the
   attribute controller first (on a standard VGA, colour 6 uses DAC register
-  20, and colours 8 to 15 use registers 56 to 63). `pal_learn`
-  (`DOS.C:88`) asks the BIOS which register each colour uses (function
-  1007h), and what colour it holds (function 1015h).
+  20, and colours 8 to 15 use registers 56 to 63). `pal_map`
+  (`DOS.C:91`) asks the BIOS which register each colour uses (function
+  1007h), and `pal_learn` (`DOS.C:104`) also what colour it holds
+  (function 1015h). A mode change can change which register a colour
+  uses, so `pal_map` is asked again after each one (see [Screen
+  sizes](#screen-sizes-resolution-counted-in-characters)).
 - What DE found is kept in `pal_found`. While another program has the
   screen, and after DE ends, those colours are put back (`give_screen`
-  calls `pal_show(0)`, `DOS.C:207`). So DOS and your own programs never see
+  calls `pal_show(0)`, `DOS.C:460`). So DOS and your own programs never see
   DE's theme.
+
+### Choosing the colours of code
+
+A page of C is mostly names and punctuation. Until 0.7 those were all
+drawn in the text colour, yellow, so a page was mostly yellow. 0.8 gives
+names and punctuation roles of their own (chapter 6) and makes plain text
+the quiet colour. Two things decide whether a colour works, and the test
+"Syntax colours: contrast on every palette" measures both on each palette
+(the PC's own, Midnight, Paper and Solar), each with its row of `rows`:
+
+- **Contrast with the background.** The WCAG formula: each colour's
+  *relative luminance* L is 0.2126 R + 0.7152 G + 0.0722 B, after undoing
+  the screen's gamma on each channel, and the ratio is
+  (L1 + 0.05) / (L2 + 0.05), from 1 (the same) to 21 (black on white).
+  3:1 is WCAG's least for large text, which a text-mode character is
+  (8 by 16 pixels, blown up to fill the screen); comments may go down to
+  2.5:1, as they are read less closely. The lowest DE uses is 3.1:1, for
+  comments on Midnight.
+- **Difference from what stands next to it.** Two colours can both read
+  well on blue and still look alike. The test turns each colour into CIE
+  Lab, a space made so that distance follows what the eye sees, and asks
+  for a distance (ΔE) of 15 or more between roles that stand side by
+  side: a name and the `(` after it, a string and its escapes, a keyword
+  and a type.
+
+There are only sixteen colours, and on a dark palette fewer that differ
+enough. So some roles share one where they are seldom side by side:
+operators and keywords (white in Borland blue), numbers and constants,
+and escapes with keywords (escapes are only ever inside strings). In the
+dark row, brackets take the preprocessor's colour; on Paper, comments'.
 
 ### Why this way
 
@@ -909,7 +1030,7 @@ DE holds a file as an array of lines. Each line is its own growable string.
 This is not a *gap buffer* (one big array with a movable hole at the
 cursor) and not a *rope* (a tree of pieces). It is simpler than both.
 
-`src/DE.H:125-132`
+`src/DE.H:133-140`
 ```c
 typedef struct { char *s; int len, cap; unsigned stamp; } Line;   /* stamp: new for each change */
 typedef struct {
@@ -924,7 +1045,7 @@ typedef struct {
 A `Line` has a pointer to its bytes (`s`), how many bytes it holds (`len`),
 how many it has room for (`cap`), and a stamp. The bytes never include the
 line break, and are always followed by a 0 byte, so `s` is also a normal C
-string. A `Buffer` (`DE.H:134-146`) holds the array `ln` of `n` lines, with
+string. A `Buffer` (`DE.H:142-154`) holds the array `ln` of `n` lines, with
 room for `cap`:
 
 ```
@@ -1079,7 +1200,7 @@ there are two lines again. The second undoes `ch[1]`: delete (0,2)-(1,0),
 back to `"ab"`. The third undoes `ch[0]`: delete (0,0)-(0,2), back to `""`.
 `upos` is 0. Ctrl+Y three times plays them forward.
 
-The random-edit test (`random_rounds`, `test/DETEST.C:1559`) checks exactly
+The random-edit test (`random_rounds`, `test/DETEST.C:1772`) checks exactly
 this property: after 600 random keys, undoing everything gives back the
 empty file, and redoing everything gives back the same text.
 
@@ -1127,7 +1248,7 @@ for every line drawn would be slow on a long file.
 
 ### One line at a time, with a state
 
-`syn_line` (`SYNTAX.C:951`) is the contract for every language:
+`syn_line` (`SYNTAX.C:1116`) is the contract for every language:
 
 ```
  syn_line(language, line text, state at the start)
@@ -1160,7 +1281,7 @@ those lines always end in `S_NORMAL`. For C:
 You can see both arrows in `syn_c`. Starting inside a comment, it looks for
 the end (the second half is the same for a C++ raw string):
 
-`src/SYNTAX.C:449-467`
+`src/SYNTAX.C:584-602`
 ```c
     if (state == S_CCOMMENT) {
         for (j = 0; j + 1 < n && !(s[j] == '*' && s[j + 1] == '/'); j++)
@@ -1186,7 +1307,8 @@ the end (the second half is the same for a C++ raw string):
 The rest of `syn_c` is a scanner: it walks the line from left to right,
 and at each position decides what starts there (a comment, a `#`
 directive, a string, a number, a word, a bracket), paints that stretch with
-`paint`, and jumps past it. Words get their colour from `word_role`.
+`paint`, and jumps past it. Words get their colour from `word_role`, and
+those in no list from `c_name` (see [More than keywords](#more-than-keywords-names-operators-and-escapes)).
 
 ### The states as a sequence
 
@@ -1317,13 +1439,95 @@ strings, the prefixes of `u8"..."` and `L'x'`, suffixes such as `"x"s`
 (`suffix`, `SYNTAX.C:323`), and digit separators and exponent signs in
 numbers (`c_number`, `SYNTAX.C:302`). A `.C` file gets none of these.
 
+### More than keywords: names, operators and escapes
+
+A keyword is found by looking the word up (next section). Most words on
+a line are not keywords, though, and 0.8 tells them apart by what is
+around them. `c_name` is asked about every word that is in no list:
+
+`src/SYNTAX.C:519-535`
+```c
+static int c_name(const char *s, int n, int i, int j, int lead, int tag, int go)
+{
+    int k = j;
+    while (k < n && (s[k] == ' ' || s[k] == '\t'))
+        k++;
+    if (tag)
+        return A_TYPE;
+    if (go || (lead && k < n && s[k] == ':' && (k + 1 >= n || s[k + 1] != ':')))
+        return A_PREPROC;
+    if (all_caps(s + i, j - i))
+        return A_CONSTANT;
+    if (j - i > 2 && s[j - 2] == '_' && s[j - 1] == 't')
+        return A_TYPE;
+    if (k < n && s[k] == '(')
+        return A_FUNCTION;
+    return A_TEXT;
+}
+```
+
+`j` is the end of the word and `k` the first thing after it that is not a
+space, so `main (void)` is a function as well as `main(void)`. The order
+matters: a name first on its line with one `:` after it is a label
+(`again:`), but `std::cout` is not, because of the second `:`. `MAX(a, b)`
+is a constant, not a function, because macros are written in capitals.
+
+Two facts come from the word *before*: `tag` (it was `struct`, `union`,
+`enum`, `class` or `typename`, so this name is a type) and `go` (it was
+`goto`, so this is a label). `syn_c` keeps them in two variables, and
+clears both at every token that is not a space:
+
+`src/SYNTAX.C:684-693`
+```c
+                int r = word_role(lang, s + i, j - i);
+                if (was_name)
+                    r = j < n && s[j] == '(' ? A_FUNCTION : A_CONSTANT;   /* #define NAME, NAME( */
+                else if (pp && j - i == 7 && !memcmp(s + i, "defined", 7))
+                    r = A_PREPROC;
+                else if (r == A_TEXT)
+                    r = c_name(s, n, i, j, lead, was_tag, was_go);
+                tag = r == A_KEYWORD && one_of(s + i, j - i, " struct union enum class typename ");
+                go = r == A_KEYWORD && j - i == 4 && !memcmp(s + i, "goto", 4);
+                paint(role, i, j, r);
+```
+
+These variables live only while one line is scanned. A `struct` at the
+end of one line does not make the first word of the next a type. That is
+on purpose: anything carried from line to line would have to go into the
+state, and the state must stay one byte that means the same everywhere
+(see the stop-early argument above).
+
+Punctuation is one table lookup, `c_punct`: `( ) [ ] { } ; ,` are
+symbols, the rest of C's punctuation operators. Inside a string,
+`c_escapes` (`SYNTAX.C:478`) walks the bytes between the quotes and
+paints what `c_escape` takes as an escape (`\n`, `\x1B`, `\033`) and
+what `c_conversion` (`SYNTAX.C:447`) takes as one of printf's conversions.
+That one is a small grammar, read left to right:
+
+```
+ %  [flags - + # 0]  [width: digits or *]  [. precision]  [length h hh l ll L z j t]  conversion d i o u x X f F e E g G a A c s p n
+```
+
+A space is a flag in real printf, but it is left out here: `"100% sure"`
+would otherwise read as `% s`. All of this is extra work only for the
+characters on the line, done once each, so a line costs what it cost
+before, plus a little; and the row cache (chapter 7) keeps a line that has
+not changed from being coloured again at all.
+
+What is left out: a type the program makes itself, such as `typedef struct
+{ ... } Object;`, is plain text where it is used. Knowing it would need the
+project's other files. SYMBOLS.C reads files for Ctrl+L and F12, but only
+when asked, and keeps no index to ask while drawing; making one, and
+keeping the row cache right when it changes, is more than this change was
+worth.
+
 ### Finding keywords quickly: hash tables
 
 Every word on a line has to be looked up: is `while` a keyword, is `int` a
 type? Each language's word lists are written as one string with spaces
-around each word (`C_KEYWORDS`, `SYNTAX.C:415`; C++ has its own,
-`CPP_KEYWORDS`, `SYNTAX.C:429`). The first time a language
-is coloured, `word_role` (`SYNTAX.C:922`) puts all its words into one *hash
+around each word (`C_KEYWORDS`, `SYNTAX.C:548`; C++ has its own,
+`CPP_KEYWORDS`, `SYNTAX.C:562`). The first time a language
+is coloured, `word_role` (`SYNTAX.C:1087`) puts all its words into one *hash
 table*.
 
 The hash function is FNV-1a:
@@ -1469,7 +1673,7 @@ so one line of the old page stays on screen as a reference. `center`
 
 ### The scroll bar
 
-The scroll bar (`scrollbar`, `EDITOR.C:1712`) has an arrow at each end and
+The scroll bar (`scrollbar`, `EDITOR.C:1713`) has an arrow at each end and
 `th - 2` track cells between. The thumb's position on the track is
 
 ```
@@ -1477,7 +1681,7 @@ The scroll bar (`scrollbar`, `EDITOR.C:1712`) has an arrow at each end and
 ```
 
 a straight proportion: the first line gives 0, the last line gives `th - 3`.
-A click on the track does the inverse (`mouse_key`, `EDITOR.C:1507`):
+A click on the track does the inverse (`mouse_key`, `EDITOR.C:1508`):
 
 ```
  cy = floor( (r - TY - 1) * (n - 1) / (th - 3) )
@@ -1487,11 +1691,11 @@ where `r - TY - 1` is the track cell clicked.
 
 ### The row cache
 
-Most keys change one line or none. `cached_line` (`EDITOR.C:1674`) avoids
+Most keys change one line or none. `cached_line` (`EDITOR.C:1675`) avoids
 drawing a line again when nothing it depends on changed. It describes a line
 drawing by a key:
 
-`src/EDITOR.C:1667-1672`
+`src/EDITOR.C:1668-1673`
 ```c
 #define SLOTS 256
 #define COLS 132
@@ -1512,20 +1716,20 @@ This is *memoisation*: a function's answer is kept, indexed by its inputs.
 The stamp makes the key cheap: instead of comparing a line's text,
 `restamp` (`BUFFER.C:74`) gives the line a new number from a counter at
 every change, so "same stamp" means "same text". The `memset(&k, 0, ...)`
-at `EDITOR.C:1680` matters for this. A struct can have unused padding
+at `EDITOR.C:1681` matters for this. A struct can have unused padding
 bytes between its parts, and `memcmp` compares those too; zeroing the whole
 key first makes the padding the same every time.
 
 Two kinds of line are never cached: the cursor's line while a suggestion
 ghost shows on it, and every line on a screen so wide that the text
 area reaches past column 132, that is when `SC - 1 > 132`
-(`EDITOR.C:1699`). The test `ed_paint_check` (`EDITOR.C:1838`) draws the
+(`EDITOR.C:1700`). The test `ed_paint_check` (`EDITOR.C:1839`) draws the
 screen with the cache and again without it, and checks that both are the
 same.
 
 ### The status line
 
-`status_line` (`EDITOR.C:1725`) shows the first of these that applies:
+`status_line` (`EDITOR.C:1726`) shows the first of these that applies:
 
 1. a message from `ed_message` (until the next key);
 2. the suggestion Tab would take, with its signature from the reference;
@@ -1543,10 +1747,10 @@ status line can run that command.
 
 ### 8.1 Starting and stopping: MAIN.C
 
-`main` (`MAIN.C:143`) does things in this order:
+`main` (`MAIN.C:151`) does things in this order:
 
 1. `/?`, `/H` or `--help` prints the usage and stops. `/CHECK FILE` runs
-   `de_check` and stops (`MAIN.C:155-161`).
+   `de_check` and stops (`MAIN.C:163-169`).
 2. `plat_init` takes the screen (it needs at least 80 by 25).
 3. `scr_init` makes the screen array, `theme_set(0)` sets Follow DOSDev.
 4. `find_config` puts `DE.CFG` next to `DE.EXE` (from `argv[0]`), and
@@ -1560,10 +1764,10 @@ status line can run that command.
 and writes `DE 0.7 ok` into FILE. It exists so that DOSDev's build can prove
 the `DE.EXE` it made starts, without a keyboard (`CONTRACT.md`).
 
-`DE /SPEED FILE` runs `ed_speed` (`EDITOR.C:1915`): it times drawing,
+`DE /SPEED FILE` runs `ed_speed` (`EDITOR.C:1916`): it times drawing,
 showing, moving and typing, each for about a second by the BIOS clock.
 
-`#ifndef DE_NO_MAIN` (`MAIN.C:10`, `MAIN.C:95`) leaves `main` out when the
+`#ifndef DE_NO_MAIN` (`MAIN.C:10`, `MAIN.C:103`) leaves `main` out when the
 tests are compiled, because the test program has its own `main`.
 
 ### 8.2 Menus and dialogs
@@ -1605,32 +1809,32 @@ static const Item m_file[] = {
 tildes is the hot key. `build` (`DIALOG.C:69`) copies a menu's items and
 fills in the ones that change: Options items whose labels are empty get a
 label that shows the setting, such as `[x] Line numbers`, and the Window
-menu gets one item per open file. `menu_run` (`DIALOG.C:144`) returns the
+menu gets one item per open file. `menu_run` (`DIALOG.C:145`) returns the
 command number chosen, or `C_NONE`.
 
-**Commands.** Every action has a number in the `C_` list (`DE.H:302-311`).
+**Commands.** Every action has a number in the `C_` list (`DE.H:310-320`).
 `ed_command` (`EDITOR.C:1327`) is one `switch` that carries them out. There
 are three ways to reach a command: a shortcut key (the table `shortcuts[]`,
-`EDITOR.C:1453`), a menu item, or a click on the status line. All three end
+`EDITOR.C:1454`), a menu item, or a click on the status line. All three end
 in `ed_command`, so a command behaves the same however it was chosen.
 `C_FILE1` must stay last in the list: `C_FILE1 + i` means "go to file i".
 
 **The dialogs.**
 
-- `input_box` (`DIALOG.C:260`): one line of text. The text given is
+- `input_box` (`DIALOG.C:261`): one line of text. The text given is
   selected at first ("fresh"), so typing replaces it.
-- `msg_box` (`DIALOG.C:361`): a message, wrapped by `wrap`, and buttons.
+- `msg_box` (`DIALOG.C:362`): a message, wrapped by `wrap`, and buttons.
   Returns the button number, or -1 for Esc.
-- `open_box` (`DIALOG.C:485`): a name field and a folder list, with Tab
+- `open_box` (`DIALOG.C:486`): a name field and a folder list, with Tab
   between them.
-- `pick_run` (`DIALOG.C:646`): a list to pick from, used for the Messages
+- `pick_run` (`DIALOG.C:647`): a list to pick from, used for the Messages
   window, Go to symbol and Go to definition.
-- `busy_box` (`DIALOG.C:729`): "this takes a while", shown and not waited
+- `busy_box` (`DIALOG.C:781`): "this takes a while", shown and not waited
   on.
 
 `pick_run` is general because its caller passes in functions:
 
-`src/DE.H:323-329`
+`src/DE.H:332-338`
 ```c
 typedef struct {
     const char *title, *keys;
@@ -1698,7 +1902,7 @@ In languages where case does not matter, typing in capitals gives capitals:
 
 **When it is worked out.** Typing calls `sug_want`, which only notes the
 buffer. The work happens in `sug_refresh` when the screen is next drawn
-(`ed_paint` calls it first, `EDITOR.C:1796`). So keys typed faster than the
+(`ed_paint` calls it first, `EDITOR.C:1797`). So keys typed faster than the
 screen is drawn do not each look for a suggestion. If Tab arrives before the
 screen was drawn, `sug_take` works it out on the spot (`SUGGEST.C:491-492`).
 No suggestion is offered inside a comment or a string (`in_text`,
@@ -1713,7 +1917,7 @@ status line shows its signature.
 233 for C (with 53 for SDL3 and 51 for PDCurses among them), 119 for C++,
 77 for assembly, 39 for Pascal and 24 for BASIC. Each entry is a language, a
 name, where it comes from, how it is written, and what it does (`Ref`,
-`DE.H:180-186`). A C++ class member is named with its class,
+`DE.H:188-194`). A C++ class member is named with its class,
 `vector::push_back`; the `:` keeps it out of the suggestions (they offer
 words), and Ctrl+F1 on `push_back`, finding no entry by that name, lists the
 entries that contain it. `ref_find` (`REF.C:611`) looks a name up by reading
@@ -1834,7 +2038,7 @@ project (`newest`, up to 3 folders deep).
 The build's output goes to a file: `plat_exec(p.build, log)`. In `DOS.C`,
 with a log, `plat_exec` points the standard output and standard error (file
 descriptors 1 and 2) at the log file with `dup2`, runs the command with
-`system`, and points them back (`DOS.C:446-468`). The screen stays DE's, and
+`system`, and points them back (`DOS.C:699-721`). The screen stays DE's, and
 `busy_box` stays up.
 
 **Reading compiler messages.** Every compiler says "error at line 12" in its
@@ -1875,7 +2079,7 @@ message that says where is shown the same way, whichever compiler said it:
 `FILE(LINE): text` (`PROJECT.C:766`).
 
 **The messages.** They are kept in a fixed array, `msgs[2000]`
-(`PROJECT.C:622`). Each `Msg` (`DE.H:219-225`) points at the open buffer
+(`PROJECT.C:622`). Each `Msg` (`DE.H:227-233`) points at the open buffer
 it belongs to, if the file is open. The line number moves with the text:
 when lines are inserted or deleted, `BUFFER.C` calls `msgs_shift`
 (`PROJECT.C:700`). `msgs_marks` gives `ed_paint` the worst message on each
@@ -1911,14 +2115,14 @@ size, and notice any files the program changed.
 
 **How.** `plat_exec` without a log file gives the program the screen:
 
-`src/DOS.C:469-485`
+`src/DOS.C:722-738`
 ```c
     /* the program gets the screen, as DOS had it */
     give_screen();
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
-        __dpmi_regs r;                 /* it changed the video mode: back to DE's */
+        __dpmi_regs r;                 /* it changed the video mode: DOS's again, for the message */
         memset(&r, 0, sizeof r);
         r.h.al = (unsigned char)mode;
         bios(0x10, &r);
@@ -1932,18 +2136,20 @@ size, and notice any files the program changed.
     return st;
 ```
 
-- `give_screen` (`DOS.C:202`) hides the mouse, turns blinking back on, puts
-  back the colours DE found, sets the normal cursor, and puts back the DOS
+- `give_screen` (`DOS.C:454`) hides the mouse, gives DOS back its own
+  screen size and font if DE changed them (`size_back`), turns blinking
+  back on, puts back the colours DE found, sets the normal cursor, and puts back the DOS
   screen: as DE found it at the start, or as the last program left it (both
   saved by `keep_user_screen`).
 - `system` runs the command. DE stays in memory while it runs.
 - `keep_user_screen` saves what the program left, so Alt+F5
   (`plat_user_screen`) can show it again later.
 - If the program changed the video mode (a graphics program, for example),
-  DE sets its own mode back.
+  DE sets DOS's text mode back, so the message below can be read.
 - "Press a key" waits, so you can read the program's output. `wait_key`
   first throws away keys you typed for the program.
-- `take_screen` (`DOS.C:172`) takes the screen again. It fills `shown` with
+- `take_screen` (`DOS.C:406`) takes the screen again, in DE's own size if
+  one was chosen in Options (`size_own`). It fills `shown` with
   `0xFF`, which no real cell matches, so the next `plat_show` writes every
   row.
 
@@ -2049,7 +2255,7 @@ itself, and the `shown` copy of the screen in `take_screen`, without which
 **Prevention.** `buf_load` refuses a file over 16 MB (`DE_MAX_FILE`) before
 reading it, and leaves everything as it was.
 
-**The test.** `test_big_and_memory` (`DETEST.C:1951`) runs the editor in a
+**The test.** `test_big_and_memory` (`DETEST.C:2164`) runs the editor in a
 child process (`fork`), sets `de_fail_alloc = 1` so the next `xrealloc`
 fails, and then checks the exit code and every `.SAV` file.
 
@@ -2074,7 +2280,7 @@ fails, and then checks the exit code and every `.SAV` file.
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(357 checks at `2874d71`, all passing; DE 0.6 had 253).
+(396 checks at `3c2105c`, all passing; DE 0.7 had 357, DE 0.6 253).
 
 ### How a test drives the editor
 
@@ -2083,7 +2289,7 @@ keys, `t_keys`, that the test fills; a mouse event is `DK_MOUSE` followed by
 its event, row and column. Its `plat_show` copies the screen into
 `t_screen`.
 
-`test/HOSTPLAT.C:97-119`
+`test/HOSTPLAT.C:126-148`
 ```c
 int plat_key(void)
 {
@@ -2116,7 +2322,7 @@ and Esc is returned until every dialog has closed.
 
 `DETEST.C` then plays the keys through the real main loop:
 
-`test/DETEST.C:45-52`
+`test/DETEST.C:46-53`
 ```c
 static void run(void)
 {
@@ -2159,14 +2365,14 @@ against the text itself, most by working it out again from scratch:
   the text.
 - `words_check` (`SUGGEST.C:216`): the word index matches the text.
 - `buf_state_check` (`BUFFER.C:506`): every kept syntax state is right.
-- `ed_paint_check` (`EDITOR.C:1838`): the screen drawn with the row cache is
+- `ed_paint_check` (`EDITOR.C:1839`): the screen drawn with the row cache is
   the same as without it.
 
-`test_random` (`DETEST.C:1639`) plays 40 rounds of 600 random keys from a
+`test_random` (`DETEST.C:1852`) plays 40 rounds of 600 random keys from a
 pool on a C file, then 20 rounds on a C++ file with raw strings and comments
 over lines, and 20 on a Pascal file with both of its comments; the C++ and
 Pascal rounds add keys of their own to the pool (`R`, `"`, `(` and `)`;
-`{`, `}`, `(*` and `*)`). `random_rounds` (`DETEST.C:1559`) does the work.
+`{`, `}`, `(*` and `*)`). `random_rounds` (`DETEST.C:1772`) does the work.
 After each key it runs `buf_check`, `words_check` and `buf_state_check`
 (and `ed_paint_check` after every third key); at the end of a round it
 undoes everything and redoes everything. A fixed seed (`srand(1234)`) makes
@@ -2188,7 +2394,7 @@ it repeatable, and the C rounds are the same keys as before 0.7.
    }
    ```
 
-2. Call it from `main` (`DETEST.C:2081`), before `test_random()`.
+2. Call it from `main` (`DETEST.C:2439`), before `test_random()`.
 3. Run `make test`. Write the check first and see it fail, then change the
    code and see it pass: then you know the test really tests the change.
 
@@ -2220,7 +2426,7 @@ easy to harder. Run `make test` after each.
 
 C11's `_Noreturn` is not coloured as a keyword.
 
-- **Change:** add ` _Noreturn` to the string `C_KEYWORDS` (`SYNTAX.C:415`).
+- **Change:** add ` _Noreturn` to the string `C_KEYWORDS` (`SYNTAX.C:548`).
   Keep a space on each side of every word in the string; `keys_add` splits
   on spaces.
 - **Test:** in `test_brackets_and_colours`, write a file and check the
@@ -2234,21 +2440,24 @@ C11's `_Noreturn` is not coloured as a keyword.
   ```
 
 - **Notice:** suggestions offer the new keyword too, because `lang_lists`
-  (`SYNTAX.C:969`) hands the same strings to `SUGGEST.C`.
+  (`SYNTAX.C:1134`) hands the same strings to `SUGGEST.C`.
 
 ### Exercise 3: a new colour role
 
-Assembly labels are coloured like directives (`A_PREPROC`). Give them their
-own role.
+Labels, in assembly and in C (`again:`, and the name after `goto`), are
+coloured like directives (`A_PREPROC`). Give them their own role.
 
 - **Change, in three places:**
-  1. `DE.H:73-80`: add `A_LABEL` just before `A_COUNT`.
-  2. `SCREEN.C:21-30`: add an attribute at the end of each of the three rows
+  1. `DE.H:79-86`: add `A_LABEL` just before `A_COUNT`.
+  2. `SCREEN.C:30-43`: add an attribute at the end of each of the three rows
      of `rows`, for example `0x12` (green on blue). Update the column
      comments above them.
-  3. `syn_asm` (`SYNTAX.C:592`): paint labels with `A_LABEL`.
-- **Test:** the existing check "asm: a label" (`DETEST.C:395`) now fails,
-  which is right: change it to `A_LABEL`.
+  3. `syn_asm` (`SYNTAX.C:748`) and `c_name` (`SYNTAX.C:519`): give labels
+     `A_LABEL`.
+- **Test:** the existing checks "asm: a label" (`DETEST.C:396`) and "labels,
+  and goto's" now fail, which is right: change them to `A_LABEL`. The
+  contrast test then measures the new colour too, if you add `A_LABEL` to
+  its list `code`.
 - **Notice:** if you forget step 2, the program still compiles. C fills
   missing initialisers of an array with 0, so labels would be attribute
   `0x00`: black on black, invisible. Tables that must match an `enum` are
@@ -2259,7 +2468,7 @@ own role.
 Add Edit > Uppercase, which makes the selected text upper case.
 
 - **Change:**
-  1. `DE.H:302-311`: add `C_UPPER` before `C_FILE1` (which must stay last).
+  1. `DE.H:310-320`: add `C_UPPER` before `C_FILE1` (which must stay last).
   2. `m_edit` (`DIALOG.C:23`): add `{ "Upperca~s~e", "", C_UPPER },`. The
      letter `S` is not yet a hot key in that menu.
   3. `EDITOR.C`: write the function, above `ed_command`, and add
@@ -2308,12 +2517,12 @@ Add Edit > Uppercase, which makes the selected text upper case.
 Make Ctrl+J join the next line onto this one, with one space between.
 
 - **Check first** that the key is free: Ctrl+J is not in `shortcuts[]`
-  (`EDITOR.C:1453`), and `translate` (`DOS.C:368`) does deliver it as
+  (`EDITOR.C:1454`), and `translate` (`DOS.C:621`) does deliver it as
   `KM_CTRL | 'J'` (the BIOS gives character 10 with the J key's scan code,
   not Enter's).
 - **Change:** write `join_lines` in `EDITOR.C`, and add
   `case KM_CTRL | 'J': join_lines(b); break;` to the `switch` in `ed_key`
-  (`EDITOR.C:1596`).
+  (`EDITOR.C:1597`).
 
   ```c
   static void join_lines(Buffer *b)
@@ -2353,16 +2562,16 @@ has no state yet (`syn_basic` takes none).
      `S_RAW`, which must stay last: the raw-string states are the numbers
      from `S_RAW` up, and `RAW_ROOM` (`SYNTAX.C:343`) makes room for one
      delimiter less by itself.
-  2. Give `syn_basic` (`SYNTAX.C:679`) a `state` parameter, as
-     `syn_pascal` has, and pass it in `syn_line` (`SYNTAX.C:959`).
+  2. Give `syn_basic` (`SYNTAX.C:844`) a `state` parameter, as
+     `syn_pascal` has, and pass it in `syn_line` (`SYNTAX.C:1124`).
   3. At the start of `syn_basic`: if `state == S_BCOMMENT`, look for `'/`.
      If it is not on the line, paint the whole line `A_COMMENT` and return
      `S_BCOMMENT`. If it is, paint up to and including it, and carry on
      from there.
   4. In the loop, check for `/'` *before* the existing check for `'`
-     (`SYNTAX.C:684`), because `'` alone already starts a comment to the
+     (`SYNTAX.C:849`), because `'` alone already starts a comment to the
      end of the line. On `/'`, look for `'/` the same way.
-  `syn_pascal` (`SYNTAX.C:614`) is a good model for both steps.
+  `syn_pascal` (`SYNTAX.C:770`) is a good model for both steps.
 - **Test:** in `test_brackets_and_colours`:
 
   ```c
@@ -2379,7 +2588,7 @@ has no state yet (`syn_basic` takes none).
   `syn_line`. The state is stored in one `unsigned char` per line, so there
   is room for 256 states, and C++'s raw strings use most of them.
 - **Harder still:** the random test edits a C, a C++ and a Pascal file. Add
-  a call to `random_rounds` in `test_random` (`DETEST.C:1639`) for a `.BAS`
+  a call to `random_rounds` in `test_random` (`DETEST.C:1852`) for a `.BAS`
   file that starts with a `/' ... '/` comment over two lines, with `/` and
   `'` among its extra keys, so `buf_state_check` covers the new state.
 
@@ -2496,6 +2705,21 @@ reports it. Keys with no character, such as F9, are told apart by it.
 green and blue sent to the monitor. Its registers can be reloaded, which is
 how DE changes what the 16 colours look like.
 
+**Scan line, font height.** A text screen is drawn line by line of pixels,
+the scan lines (400 or 350 on a VGA). A character is so many of them tall,
+its font's height; the rows on the screen are the lines divided by that.
+
+**VESA BIOS (VBE).** The VESA BIOS Extensions: a standard set of INT 10h
+calls (AX=4F00h and up) through which a card lists and sets modes beyond
+the VGA's, numbered from 100h, such as 132-column text modes.
+
+**Transfer buffer.** A block of memory DJGPP keeps below 1 MB, where real
+mode code such as the BIOS can read and write; `__tb` is its address.
+
+**Contrast ratio.** How much lighter one colour is than another, by
+WCAG's formula, from 1:1 (the same) to 21:1 (black on white). DE's test
+asks at least 3:1 for code on its background.
+
 **CRLF and LF.** The bytes that end a line: carriage return and line feed
 (13, 10) on DOS, line feed alone on Linux. DE keeps whichever a file uses.
 
@@ -2528,7 +2752,7 @@ The first edition of this tour listed these, and DE 0.7 changed them:
 - **Keep mine after a run** now takes the file's size as well as its time
   (`buf_disk_seen`, `BUFFER.C:434`, called at `EDITOR.C:449`), so DE does
   not ask again about a change that also changed the size. The test runs a
-  program that writes a file of another size (`DETEST.C:1906`).
+  program that writes a file of another size (`DETEST.C:2119`).
 - **The first line's syntax state** is written every time (chapter 6).
 - **Out-of-date comments** in `SCREEN.C`, `DIALOG.C` and above `newest` in
   `PROJECT.C` now say what is true.
@@ -2550,18 +2774,18 @@ a toolkit DE shares with other programs:
 - The source extensions in `lang_of` (`SYNTAX.C:71-95`) are repeated in
   `is_source` (`PROJECT.C:69-80`). A new language's extension must be added
   in both, or its compiler messages will not be recognised.
-- The list window: `window` (`DIALOG.C:630`) and `page` (`HELP.C:43`) are
+- The list window: `window` (`DIALOG.C:631`) and `page` (`HELP.C:43`) are
   almost the same.
 - The FNV-1a hash: `word_hash` (`SYNTAX.C:196`) and `hash` (`SUGGEST.C:64`).
 - `SYNTAX.C` has two hash tables of words: `WordSet` with `in_list`
   (`SYNTAX.C:190-268`), used only to recognise `rem`, and `KeyTable` with
-  `word_role` (`SYNTAX.C:850-949`), used for everything else.
+  `word_role` (`SYNTAX.C:1015-1114`), used for everything else.
 - Taking the extension off a name: `temp_name` (`BUFFER.C:607`) and
   `buf_emergency` (`BUFFER.C:717`).
 - The word at the cursor: `ed_word` (`EDITOR.C:301`) and the start of
   `help_lookup` (`HELP.C:268`).
-- The cursor's place on the screen: `ed_cursor` (`EDITOR.C:1853`) and the
-  first lines of `ed_draw` (`EDITOR.C:1871`).
+- The cursor's place on the screen: `ed_cursor` (`EDITOR.C:1854`) and the
+  first lines of `ed_draw` (`EDITOR.C:1872`).
 - Keeping the cursor inside the text: `sane` (`EDITOR.C:150`), the start of
   `follow` (`EDITOR.C:191-194`) and `edit_end` (`EDITOR.C:175`).
 - Two "save all"s: File > Save all (`C_SAVEALL`, `EDITOR.C:1341`) asks for a
@@ -2573,17 +2797,17 @@ a toolkit DE shares with other programs:
 ### Names that make searching harder
 
 - Two different types are called `Entry`: the word index entry
-  (`SUGGEST.C:82`) and the Open dialog's folder entry (`DIALOG.C:413`). Two
+  (`SUGGEST.C:82`) and the Open dialog's folder entry (`DIALOG.C:414`). Two
   `static` functions are called `add` (`SUGGEST.C:250`, `SYMBOLS.C:51`) and
   two `number` (`SYNTAX.C:279`, `PROJECT.C:475`). This is legal, because
   `static` keeps each private to its file, but a search finds both.
 - The current buffer has two macro names: `B` (`EDITOR.C:23`) and `B_CUR`
-  (`DE.H:267`). `TH()` (`EDITOR.C:25`) is a function, though its capitals
+  (`DE.H:275`). `TH()` (`EDITOR.C:25`) is a function, though its capitals
   make it look like a macro.
 
 ### Code that is clever where it could be plain
 
-- **Home and End in a menu** (`DIALOG.C:192-199`): Home sets `sel` to the
+- **Home and End in a menu** (`DIALOG.C:193-200`): Home sets `sel` to the
   last item and then steps forward one (wrapping to the first); End sets it
   to the first and steps back one. It works, but it is not obvious.
 - **The syntax state bookkeeping** (`touched` and `buf_state`,
@@ -2607,11 +2831,11 @@ a toolkit DE shares with other programs:
   reads up to 1,000 files, 3 folders deep. Build and run commands hold 159
   characters.
 - **Wide screens.** The row cache holds 132 columns (`COLS`,
-  `EDITOR.C:1668`). On a screen more than 133 columns wide every line is
+  `EDITOR.C:1669`). On a screen more than 133 columns wide every line is
   drawn every time, which is correct but slower. The saved DOS screen holds
-  at most 132 by 60 cells (`MAXCELLS`, `DOS.C:26`); a bigger one is not
+  at most 132 by 60 cells (`MAXCELLS`, `DOS.C:27`); a bigger one is not
   saved, and DE clears the screen instead of putting it back
-  (`put_user_screen`, `DOS.C:162`).
+  (`put_user_screen`, `DOS.C:396`).
 - **Memory that only grows.** The undo history keeps every change since the
   file was opened; there is no limit. The word index never removes a word: a
   word whose count falls to 0 stays as an unused entry (`SUGGEST.C:85`).
@@ -2619,6 +2843,11 @@ a toolkit DE shares with other programs:
   (`pr`, `pri`, `prin` ...) as an entry along the way. Both are reset only
   when the file is read again (and the word index also when Save as changes
   the file's language).
+- **Names the program makes are plain text.** A type made with `typedef`
+  (`Object`, `Fixed`) is coloured as a type only where its name ends in
+  `_t` or follows `struct`, `union` or `enum`; a type, function or
+  constant named in lower case and used without a `(` after it is plain
+  text. A member initialiser, `kind_(k)`, is coloured as a function.
 - **Syntax colouring is by scanning, not parsing.** Only block comments and
   C++ raw strings carry a state from line to line. A C string or `//`
   comment continued with a backslash at the end of the line is not followed
@@ -2661,8 +2890,9 @@ a toolkit DE shares with other programs:
   0 at midnight. A `DE /SPEED` run across midnight would time wrongly.
 - **What the tests do not cover.** `DOS.C` is only type-checked, so key
   translation, the mouse, the palette and running programs are tested only
-  by using DE. The tests write their options file to a fixed path,
-  `/tmp/DE-test.CFG` (`DETEST.C:2087`), and `run.sh` uses `set -e`, so a
+  by using DE; so are the screen sizes, which were tried in DOSBox-X's S3
+card, all eight, but not on a real VGA, and not with the mouse. The tests write their options file to a fixed path,
+  `/tmp/DE-test.CFG` (`DETEST.C:2445`), and `run.sh` uses `set -e`, so a
   failing run leaves its temporary folder behind.
 - **`MANUAL.H` must follow `DE.TXT`.** Building with `BUILD.BAT` uses the
   `src/MANUAL.H` that is in the folder. If `DE.TXT` was edited and `make` was
