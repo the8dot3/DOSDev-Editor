@@ -32,7 +32,8 @@
   BASIC and assembly. The guide leaves selected and matched cells alone.
 - DE as a DOSDev package too: `make ddev` makes `de-0.9.ddev` (module
   id `de`, as DOSDev's own), checked by `test/package.sh`; `dist/` has
-  it with its checksum. DOSDev uses whichever DE is newer.
+  it with its checksum. Added to DOSDev 0.17.1 with `add --replace`,
+  it takes the place of the built-in DE.
 
 ## 0.8.1
 

@@ -101,9 +101,9 @@ extension; DOSDev may leave `DE.GDB` and `DE-BP.GDB` out of copies.
 
 `make ddev` makes DE as a DOSDev package: module id `de`, as DOSDev's
 built-in DE module, origin `yours`, with `E:\BIN\DE.EXE` (stripped), the
-manual in Docs and the source in Docs > sources. DOSDev uses whichever of
-its own DE and the added one is newer. `dist/` holds the package built
-from a commit, with `SHA256SUMS`.
+manual in Docs and the source in Docs > sources. DOSDev 0.17.1 adds it
+only in place of its built-in DE (`add --replace`); it then uses this
+one. `dist/` holds the package built from a commit, with `SHA256SUMS`.
 
 ## Build interface
 

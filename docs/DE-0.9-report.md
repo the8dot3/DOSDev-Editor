@@ -107,6 +107,60 @@ writes `DE 0.9 ok` in DOS.
 
 - A real (not emulated) machine, and a 486's speed with the word marks.
 - GDB on a program DE's Debug built with an older GCC or without -g.
-- A mark on a line that is cut and then put back by Undo lands on the
-  line after its text (the cut merged it into the line left). Small;
-  documented here, not fixed.
+- (Fixed after the review: a cut line's mark no longer lands on the
+  next line; see below.)
+
+## Review and fixes
+
+The rule, as built (`marks_moved` in MARKS.C, `keep_marks`/`give_marks`
+in BUFFER.C): a mark belongs to the text of its line. An insertion with
+only spaces before the point moves the line's marks down with its text.
+A deletion keeps the first line's marks if text is left before the cut;
+otherwise, if the last line keeps text after the cut, its marks move up
+with that text. Every other mark on the lines taken out goes into the
+change's undo record and comes back when undo (or redo of an insertion)
+puts the text back. Two marks never meet, so none is merged.
+
+1. Alt-Up/Down: `move_lines` puts the marks its deletion kept on the
+   lines' new places. Fixed.
+2. Deleting whole lines and joins: marks go with the text, into the undo
+   record, back on undo, away again on redo. The collapse assertion in
+   DETEST.C is replaced. Tests: the reviewer's cases, undo/redo chains,
+   duplicate line (no mark on the copy), Replace all removing lines, one
+   buffer in both views. Fixed.
+3. A DE.GDB without DE's first line is the user's: DE writes DE-BP.GDB
+   and says so. Fixed.
+4. Only breakpoints in the project's folder and its folders, as paths
+   from it with `/`; outside ones are counted in a note. DE.SES keeps
+   only project marks, relative. Checked in GDB 8.0.1: `break
+   SRC/UTIL.C:3`, `A/TWICE.C:3` and `B/TWICE.C:3` each stop in the right
+   file, and Project > Debug from DE stopped at `SRC/UTIL.C:3`. Fixed.
+5. `-x` goes after GDB's own options (`-x`, `-ex`, `--command` and their
+   values), before `--args` or the program; quoted "GDB" and paths to
+   GDB.EXE are recognised; untitled buffers are not counted. Fixed.
+6. Reload and a shorter file drop marks past the end (dropped, not
+   clamped: a clamped mark would sit on a line it was never on); DE.SES
+   lines past the end are dropped at attach; `A.C:2x` is rejected; the
+   list names open files by their buffer. Fixed.
+7. The row cache key holds the word itself; the `ab`/`bC` collision is a
+   test. Fixed.
+8. The guide leaves A_SELECT and A_MATCH cells alone. Fixed.
+9. Save as onto a name with stored marks: no duplicates; F5 removes what
+   it shows. Fixed.
+10. The size list's first line shows the size that will be used. Fixed.
+11. The not-GDB note matches DE.TXT: once a run. Fixed.
+12. Pascal, BASIC and assembly mark uses ignoring case. Fixed.
+
+In DOSBox-X: F5 on `return`, Alt-Up, Alt-Down, Ctrl-K, Ctrl-Z: the mark
+stays on `return` through each, goes with the cut and comes back.
+
+Package: `make ddev` makes `de-0.9.ddev` (module id `de`, version 0.9),
+checked by test/package.sh (63 checks, run by `make test` too); two
+builds give the same bytes. SHA-256
+d40c3cdf9c861b9c5ff3e84e7c3e2af200ba641c9bf9405f1af793f1c46357e4, in
+dist/. Added to a real DOSDev 0.17.1 payload: plain `add` refuses while
+the built-in DE 0.6 is there; `add --replace` takes its place, and
+`dosdev modules` shows `de ... 0.9 yours added`.
+
+Tests: 563 passed, 0 failed, plus the 63 package checks; all targets
+with GNU Make 4.3 and 4.2.1, no warnings.

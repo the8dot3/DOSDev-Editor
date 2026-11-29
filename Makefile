@@ -69,9 +69,9 @@ $(OUT)/DE.ZIP: $(OUT)/DE.EXE DE.LSM DE.TXT
 # a gzip tar of one folder, de/, with module.ini first and package.sha256
 # (the SHA-256 of every other file) second. Its module is the one DOSDev
 # builds in, id de: DE.EXE (stripped) on E:\BIN, the manual in Docs, the
-# source in Docs > sources. DOSDev uses whichever of its own DE and an
-# added one is newer. Names are sorted, owners, modes and times fixed, so
-# two builds of the same files are the same bytes.
+# source in Docs > sources. DOSDev 0.17.1 keeps its built-in DE unless
+# the package is added with --replace. Names are sorted, owners, modes and
+# times fixed, so two builds of the same files are the same bytes.
 ddev: $(DDEV)
 > sh test/package.sh $(OUT)
 > @echo "$(DDEV) is ready: add it with Modules > Add a package."
@@ -105,7 +105,7 @@ dist: ddev
     "These are the built files of DE $(VERSION), made by \`make dist\` from this" \
     "repository: the source as of commit $$c." '' \
     "- \`de-$(VERSION).ddev\`: the package for DOSDev. In DOSDev: Modules > Add a" \
-    "  package, pick this file. DOSDev then uses this DE where its own is older." \
+    "  package, pick this file. It takes the place of DOSDev's own DE." \
     "- \`SHA256SUMS\`: its checksum, to check a download: \`sha256sum -c SHA256SUMS\`." '' \
     "To build it yourself, see the README at the top of the repository." > dist/ABOUT.md
 
