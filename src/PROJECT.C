@@ -341,7 +341,13 @@ static void run_cmd(const Project *p, const char *cmd)
 static void run_it(const Project *p) { run_cmd(p, p->run); }
 
 /* What comes after a build: 1 runs the program, 2 debugs it. */
-static void after(const Project *p, int then) { run_cmd(p, then == 2 ? p->debug : p->run); }
+static void after(const Project *p, int then)
+{
+    char cmd[200];
+    run_cmd(p, then == 2 ? marks_debug(p->dir, p->debug, cmd, sizeof cmd) : p->run);   /* GDB: with the breakpoints */
+    if (then == 2 && marks_debug_note())
+        ed_message(0, "The breakpoints are for GDB only: %.40s started without them.", p->debug);
+}
 
 void proj_debug(void)
 {

@@ -1277,9 +1277,9 @@ static void test_syntax_contrast(void)
         0, 0, 0, 0, 0, 170, 0, 170, 0, 0, 170, 170, 170, 0, 0, 170, 0, 170, 170, 85, 0, 170, 170, 170,
         85, 85, 85, 85, 85, 255, 85, 255, 85, 85, 255, 255, 255, 85, 85, 255, 85, 255, 255, 255, 85, 255, 255, 255 };
     static const int code[] = { A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, A_STRING, A_NUMBER, A_PREPROC, A_SYMBOL,
-                                A_FUNCTION, A_OPERATOR, A_CONSTANT, A_ESCAPE };
+                                A_FUNCTION, A_OPERATOR, A_CONSTANT, A_ESCAPE, A_BREAK, A_BOOKMARK };
     static const char *const names[] = { "text", "keyword", "type", "comment", "string", "number", "preprocessor",
-                                         "symbol", "function", "operator", "constant", "escape" };
+                                         "symbol", "function", "operator", "constant", "escape", "breakpoint", "bookmark" };
     /* Roles that stand side by side in code, and must look different. */
     static const int near[][2] = {
         { A_TEXT, A_KEYWORD }, { A_TEXT, A_TYPE }, { A_TEXT, A_COMMENT }, { A_TEXT, A_STRING }, { A_TEXT, A_NUMBER },
@@ -1288,6 +1288,7 @@ static void test_syntax_contrast(void)
         { A_SYMBOL, A_OPERATOR }, { A_OPERATOR, A_NUMBER }, { A_OPERATOR, A_STRING }, { A_OPERATOR, A_FUNCTION },
         { A_OPERATOR, A_TYPE }, { A_STRING, A_ESCAPE }, { A_KEYWORD, A_TYPE }, { A_KEYWORD, A_FUNCTION },
         { A_TYPE, A_FUNCTION }, { A_PREPROC, A_FUNCTION }, { A_FUNCTION, A_NUMBER }, { A_FUNCTION, A_CONSTANT }, { A_NUMBER, A_TYPE }, { A_CONSTANT, A_TYPE },
+        { A_BREAK, A_BOOKMARK }, { A_BREAK, A_GUTTER }, { A_BOOKMARK, A_GUTTER },   /* the gutter's marks */
     };
     static const char *const pal_name[] = { "Borland blue", "Midnight", "Paper", "Solar" };
     int t, i, low = 0, near_low = 0;
@@ -3101,6 +3102,161 @@ static void test_pointer(void)
     fresh();
 }
 
+/* ---- breakpoints and bookmarks ---------------------------------------------------- */
+
+static char *read_all(const char *name)
+{
+    static char buf[4000];
+    FILE *f = fopen(path(name), "rb");
+    size_t n = 0;
+    buf[0] = 0;
+    if (f) {
+        n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+    }
+    buf[n] = 0;
+    return buf;
+}
+
+static void test_marks(void)
+{
+    char t[2000], line[40];
+    int i, g;
+    Buffer *b;
+    puts("Breakpoints and bookmarks");
+    mkdir(path("MPROJ"), 0777);
+    write_file("MPROJ/project.ini", "[project]\nname = Marks\nbuild_on = dos\nbuild = true\noutput = MAIN.EXE\ndebug = GDB MAIN.EXE\n", -1);
+    t[0] = 0;
+    for (i = 1; i <= 40; i++) {
+        snprintf(line, sizeof line, "    step(%d);\n", i);
+        strcat(t, line);
+    }
+    write_file("MPROJ/MAIN.C", t, -1);
+    write_file("MPROJ/GAME.C", t, -1);
+    write_file("MPROJ/MAIN.EXE", "MZ", -1);
+    fresh();
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    ed_open(path("MPROJ/MAIN.C"), 10);
+    b = files[cur];
+    keys(1, DK_F5);
+    run();
+    g = 4;                                   /* the gutter: three digits and the mark cell */
+    CHECK("F5: a breakpoint on the line, a red dot in the gutter's last column", marks_on(b, 9) == MK_BREAK
+          && scr_ch(2 + 9 - b->top, g) == 0x07 && attr_at(2 + 9 - b->top, g) == attr[A_BREAK] && strstr(row_text(2 + 9 - b->top), "10"));
+    keys(2, KM_CTRL | 'G', '1');
+    type("5\n");
+    keys(1, KM_CTRL | DK_F2);
+    run();
+    CHECK("Ctrl-F2: a bookmark, an arrow", marks_on(b, 14) == MK_BOOK && scr_ch(2 + 14 - b->top, g) == 0x10 && attr_at(2 + 14 - b->top, g) == attr[A_BOOKMARK]);
+    keys(2, KM_CTRL | 'G', '1');
+    type("0\n");
+    keys(1, KM_CTRL | DK_F2);
+    run();
+    CHECK("both on one line: the arrow, in the breakpoint's colour", marks_on(b, 9) == (MK_BREAK | MK_BOOK)
+          && scr_ch(2 + 9 - b->top, g) == 0x10 && attr_at(2 + 9 - b->top, g) == attr[A_BREAK]);
+    keys(1, KM_CTRL | DK_HOME);
+    type("// one\n// two\n");
+    run();
+    CHECK("two lines typed above: the marks go down with their lines", marks_on(b, 11) == (MK_BREAK | MK_BOOK)
+          && marks_on(b, 16) == MK_BOOK && marks_on(b, 9) == 0 && !strcmp(b->ln[11].s, "    step(10);"));
+    keys(3, KM_CTRL | DK_HOME, KM_SHIFT | DK_DOWN, KM_SHIFT | DK_DOWN);
+    keys(1, DK_DEL);
+    run();
+    CHECK("...and back up when they are deleted", marks_on(b, 9) == (MK_BREAK | MK_BOOK) && marks_on(b, 14) == MK_BOOK);
+    keys(1, KM_CTRL | DK_HOME);
+    keys(1, KM_SHIFT | DK_F2);
+    run();
+    CHECK("Shift-F2: the next bookmark", b->cy == 9);
+    keys(1, KM_SHIFT | DK_F2);
+    keys(1, KM_SHIFT | DK_F2);
+    run();
+    CHECK("...and round to the first", b->cy == 9);
+    keys(1, KM_ALT | DK_F2);
+    run();
+    CHECK("Alt-F2: the one before, round the end", b->cy == 14);
+    /* a deleted line's mark lands on the line that is left */
+    keys(2, KM_CTRL | 'G', '1');
+    type("4\n");
+    keys(2, KM_SHIFT | DK_DOWN, KM_SHIFT | DK_DOWN);
+    keys(1, KM_CTRL | 'X');
+    run();
+    CHECK("cutting the lines a bookmark is on keeps one bookmark, on the line where they were", marks_on(b, 13) == MK_BOOK
+          && marks_count(MK_BOOK) == 2);
+    keys(1, KM_CTRL | 'Z');
+    run();
+    /* line numbers off: the gutter is just the mark cell */
+    opt_numbers = 0;
+    run();
+    CHECK("line numbers off: the marks still show, in a one-column gutter", scr_ch(2 + 9 - b->top, 1) == 0x10);
+    opt_numbers = 1;
+    /* the lists */
+    ed_open(path("MPROJ/GAME.C"), 30);
+    keys(1, DK_F5);
+    keys(2, KM_ALT | 'P', 't');
+    run();
+    CHECK("Project > Breakpoints lists them all, with Remove all first", t_snapped && snap_has("Remove all")
+          && snap_has("MAIN.C") && snap_has("GAME.C") && snap_has("step(30)"));
+    keys(2, KM_ALT | 'P', 't');
+    keys(3, DK_DOWN, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("...Enter goes to one", strstr(files[cur]->path, "GAME.C") && files[cur]->cy == 29);
+    ed_open(path("MPROJ/MAIN.C"), 0);
+    keys(2, KM_ALT | 'P', 't');
+    keys(2, DK_DOWN, DK_DEL);
+    run();
+    CHECK("...Del takes one away", marks_count(MK_BREAK) == 1);
+    keys(2, KM_ALT | 'S', 'l');
+    run();
+    CHECK("Search > Bookmarks lists them", t_snapped && snap_has("step(10)") && marks_count(MK_BOOK) == 2);
+    /* the debugger */
+    ed_open(path("MPROJ/MAIN.C"), 0);
+    run();
+    remove(path("MPROJ/DE.GDB"));
+    t_last_exec[0] = 0;
+    proj_debug();
+    run();
+    CHECK("Debug with breakpoints: GDB gets -x DE.GDB", !strcmp(t_last_exec, "GDB -x DE.GDB MAIN.EXE"));
+    CHECK("...and DE.GDB says where to stop, then runs", strstr(read_all("MPROJ/DE.GDB"), "break GAME.C:30\n") && !strstr(read_all("MPROJ/DE.GDB"), "MAIN.C")
+          && strstr(read_all("MPROJ/DE.GDB"), "\nrun\n") && read_all("MPROJ/DE.GDB")[0] == '#');
+    keys(2, KM_ALT | 'P', 't');
+    keys(1, DK_ENTER);                       /* Remove all */
+    run();
+    CHECK("Remove all", marks_count(MK_BREAK) == 0);
+    proj_debug();
+    run();
+    CHECK("no breakpoints: Debug as before, and no DE.GDB left", !strcmp(t_last_exec, "GDB MAIN.EXE")
+          && access(path("MPROJ/DE.GDB"), F_OK) != 0);
+    write_file("MPROJ/project.ini", "[project]\nname = Marks\nbuild_on = dos\nbuild = true\noutput = MAIN.EXE\ndebug = WD MAIN.EXE\n", -1);
+    keys(1, DK_F5);
+    run();
+    proj_debug();
+    run();
+    CHECK("another debugger: the command as it is, and DE says breakpoints are GDB's", !strcmp(t_last_exec, "WD MAIN.EXE")
+          && strstr(row_text(24), "GDB"));
+    /* the session keeps them, closed files too */
+    session_find(path("MPROJ/MAIN.C"));
+    keys(1, KM_CTRL | 'W');
+    run();
+    session_save();
+    {
+        char *ses = read_all("MPROJ/DE.SES");
+        CHECK("DE.SES keeps breakpoints and bookmarks, a closed file's too", strstr(ses, "breakpoint = MAIN.C:16\n")
+              && strstr(ses, "bookmark = MAIN.C:10\n") && strstr(strstr(ses, "bookmark = MAIN.C:10\n") + 5, "bookmark = MAIN.C:"));
+    }
+    fresh();
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    session_find(path("MPROJ/MAIN.C"));
+    session_load();
+    ed_open(path("MPROJ/MAIN.C"), 0);
+    CHECK("...and gives them back", marks_on(files[cur], 15) == MK_BREAK && marks_on(files[cur], 9) == MK_BOOK
+          && marks_count(MK_BOOK) == 2 && marks_count(MK_BREAK) == 1);
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3175,6 +3331,7 @@ int main(int argc, char **argv)
     test_wheel();
     test_size_failures();
     test_pointer();
+    test_marks();
     test_check_switch();
     test_random();
     test_raw_table_full();

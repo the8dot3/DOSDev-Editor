@@ -28,7 +28,7 @@ static int gutter(const Buffer *b)
 {
     int d = 1, n = b->n;
     if (!opt_numbers)
-        return 0;
+        return marks_any(b) ? 1 : 0;      /* just the mark cell, for breakpoints and bookmarks */
     while (n >= 10) {
         n /= 10;
         d++;
@@ -287,6 +287,7 @@ void ed_forget(Buffer *b)
     int i, k = 0;
     view_forget(b);
     hint_forget(b);
+    marks_detach(b);
     for (i = 0; i < nmarks; i++)
         if (marks[i].b != b)
             marks[k++] = marks[i];
@@ -408,6 +409,7 @@ int ed_open(const char *path, int line)
     if (opt_suggest)
         words_build(b);          /* now, while a wait is expected, not at the first word typed */
     msgs_attach(b);
+    marks_attach(b);
     if (r == 1)
         ed_message(0, "%s is a new file; F2 saves it.", base_name(path));
     if (line > 0)
@@ -528,6 +530,7 @@ static int save_file(int i, int as)
     r = buf_save(b, p);
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
+        marks_attach(b);            /* (its marks follow a new name) */
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
     }
@@ -1449,6 +1452,28 @@ void ed_command(int cmd)
     case C_THEME: theme_set((theme + 1) % NTHEMES); break;
     case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SPLIT: view_split(); break;
+    case C_BREAK:
+        ed_message(0, mark_toggle(b, b->cy, MK_BREAK) ? "A breakpoint at line %d: Project > Debug stops there."
+                   : "The breakpoint at line %d is gone.", b->cy + 1);
+        break;
+    case C_BOOKMARK:
+        ed_message(0, mark_toggle(b, b->cy, MK_BOOK) ? "A bookmark at line %d: Shift-F2 and Alt-F2 go from one to the next."
+                   : "The bookmark at line %d is gone.", b->cy + 1);
+        break;
+    case C_NEXTBM: case C_PREVBM: {
+        int l = mark_next(b, b->cy, cmd == C_NEXTBM ? 1 : -1);
+        if (l < 0)
+            ed_message(0, "No bookmarks in this file: Ctrl-F2 sets one.");
+        else {
+            b->sel = 0;
+            b->cy = l;
+            b->cx = 0;
+            center(b);
+        }
+        break;
+    }
+    case C_BREAKS: marks_list(MK_BREAK); break;
+    case C_BOOKMARKS: marks_list(MK_BOOK); break;
     case C_HINTS: opt_hints = !opt_hints; break;
     case C_SESSION: opt_session = !opt_session; break;
     case C_TRIM: opt_trim = !opt_trim; break;
@@ -1512,7 +1537,8 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_F9, C_BUILD }, { KM_CTRL | DK_F9, C_RUN }, { KM_ALT | DK_F5, C_USERSCREEN }, { DK_F7, C_MESSAGES },
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
-    { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { 0, 0 }
+    { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
+    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { 0, 0 }
 };
 
 static int shortcut(int k)
@@ -1914,8 +1940,16 @@ void ed_paint_view(Buffer *b, int is_active)
             if (l < b->n) {
                 int a = r >= 132 || kinds[r] == M_TEXT ? (l == b->cy ? A_GUTTERCUR : A_GUTTER)
                       : kinds[r] == M_ERROR ? A_MARKERR : A_MARKWARN;
-                line_number(t, g - 1, l + 1);
-                text(row, vx + 1, t, attr[a], g);
+                int mk = marks_on(b, l);
+                if (opt_numbers) {
+                    line_number(t, g - 1, l + 1);
+                    text(row, vx + 1, t, attr[a], g);
+                } else
+                    fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
+                /* the mark cell, the gutter's last: a breakpoint's dot, a
+                 * bookmark's arrow; both, the arrow in the breakpoint's red */
+                if (mk)
+                    put(row, vx + g, mk & MK_BOOK ? 0x10 : 0x07, attr[mk & MK_BREAK ? A_BREAK : A_BOOKMARK]);
             } else
                 fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
         }

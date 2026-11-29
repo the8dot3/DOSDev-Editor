@@ -220,6 +220,7 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
         words_line(b, k, 1);
     msgs_shift(b, l, nl);       /* messages below move down with their lines */
     view_moved(b, 1, l, c, *el, *ec);
+    marks_moved(b, 1, l, c, *el, *ec);  /* breakpoints and bookmarks move with their lines */
 }
 
 static void raw_delete(Buffer *b, int l1, int c1, int l2, int c2)
@@ -229,6 +230,7 @@ static void raw_delete(Buffer *b, int l1, int c1, int l2, int c2)
 
     touched(b, l1, l2 > l1);
     view_moved(b, 0, l1, c1, l2, c2);
+    marks_moved(b, 0, l1, c1, l2, c2);
     for (i = l1; i <= l2; i++)
         words_line(b, i, -1);
     restamp(A);

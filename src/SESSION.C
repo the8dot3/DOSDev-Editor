@@ -134,6 +134,13 @@ void session_save(void)
     }
     if (cur_k)
         fprintf(f, "current = %d\n", cur_k);
+    {
+        const char *mp;
+        int ml, mk;
+        for (i = 0; mark_get(i, &mp, &ml, &mk); i++)
+            if (mp[0])
+                fprintf(f, "%s = %s:%d\n", mk == MK_BREAK ? "breakpoint" : "bookmark", short_path(mp), ml + 1);
+    }
     if (ob && other_k) {
         const Place *p = view_other_place();
         fprintf(f, "split = 1\nactive = %d\nother = %d\n", active, other_k);
@@ -233,6 +240,18 @@ static int load(int room)
             other.column = v;
         else if (!strcmp(key, "other_top"))
             other.top = v;
+        else if (!strcmp(key, "breakpoint") || !strcmp(key, "bookmark")) {
+            char *colon = strrchr(val, ':');   /* FILE:LINE; C:/X.C:12 has its last : before the line */
+            long ln;
+            if (colon && colon > val && (ln = strtol(colon + 1, NULL, 10)) > 0 && ln < 1000000000L) {
+                *colon = 0;
+                if (val[0] == '/' || val[0] == '\\' || val[1] == ':')
+                    snprintf(full, sizeof full, "%s", val);
+                else
+                    path_join(ses_dir, val, full);
+                mark_add(full, (int)ln - 1, key[0] == 'b' && key[1] == 'r' ? MK_BREAK : MK_BOOK);
+            }
+        }
     }
     fclose(f);
     apply(n ? opened[n] : NULL, &spot);

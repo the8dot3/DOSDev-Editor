@@ -83,7 +83,7 @@ enum {
     A_SCROLL, A_MENU, A_MENUHOT, A_MENUSEL, A_MENUSELHOT, A_STATUS,
     A_STATUSKEY, A_DIALOG, A_DIALOGFRAME, A_DIALOGHOT, A_INPUT, A_BUTTON,
     A_BUTTONSEL, A_LIST, A_LISTSEL, A_HELP, A_HELPHEAD, A_ERROR, A_GHOST,
-    A_MARKERR, A_MARKWARN, A_COUNT
+    A_MARKERR, A_MARKWARN, A_BREAK, A_BOOKMARK, A_USES, A_GUIDE, A_COUNT
 };
 #define NTHEMES 5                  /* Follow DOSDev, then DOSDev's four */
 extern unsigned char attr[A_COUNT];
@@ -311,6 +311,23 @@ void view_forget(Buffer *b);       /* b is closing: the other view shows another
 void view_paint(void);             /* the other view, then the active one */
 void view_restore(Buffer *b, const Place *p, int act);   /* a session's split, read back */
 
+/* ---- breakpoints and bookmarks: MARKS.C ------------------------------------- */
+enum { MK_BREAK = 1, MK_BOOK = 2 };
+int  mark_toggle(Buffer *b, int line, int kind);   /* 1: it is set now */
+int  marks_on(const Buffer *b, int line);          /* MK_BREAK | MK_BOOK on that line */
+int  marks_any(const Buffer *b);
+int  marks_count(int kind);
+void marks_clear(int kind);
+void marks_moved(Buffer *b, int inserted, int l1, int c1, int l2, int c2);
+void marks_attach(Buffer *b);                      /* opened, or saved under a name */
+void marks_detach(Buffer *b);                      /* closing */
+int  mark_next(const Buffer *b, int line, int dir);   /* the next bookmark's line, round the end; -1 */
+int  mark_get(int i, const char **path, int *line, int *kind);   /* for DE.SES */
+void mark_add(const char *full, int line, int kind);             /* ... and back */
+const char *marks_debug(const char *dir, const char *cmd, char *out, int size);   /* GDB with DE.GDB */
+int  marks_debug_note(void);                       /* ... once: breakpoints were not passed (not GDB) */
+void marks_list(int kind);                         /* Project > Breakpoints, Search > Bookmarks */
+
 /* ---- the session, DE.SES in the project's folder: SESSION.C ----------------- */
 extern int opt_session;            /* Options > Reopen files */
 void session_find(const char *file);   /* the project of this file (NULL: the current folder) */
@@ -366,6 +383,7 @@ enum {
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
+    C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 
@@ -385,6 +403,7 @@ typedef struct {
     void (*item)(int i, char *tag, char *text, int size, int *tagrole);
     const char *(*info)(int i);        /* the status line for the line picked; may be NULL */
     int filter;                        /* does typing filter it? */
+    int (*del)(int i);                 /* Del on line i: 1 if it went; NULL: Del does nothing */
 } Pick;
 int  pick_run(const Pick *p, int sel);    /* the line picked, or -1 */
 void busy_box(const char *title, const char *line1, const char *line2);   /* shown, not waited on */

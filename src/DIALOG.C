@@ -35,12 +35,16 @@ static const Item m_search[] = {
     { "Find ~i~n files...", "Ctrl-Shift-F", C_FINDFILES }, SEP,
     { "~G~o to line...", "Ctrl-G", C_GOTO }, { "~M~atching bracket", "Ctrl-B", C_MATCH },
     { "Go to ~s~ymbol...", "Ctrl-L", C_SYMBOLS }, { "Go to ~d~efinition", "F12", C_DEFINITION },
-    { "~B~ack", "Alt-Left", C_BACK }, END
+    { "~B~ack", "Alt-Left", C_BACK }, SEP,
+    { "~T~oggle bookmark", "Ctrl-F2", C_BOOKMARK }, { "Ne~x~t bookmark", "Shift-F2", C_NEXTBM },
+    { "Pre~v~ious bookmark", "Alt-F2", C_PREVBM }, { "Bookmarks ~l~ist...", "", C_BOOKMARKS }, END
 };
 static const Item m_project[] = {
     { "~B~uild", "F9", C_BUILD }, { "~R~un", "Ctrl-F9", C_RUN }, { "~D~ebug", "", C_DEBUG }, { "~U~ser screen", "Alt-F5", C_USERSCREEN }, SEP,
     { "~M~essages", "F7", C_MESSAGES }, { "~N~ext message", "F8", C_NEXTMSG },
-    { "~P~revious message", "Shift-F8", C_PREVMSG }, SEP, { "~C~ommands...", "", C_COMMANDS }, END
+    { "~P~revious message", "Shift-F8", C_PREVMSG }, SEP,
+    { "Toggle br~e~akpoint", "F5", C_BREAK }, { "Breakpoin~t~s...", "", C_BREAKS }, SEP,
+    { "~C~ommands...", "", C_COMMANDS }, END
 };
 static const Item m_window[] = {
     { "~N~ext", "F6", C_NEXT }, { "~P~revious", "Shift-F6", C_PREV }, { "~C~lose", "Ctrl-W", C_CLOSE }, SEP,
@@ -707,7 +711,10 @@ int pick_run(const Pick *p, int sel)
             return n ? sel : -1;
         if (k == DK_UP) sel--;
         else if (k == DK_DOWN) sel++;
-        else if (k == DK_PGUP) sel -= lh;
+        else if (k == DK_DEL && p->del && n) {
+            if (p->del(sel))
+                n = p->count(f);
+        } else if (k == DK_PGUP) sel -= lh;
         else if (k == DK_PGDN) sel += lh;
         else if (k == (KM_CTRL | DK_HOME) || (!p->filter && k == DK_HOME)) sel = 0;
         else if (k == (KM_CTRL | DK_END) || (!p->filter && k == DK_END)) sel = n - 1;
