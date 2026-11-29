@@ -927,7 +927,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.8.1", t_snapped && snap_has("Version 0.8.1"));
+    CHECK("...and it says it's 0.9", t_snapped && snap_has("Version 0.9"));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -1976,7 +1976,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.8.1", !strcmp(DE_VERSION, "0.8.1"));
+    CHECK("DE 0.9", !strcmp(DE_VERSION, "0.9"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3143,8 +3143,8 @@ static void test_marks(void)
     keys(1, DK_F5);
     run();
     g = 4;                                   /* the gutter: three digits and the mark cell */
-    CHECK("F5: a breakpoint on the line, a red dot in the gutter's last column", marks_on(b, 9) == MK_BREAK
-          && scr_ch(2 + 9 - b->top, g) == 0x07 && attr_at(2 + 9 - b->top, g) == attr[A_BREAK] && strstr(row_text(2 + 9 - b->top), "10"));
+    CHECK("F5: a breakpoint on the line, a red square in the gutter's last column", marks_on(b, 9) == MK_BREAK
+          && scr_ch(2 + 9 - b->top, g) == 0xFE && attr_at(2 + 9 - b->top, g) == attr[A_BREAK] && strstr(row_text(2 + 9 - b->top), "10"));
     keys(2, KM_CTRL | 'G', '1');
     type("5\n");
     keys(1, KM_CTRL | DK_F2);
@@ -3419,7 +3419,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.8.1 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.9 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

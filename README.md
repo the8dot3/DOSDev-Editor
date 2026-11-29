@@ -10,7 +10,9 @@ rows on any VGA, and up to 132 by 60 where the card's VESA BIOS has the
 text modes (Options > Screen size), and it can show two views side by
 side (Window > Split). Inside a call it shows the function's
 signature with the current argument marked, and in a project it opens
-the files of last time again. It is the editor of DOSDev, a DOS
+the files of last time again. Breakpoints set in DE are passed to GDB,
+and bookmarks, a column guide and the marking of a name's other uses
+help find your way. It is the editor of DOSDev, a DOS
 development environment for Linux, and it also works on its own in any DOS
 system with a 386 or newer and a DPMI server (CWSDPMI).
 

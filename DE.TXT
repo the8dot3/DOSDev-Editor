@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.8.1. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.9. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -20,7 +20,7 @@ Start DE with the files to edit:
   DE +12 HELLO.C      A file, at line 12 (HELLO.C +12 works too)
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.8.1 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.9 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -239,6 +239,28 @@ Project > Debug runs the project's debugger, building first if a
 source is newer than the program: the debug command in project.ini,
 GDB MAIN.EXE for DOSDev's C projects.
 
+Breakpoints: F5 (Project > Toggle breakpoint) sets one on the cursor's
+line, a red square in the gutter, or takes it away. When the debug
+command's program is GDB, Project > Debug writes them into DE.GDB in
+the project's folder, a file of GDB commands (break MAIN.C:12 for each,
+then run), and starts GDB with -x DE.GDB: GDB stops at the first one
+your program reaches, and you go on from there with GDB's own commands
+(next, step, print, continue, quit). The program must be built with -g
+for GDB to know its lines. With no breakpoints DE.GDB is not written,
+and one DE wrote before is removed. Watcom's WD, Free Pascal and LDEBUG
+start without them, and DE says so. Project > Breakpoints lists them
+all: Enter goes to one, Del takes it away, and the first line takes
+them all away.
+
+Bookmarks mark places to come back to: Ctrl-F2 sets or takes one away
+(a yellow arrow in the gutter), Shift-F2 goes to the next in the file
+and Alt-F2 to the one before, round the file's end. Search > Bookmarks
+list shows those in every file. A red arrow is a breakpoint and a
+bookmark on one line. Both kinds move with their lines as you edit, stay
+when the file is closed, and are kept in DE.SES (see Options and
+colours) for next time. With line numbers off, a file with marks keeps a
+column for them.
+
 What F9 runs, for the file being edited:
 
   1. A command set in Project > Commands, until DE ends.
@@ -424,6 +446,14 @@ The Options menu has:
   Tab width                  How wide a tab character shows: 4 or 8.
   Auto-indent                Enter keeps the indentation.
   Suggestions as you type    The dimmed suggestion.
+  Mark the word's uses       With the cursor on a name, its other uses
+                             on the screen get a darker background.
+                             On at first; not on keywords, or in
+                             comments and strings.
+  Guide at column            Off, 72, 80, 100 or 120: a faint line at
+                             that column. Off at first.
+  Show tabs and line-end     A dim arrow for a tab, a dim dot for a
+  spaces                     space at a line's end. Off at first.
   Function hints             The signature of the call the cursor is
                              in, on the status line.
   Colours                    Follow DOSDev, Borland blue, Midnight,
@@ -445,9 +475,10 @@ Options are kept in DE.CFG, next to DE.EXE.
 
 In a project (a folder with project.ini), DE remembers the files you
 had open: when it ends, when you save all and when you build, it writes
-DE.SES in the project's folder, a short text file. Started there again
-with no file named, DE opens those files, each where its cursor was,
-the same one in front, and the two views if you had them. Started with
+DE.SES in the project's folder, a short text file, with your
+breakpoints and bookmarks too. Started there again with no file named,
+DE opens those files, each where its cursor was, the same one in front,
+and the two views if you had them. Started with
 a file named (DOSDev's F4 does this), it opens them too and then the
 one named, in front. A file that is gone is left out, and a DE.SES DE
 can't read is left alone. Reopen files off: DE neither reads nor writes
@@ -497,7 +528,10 @@ BIOS may add text modes of its own, which it lists: 80 by 60 (mode
 108h) and 132 columns by 25, 43, 50 and 60 rows (109h to 10Ch). DE
 offers only what the card says it can show. Save options keeps the
 size in DE.CFG (screen=132x43), and DE takes it at its next start if
-the display still offers it; if not, DE keeps the size DOS has. DOS
+the display still offers it; if not, DE keeps the size DOS has. With no
+size of DE's own, DE takes the one DOSDev asks for (DOSDev's setting);
+the first line of the list, DOSDev's setting or DOS's own size, forgets
+DE's own choice. DOS
 gets its own size back while a program you run has the screen, and
 when you leave DE, however you leave it.
 
@@ -524,6 +558,7 @@ Keys at a glance
   Ctrl-L Symbols    F12 Definition        Alt-Left Back
   Ctrl-Shift-F Find in files
   Ctrl-\ Split      Alt-F6 Other view
+  F5 Breakpoint     Ctrl-F2 Bookmark      Shift-F2/Alt-F2 Next/before
 
 Speed
 -----
@@ -544,7 +579,7 @@ the time each takes. A key held down repeats every 33 ms; anything
 under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.8.1 ok" and a line break in
+does at a start, puts it back, writes "DE 0.9 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 

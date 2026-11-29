@@ -17,7 +17,7 @@ DOSDev.
 
 `DE /CHECK FILE` is for a build to prove that the DE.EXE it made starts. It
 needs no keyboard. DE sets the screen up as at a normal start, puts it back,
-writes `DE 0.8.1 ok` and a line feed (not a carriage return) in FILE, and
+writes `DE 0.9 ok` and a line feed (not a carriage return) in FILE, and
 ends with exit code 0. If it cannot start, or cannot write FILE, it says why
 on the error output and ends with exit code 1. The number is DE's version.
 
@@ -31,6 +31,10 @@ DOSDev sets these in every DOSBox-X start:
   when it ends and while a program it runs has the screen. A value that is
   missing, or is not 96 hex digits, is not used.
 - `DOSDEV_THEME`: the name of DOSDev's theme. DE does not read it.
+- `DOSDEV_SCREEN`: the screen size DOSDev's user chose, as `COLSxROWS`
+  (`132x50`); absent for DOS's own size. DE 0.9 and later use it at the
+  start when `DE.CFG` has no `screen` of its own, and the display offers
+  it. Anything else in it is passed over.
 
 DE also reads `INCLUDE` and `DJDIR` to find headers for F12 on an
 `#include` line.
@@ -69,8 +73,8 @@ and `DJDIR\include`, in that order. Find in files leaves `LIBS` out.
 
 DE keeps its options in `DE.CFG`, in the folder `DE.EXE` is in. It is a text
 file of `key=value` lines: `numbers`, `spaces`, `indent`, `tab`,
-`autoindent`, `colours`, `suggest`, `fastkeys`, `hints`, `session`, `trim`
-and `screen` (the screen size, as `COLSxROWS`, such as `132x43`; only when
+`autoindent`, `colours`, `suggest`, `fastkeys`, `hints`, `session`, `trim`,
+`uses`, `guide`, `whitespace` and `screen` (the screen size, as `COLSxROWS`, such as `132x43`; only when
 one was chosen). DOSDev does not write it.
 
 ## DE.SES
@@ -78,7 +82,17 @@ one was chosen). DOSDev does not write it.
 In a project's folder, DE writes `DE.SES`: the files that were open, as
 `key = value` lines (DE.TXT, "Options and colours"). It is DE's own; `.SES`
 is not an extension DOSDev counts as a source, so it never makes a project
-look changed since its last build. DOSDev may leave it out of copies.
+look changed since its last build. DOSDev may leave it out of copies. It
+also holds the breakpoints and bookmarks (`breakpoint = FILE:LINE`).
+
+## DE.GDB
+
+Project > Debug writes `DE.GDB` in the project's folder when the debug
+command is GDB and breakpoints are set: GDB commands (`break NAME.C:LINE`
+lines, then `run`), its first line `# Written by DE ...`. DE runs the
+debug command with `-x DE.GDB` after its program's name, writes the file
+again each time, and removes one it wrote when there are no breakpoints.
+`.GDB` is not a source extension; DOSDev may leave it out of copies.
 
 ## Build interface
 

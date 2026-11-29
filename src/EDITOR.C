@@ -2074,10 +2074,10 @@ void ed_paint_view(Buffer *b, int is_active)
                     text(row, vx + 1, t, attr[a], g);
                 } else
                     fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
-                /* the mark cell, the gutter's last: a breakpoint's dot, a
+                /* the mark cell, the gutter's last: a breakpoint's square, a
                  * bookmark's arrow; both, the arrow in the breakpoint's red */
                 if (mk)
-                    put(row, vx + g, mk & MK_BOOK ? 0x10 : 0x07, attr[mk & MK_BREAK ? A_BREAK : A_BOOKMARK]);
+                    put(row, vx + g, mk & MK_BOOK ? 0x10 : 0xFE, attr[mk & MK_BREAK ? A_BREAK : A_BOOKMARK]);
             } else
                 fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
         }

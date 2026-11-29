@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9
+
+- Breakpoints: F5 (Project > Toggle breakpoint) on the cursor's line, a
+  red square in the gutter. Project > Debug, when the debug command is GDB,
+  writes them into `DE.GDB` in the project's folder (`break NAME.C:LINE`,
+  then `run`) and starts `GDB -x DE.GDB ...`, so GDB stops at the first.
+  Project > Breakpoints lists them (Enter, Del, Remove all). Other
+  debuggers start without them, and DE says so once.
+- Bookmarks: Ctrl-F2 sets one (a yellow arrow), Shift-F2 and Alt-F2 go
+  to the next and the one before, Search > Bookmarks list shows them all.
+  Breakpoints and bookmarks move with their lines, stay when a file is
+  closed, and are kept in `DE.SES`.
+- The word under the cursor: its other uses on the screen get a darker
+  background (Options > Mark the word's other uses, on).
+- Options > Guide at column (off, 72, 80, 100, 120) and Show tabs and
+  line-end spaces (off).
+- `DOSDEV_SCREEN=COLSxROWS`, set by DOSDev, is the screen size when
+  `DE.CFG` has none of its own; Options > Screen size's first line goes
+  back to it.
+
 ## 0.8.1
 
 - The mouse pointer shows in every screen size. The mouse driver draws

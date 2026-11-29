@@ -270,7 +270,8 @@ const char *marks_debug(const char *dir, const char *cmd, char *out, int size)
     fprintf(f, "# Written by DE for Project > Debug: its breakpoints. DE writes it again each time.\n");
     for (i = 0; i < nmarks; i++)
         if (marks[i].kind == MK_BREAK && marks[i].path[0])
-            fprintf(f, "break %s:%d\n", base_name(marks[i].path), marks[i].line + 1);
+            fprintf(f, "break %s:%d\n", base_name(marks[i].b && marks[i].b->path[0] ? marks[i].b->path : marks[i].path),
+                    marks[i].line + 1);
     fprintf(f, "run\n");
     fclose(f);
     while (*cmd == ' ')
@@ -308,9 +309,10 @@ static void list_item(int i, char *tag, char *text, int size, int *role)
         return;
     }
     m = &marks[shown[i]];
-    strcpy(tag, list_kind == MK_BREAK ? "\x07" : "\x10");
-    if (m->b && m->line < m->b->n)
-        snprintf(text, size, "%-12.12s %5d  %.50s", base_name(m->path[0] ? m->path : "UNTITLED"), m->line + 1, m->b->ln[m->line].s);
+    strcpy(tag, list_kind == MK_BREAK ? "\xFE" : "\x10");
+    if (m->b && m->line < m->b->n)                 /* (the name as it was opened: DOS's full paths are lower case) */
+        snprintf(text, size, "%-12.12s %5d  %.50s", m->b->path[0] ? base_name(m->b->path) : "UNTITLED", m->line + 1,
+                 m->b->ln[m->line].s);
     else
         snprintf(text, size, "%-12.12s %5d  (not open)", base_name(m->path), m->line + 1);
 }
