@@ -1,6 +1,7 @@
 /* DE - the screen: a buffer of cells drawn into, then shown at once, and
  * the colour themes. A cell is a character and its colour (an attribute:
  * foreground + background * 16), as in the PC's text-mode video memory. */
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include "DE.H"
@@ -166,6 +167,35 @@ int scr_size(int rows, int cols)
             return r ? -1 : 0;
         }
     return -1;
+}
+
+/* DOSDev says the screen size it wants in DOSDEV_SCREEN, as COLSxROWS
+ * (132x50). Only that, with sensible numbers: anything else is not. */
+int dosdev_screen(int *rows, int *cols)
+{
+    const char *s = getenv("DOSDEV_SCREEN");
+    char *e;
+    long c, r;
+    if (!s || !isdigit((unsigned char)s[0]))
+        return 0;
+    c = strtol(s, &e, 10);
+    if ((*e != 'x' && *e != 'X') || !isdigit((unsigned char)e[1]))
+        return 0;
+    r = strtol(e + 1, &e, 10);
+    if (*e || c < 40 || c > 200 || r < 20 || r > 100)
+        return 0;
+    *rows = (int)r;
+    *cols = (int)c;
+    return 1;
+}
+
+/* At the start, after DE.CFG: a size chosen in DE wins; else DOSDev's,
+ * if the display offers it; else DOS's stays. Quietly either way. */
+void scr_default(void)
+{
+    int r, c;
+    if (!opt_cols && dosdev_screen(&r, &c) && (r != SR || c != SC))
+        scr_size(r, c);
 }
 
 /* The platform may give the screen back another size (a size change that

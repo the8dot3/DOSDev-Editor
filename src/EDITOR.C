@@ -9,6 +9,7 @@
 Buffer *files[MAXFILES];
 int nfiles, cur, running = 1, overwrite;
 int opt_numbers = 1, opt_spaces = 1, opt_indent = 4, opt_tab = 8, opt_auto = 1, opt_fastkeys = 1, opt_trim;
+int opt_uses = 1, opt_guide, opt_ws;   /* the word's other uses; the guide's column (0: none); tabs and spaces shown */
 
 static char msg[160];
 static int msg_err;
@@ -1477,6 +1478,9 @@ void ed_command(int cmd)
     case C_HINTS: opt_hints = !opt_hints; break;
     case C_SESSION: opt_session = !opt_session; break;
     case C_TRIM: opt_trim = !opt_trim; break;
+    case C_USES: opt_uses = !opt_uses; break;
+    case C_GUIDE: opt_guide = opt_guide == 0 ? 72 : opt_guide == 72 ? 80 : opt_guide == 80 ? 100 : opt_guide == 100 ? 120 : 0; break;
+    case C_WS: opt_ws = !opt_ws; break;
     case C_OTHERVIEW:
         if (split)
             view_other();
@@ -1708,7 +1712,107 @@ void ed_key(int k)
 
 static unsigned char *roles;
 static int rolecap;
+
+/* ---- the word under the cursor, and its other uses ------------------------------
+ * Found once a paint, from the active view's cursor, and only worked out
+ * again when the cursor or its line changed. Not a keyword or one of the
+ * language's own names, not in a comment or a string, two letters or
+ * more. Its hash is in the row cache's key, so a line is drawn again only
+ * when the word changes. */
+static char use_word[40];
+static int use_len;
+static unsigned use_hash;
+
+static void find_use_word(Buffer *b)
+{
+    static const Buffer *seen_b;
+    static int seen_cy = -1, seen_cx = -1, seen_lang;
+    static unsigned seen_stamp;
+    const Line *L = &b->ln[b->cy];
+    const char *lists[4];
+    int s = b->cx, e = b->cx, n, i, r;
+    if (b == seen_b && b->cy == seen_cy && b->cx == seen_cx && L->stamp == seen_stamp && b->lang == seen_lang)
+        return;                          /* nothing moved: the same word */
+    seen_b = b;
+    seen_cy = b->cy;
+    seen_cx = b->cx;
+    seen_stamp = L->stamp;
+    seen_lang = b->lang;
+    use_len = 0;
+    use_hash = 0;
+    if (b->lang == L_TEXT)
+        return;
+    while (s > 0 && is_word_char(b->lang, (unsigned char)L->s[s - 1]))
+        s--;
+    while (e < L->len && is_word_char(b->lang, (unsigned char)L->s[e]))
+        e++;
+    if (e - s < 2 || e - s >= (int)sizeof use_word || isdigit((unsigned char)L->s[s]))
+        return;
+    if (rolecap < L->len + 1) {
+        rolecap = L->len + 256;
+        roles = xrealloc(roles, rolecap);
+    }
+    buf_state(b, b->cy);
+    syn_line(b->lang, L->s, L->len, b->hs[b->cy], roles);
+    r = roles[s];
+    if (r != A_TEXT && r != A_FUNCTION && r != A_CONSTANT && r != A_TYPE)
+        return;                          /* a keyword, a comment, a string ... */
+    memcpy(use_word, L->s + s, e - s);
+    use_word[e - s] = 0;
+    n = lang_lists(b->lang, lists);
+    for (i = 0; i < n; i++) {
+        const char *p = lists[i];
+        while ((p = strstr(p, use_word)) != NULL) {
+            if (p[-1] == ' ' && p[e - s] == ' ')
+                return;                  /* int, NULL ...: the language's own */
+            p++;
+        }
+    }
+    use_len = e - s;
+    for (i = 0; i < use_len; i++)
+        use_hash = use_hash * 31 + (unsigned char)use_word[i];
+    if (!use_hash)
+        use_hash = 1;
+}
+
+/* The bytes of line L that are a use of the word, in code: 1 in mark[]. */
+static int uses_on(const Buffer *b, const Line *L, unsigned char *mark)
+{
+    int i, any = 0;
+    const char *p = L->s;
+    if (!use_len)
+        return 0;
+    memset(mark, 0, L->len);
+    while ((p = strstr(p, use_word)) != NULL) {
+        i = (int)(p - L->s);
+        if ((i == 0 || !is_word_char(b->lang, (unsigned char)p[-1])) && !is_word_char(b->lang, (unsigned char)p[use_len])
+            && roles[i] != A_COMMENT && roles[i] != A_STRING && roles[i] != A_ESCAPE) {
+            memset(mark + i, 1, use_len);
+            any = 1;
+        }
+        p += use_len;
+    }
+    return any;
+}
 static int painting_active = 1;          /* the view being drawn is the one typed in */
+
+/* Options > Guide at column: the cell at that column of a line, from
+ * text column `left` in tw cells at tx. Where the line (len columns
+ * wide) is shorter, a dim bar; where it reaches it, the mark's background
+ * under its text. */
+static void guide(int row, int tx, int tw, int left, int len)
+{
+    int x = opt_guide - 1, at;
+    unsigned short *p;
+    if (!opt_guide || x < left || x >= left + tw)
+        return;
+    at = row * SC + tx + x - left;
+    p = &scr[at];
+    if (x >= len)
+        *p = (unsigned short)(0xB3 | attr[A_GUIDE] << 8);
+    else
+        *p = (unsigned short)((*p & 0x0FFF) | (attr[A_USES] & 0xF0) << 8);
+}
 
 static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl1, int sc1, int sl2, int sc2,
                       int bl, int bc, int ml, int mc)
@@ -1721,10 +1825,20 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
         rolecap = L->len + 256;
         roles = xrealloc(roles, rolecap);
     }
+    static unsigned char *mark;
+    static int markcap;
+    int any, trail = L->len;
     syn_line(b->lang, L->s, L->len, b->hs[l], roles);
+    if (markcap < L->len + 1) {
+        markcap = L->len + 256;
+        mark = xrealloc(mark, markcap);
+    }
+    any = opt_uses && uses_on(b, L, mark);
+    while (trail > 0 && (L->s[trail - 1] == ' ' || L->s[trail - 1] == '\t'))
+        trail--;                         /* where the spaces at the end begin */
     fill(row, tx, 1, tw, ' ', attr[A_TEXT]);
     for (i = 0; i <= L->len && x < b->left + tw; i++) {
-        int ch, w = 1, a;
+        int ch, w = 1, a, first = ' ';
         if (g && i == b->cx)
             for (k = 0; g[k]; k++, x++)          /* the suggestion, dimmed */
                 if (x >= b->left && x < b->left + tw)
@@ -1733,19 +1847,28 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
             break;
         ch = (unsigned char)L->s[i];
         a = attr[roles[i]];
+        if (any && mark[i])
+            a = (a & 0x0F) | (attr[A_USES] & 0xF0);   /* a use of the word: its colour, on the mark's background */
         if (ch == '\t') {
             w = next_x(x, '\t') - x;
             ch = ' ';
+            if (opt_ws)
+                first = 0x1A;            /* Options > Show tabs: an arrow in its first cell */
         } else if (ch == 0)
             ch = ' ';
+        else if (ch == ' ' && i >= trail && opt_ws)
+            first = ch = 0xFA;           /* ... and a dot for a space at the line's end */
+        if (first != ' ' && (a & 0xF0) == (attr[A_TEXT] & 0xF0))
+            a = (attr[A_GUIDE] & 0x0F) | (a & 0xF0);
         if (sel && (l > sl1 || (l == sl1 && i >= sc1)) && (l < sl2 || (l == sl2 && i < sc2)))
             a = attr[A_SELECT];
         if ((l == bl && i == bc) || (l == ml && i == mc))
             a = attr[A_MATCH];
         for (k = 0; k < w; k++, x++)
             if (x >= b->left && x < b->left + tw)
-                rp[x - b->left] = (unsigned short)(ch | a << 8);
+                rp[x - b->left] = (unsigned short)((k == 0 && first != ' ' ? first : ch) | a << 8);
     }
+    guide(row, tx, tw, b->left, x);
     /* The line break of a selected line shows as one selected cell. */
     if (sel && l >= sl1 && l < sl2 && x >= b->left && x < b->left + tw)
         put(row, tx + x - b->left, ' ', attr[A_SELECT]);
@@ -1760,7 +1883,7 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
  * by stamp; a line in another's slot just pushes it out. */
 #define SLOTS 256
 #define COLS 132
-typedef struct { const Buffer *b; unsigned stamp; int ok, hs, lang, left, tx, tw, tab, theme, s1, s2, nl, m1, m2; } LineKey;
+typedef struct { const Buffer *b; unsigned stamp, uses; int ok, hs, lang, left, tx, tw, tab, theme, s1, s2, nl, m1, m2, guide, ws; } LineKey;
 static LineKey slot_key[SLOTS];
 static unsigned short slot_cells[SLOTS][COLS];
 static int no_cache;
@@ -1790,6 +1913,9 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
     }
     k.m1 = l == bl ? bc : -1;
     k.m2 = l == ml ? mc : -1;
+    k.uses = opt_uses ? use_hash : 0;
+    k.guide = opt_guide;
+    k.ws = opt_ws;
     if (no_cache || tx + tw > COLS || (painting_active && l == b->cy && sug_ghost(b, NULL))) {
         draw_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
         return;                          /* (the ghost isn't kept) */
@@ -1893,6 +2019,8 @@ void ed_paint(void)
     scr_sync();                 /* (a program, Alt-F5 or a failed size change may have changed it) */
     sug_refresh();
     menu_bar();
+    if (opt_uses)
+        find_use_word(B);
     view_paint();               /* calls ed_paint_view for each view */
     status_line();
 }
@@ -1955,8 +2083,10 @@ void ed_paint_view(Buffer *b, int is_active)
         }
         if (l < b->n)
             cached_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
-        else
+        else {
             fill(row, tx, 1, tw, ' ', attr[A_TEXT]);
+            guide(row, tx, tw, b->left, 0);
+        }
     }
     scrollbar(b, th);
     painting_active = 1;

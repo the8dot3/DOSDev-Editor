@@ -333,6 +333,12 @@ static int size_own(void)
     return -1;
 }
 
+void plat_dos_size(int *r, int *c)
+{
+    *r = dos_rows;
+    *c = dos_cols;
+}
+
 int plat_sizes(ScreenSize *out, int max)
 {
     int i;

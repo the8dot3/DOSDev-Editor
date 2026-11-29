@@ -70,6 +70,7 @@ int  plat_mtime(const char *path, long *out);
 typedef struct { int rows, cols; char how[40]; } ScreenSize;
 int  plat_sizes(ScreenSize *out, int max);
 int  plat_set_size(int rows, int cols);
+void plat_dos_size(int *rows, int *cols);   /* the size DOS had when DE started */
 
 /* ---- memory ------------------------------------------------------------- */
 void *xrealloc(void *p, size_t n);
@@ -94,6 +95,8 @@ void theme_set(int t);
 void theme_done(void);             /* before DE ends: the colours DE found */
 extern int opt_rows, opt_cols;     /* the screen size chosen in Options; 0: DOS's */
 int  scr_size(int rows, int cols); /* change to it, if the display can: 0 done */
+int  dosdev_screen(int *rows, int *cols);   /* DOSDEV_SCREEN=COLSxROWS: 1 if DOSDev says a size */
+void scr_default(void);            /* at the start: DOSDev's size, unless DE.CFG has one */
 
 extern int SR, SC;                 /* screen rows and columns */
 extern unsigned short *scr;        /* what's drawn, shown by show() */
@@ -340,6 +343,7 @@ void session_start(const char *named);   /* find and load, at DE's start */
 extern Buffer *files[MAXFILES];
 extern int nfiles, cur, running, overwrite;
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
+extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);
@@ -383,7 +387,7 @@ enum {
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
-    C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS,
+    C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 

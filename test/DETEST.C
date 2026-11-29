@@ -158,6 +158,7 @@ static void fresh(void)
     opt_tab = 8;
     opt_auto = 1;
     opt_suggest = 1;
+    opt_uses = 0;                /* (colour checks look at the colours alone; its own tests turn it on) */
     overwrite = 0;
     t_shift = 0;
     ed_new();
@@ -422,7 +423,7 @@ static void test_menus_dialogs_files(void)
     CHECK("Alt-O, Enter: the first option (line numbers) turns off", opt_numbers == 0);
     keys(2, DK_F10, DK_RIGHT);
     keys(4, DK_RIGHT, DK_RIGHT, DK_RIGHT, DK_RIGHT);
-    keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);
+    keys(10, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);
     keys(1, DK_ENTER);
     run();
     CHECK("F10, arrows, Enter: the colours change", theme == 1);
@@ -965,7 +966,7 @@ static void test_speed(void)
     CHECK("Options: fast key repeat, off", !opt_fastkeys && t_repeat == 0);
     keys(1, KM_ALT | 'O');
     run();
-    CHECK("...the menu says so", t_snapped && strstr(snap_row(11), "[ ] Fast key repeat"));
+    CHECK("...the menu says so", t_snapped && strstr(snap_row(14), "[ ] Fast key repeat"));
     keys(1, KM_ALT | 'O');
     key('k');
     run();
@@ -1750,7 +1751,7 @@ static void test_cpp_build(void)
         /* (where the header would be depends on the folder the tests run in,
          * so what is checked is where F8 goes next: on from that note) */
         keys(2, DK_F7, DK_HOME);
-        keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
+            keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
         keys(1, DK_F8);
         run();
         CHECK("...and Enter still goes to one: F8 then goes on from it, to BAD.CPP 7:17", strstr(files[cur]->path, "BAD.CPP")
@@ -2391,7 +2392,7 @@ static void test_screen_sizes(void)
     CHECK("Options > Screen size lists what the display offers, the size now marked", t_snapped && snap_has("80 columns, 25 rows")
           && snap_has("132 columns, 60 rows") && snap_has("VESA 10Bh") && snap_has("now"));
     keys(2, KM_ALT | 'O', 'z');
-    keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
+    keys(8, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
     run();
     CHECK("...picking 132 x 50 makes the screen that size", SR == 50 && SC == 132 && t_rows == 50 && t_cols == 132 && t_size_sets == 1
           && opt_rows == 50 && opt_cols == 132);
@@ -3257,6 +3258,152 @@ static void test_marks(void)
     fresh();
 }
 
+/* ---- the word's other uses, the column guide, tabs and spaces ------------------- */
+
+
+static int marked(int r, int c) { return (attr_at(r, c) & 0xF0) == (attr[A_USES] & 0xF0); }
+
+static void test_uses_and_guide(void)
+{
+    static char longl[200];
+    int r, c, i, tx;
+    puts("The word's other uses; the column guide; tabs and spaces");
+    fresh();
+    opt_uses = 1;
+    write_file("USES.C", "int count = 0;\nvoid add(int n)\n{\n    count += n;   /* count */\n    printf(\"count\");\n    recount(n);\n}\n", -1);
+    ed_open(path("USES.C"), 4);
+    files[cur]->cx = 6;                      /* in count, line 4 */
+    run();
+    r = 2;
+    CHECK("the cursor on count: count's uses in code are marked, keeping their colours", marked(r, col_of(r, "count"))
+          && marked(r, col_of(r, "count") + 4) && marked(r + 3, col_of(r + 3, "count"))
+          && (attr_at(r, col_of(r, "count")) & 0x0F) == (attr[A_TEXT] & 0x0F));
+    CHECK("...not in a comment or a string, nor inside another word", !marked(r + 3, col_of(r + 3, "count */"))
+          && !marked(r + 4, col_of(r + 4, "count\"")) && !marked(r + 5, col_of(r + 5, "count")));
+    CHECK("...and nothing else is", !marked(r, col_of(r, "int")) && !marked(r + 3, col_of(r + 3, "n;")));
+    CHECK("...drawn the same with no row cache", ed_paint_check());
+    files[cur]->cy = 1;
+    files[cur]->cx = 1;                      /* on int: a type */
+    run();
+    CHECK("on a keyword or type: nothing marked", !marked(r, col_of(r, "count")) && ed_paint_check());
+    files[cur]->cy = 3;
+    files[cur]->cx = 13;                     /* on n: one letter */
+    run();
+    CHECK("on a one-letter name: nothing", !marked(r + 1, col_of(r + 1, "n)")));
+    files[cur]->cy = 3;
+    files[cur]->cx = 23;                     /* in the comment's count */
+    run();
+    CHECK("in a comment: nothing", !marked(r, col_of(r, "count")));
+    files[cur]->cy = 3;
+    files[cur]->cx = 6;
+    opt_uses = 0;
+    run();
+    CHECK("Options: off, nothing", !marked(r, col_of(r, "count")) && ed_paint_check());
+    opt_uses = 1;
+
+    /* the guide */
+    scr_size(43, 132);
+    memset(longl, 'x', 100);
+    strcpy(longl + 100, "\nshort\n\tb  \n");
+    write_file("GUIDE.C", longl, -1);
+    ed_open(path("GUIDE.C"), 0);
+    opt_guide = 80;
+    run();
+    tx = 1 + 4;
+    CHECK("guide at 80: a bar where the line is shorter", scr_ch(3, tx + 79) == 0xB3 && attr_at(3, tx + 79) == attr[A_GUIDE]);
+    CHECK("...the mark's background where it is longer, the text kept", scr_ch(2, tx + 79) == 'x' && marked(2, tx + 79)
+          && !marked(2, tx + 78));
+    CHECK("...and past the end of the file", scr_ch(10, tx + 79) == 0xB3);
+    files[cur]->left = 10;
+    run();
+    CHECK("scrolled 10 columns: the guide moves with the text", scr_ch(3, tx + 69) == 0xB3 && ed_paint_check());
+    files[cur]->left = 0;
+    keys(1, KM_CTRL | '\\');
+    opt_guide = 40;
+    run();
+    c = 66 + 1 + 4;
+    CHECK("in both views of a split (at 40, which they both reach)", scr_ch(3, c + 39) == 0xB3 && scr_ch(3, tx + 39) == 0xB3
+          && ed_paint_check());
+    opt_guide = 80;
+    keys(1, KM_CTRL | '\\');
+    run();
+    opt_guide = 0;
+    run();
+    CHECK("off: no bar", scr_ch(3, tx + 79) != 0xB3);
+    /* tabs and spaces */
+    opt_ws = 1;
+    run();
+    CHECK("tabs and line-end spaces shown: an arrow, and dots", scr_ch(4, tx) == 0x1A && scr_ch(4, tx + 9) == 0xFA
+          && scr_ch(4, tx + 10) == 0xFA && scr_ch(4, tx + 8) == 'b' && attr_at(4, tx) == ((attr[A_GUIDE] & 0x0F) | (attr[A_TEXT] & 0xF0)));
+    CHECK("...the same with no row cache", ed_paint_check());
+    opt_ws = 0;
+    run();
+    CHECK("...and gone when off", scr_ch(4, tx) == ' ' && scr_ch(4, tx + 9) == ' ');
+    i = 0;
+    (void)i;
+    scr_size(25, 80);
+    fresh();
+}
+
+/* ---- DOSDEV_SCREEN ------------------------------------------------------------------- */
+
+static void test_dosdev_screen(void)
+{
+    static const char *const bad[] = { "132x43x", "abc", "99999x99999", "-5x10", "132x", "x43", " 132x43", "132x43 ", "0x0", "", 0 };
+    FILE *f;
+    int i, ok = 1;
+    puts("DOSDEV_SCREEN: DOSDev's screen size");
+    fresh();
+    scr_size(25, 80);
+    opt_rows = opt_cols = 0;
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    scr_default();
+    CHECK("no size of DE's own: DOSDev's is used", SR == 43 && SC == 132 && opt_cols == 0);
+    scr_size(25, 80);
+    f = fopen(cfg_path, "w");
+    fputs("screen=80x50\n", f);
+    fclose(f);
+    config_load();
+    scr_default();
+    CHECK("DE.CFG's own size wins", SR == 50 && SC == 80 && opt_cols == 80);
+    remove(cfg_path);
+    opt_rows = opt_cols = 0;
+    scr_size(25, 80);
+    setenv("DOSDEV_SCREEN", "100x40", 1);
+    scr_default();
+    CHECK("a size the display does not offer: DOS's stays", SR == 25 && SC == 80);
+    for (i = 0; bad[i]; i++) {
+        setenv("DOSDEV_SCREEN", bad[i], 1);
+        scr_default();
+        if (SR != 25 || SC != 80) {
+            printf("        [%s] was taken\n", bad[i]);
+            ok = 0;
+            scr_size(25, 80);
+        }
+    }
+    CHECK("values that are not COLSxROWS are passed over, silently", ok && !strstr(row_text(24), "can't"));
+    setenv("DOSDEV_SCREEN", "132x50", 1);
+    keys(2, KM_ALT | 'O', 'z');
+    run();
+    CHECK("Options > Screen size starts with DOSDev's setting", t_snapped && snap_has("DOSDev's setting (132x50)"));
+    scr_size(43, 80);
+    opt_rows = 43;
+    opt_cols = 80;
+    keys(2, KM_ALT | 'O', 'z');
+    keys(2, KM_CTRL | DK_HOME, DK_ENTER);
+    run();
+    CHECK("...which forgets DE's own and takes DOSDev's", opt_cols == 0 && SR == 50 && SC == 132);
+    unsetenv("DOSDEV_SCREEN");
+    keys(2, KM_ALT | 'O', 'z');
+    run();
+    CHECK("with no DOSDEV_SCREEN it is DOS's own size", t_snapped && snap_has("DOS's own size (80x25)"));
+    keys(2, KM_ALT | 'O', 'z');
+    keys(2, KM_CTRL | DK_HOME, DK_ENTER);
+    run();
+    CHECK("...and goes back to it", opt_cols == 0 && SR == 25 && SC == 80);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3332,6 +3479,8 @@ int main(int argc, char **argv)
     test_size_failures();
     test_pointer();
     test_marks();
+    test_uses_and_guide();
+    test_dosdev_screen();
     test_check_switch();
     test_random();
     test_raw_table_full();

@@ -74,6 +74,9 @@ int config_load(void)
         else if (!strcmp(line, "hints")) opt_hints = v != 0;
         else if (!strcmp(line, "session")) opt_session = v != 0;
         else if (!strcmp(line, "trim")) opt_trim = v != 0;
+        else if (!strcmp(line, "uses")) opt_uses = v != 0;
+        else if (!strcmp(line, "guide") && (v == 0 || v == 72 || v == 80 || v == 100 || v == 120)) opt_guide = v;
+        else if (!strcmp(line, "whitespace")) opt_ws = v != 0;
         else if (!strcmp(line, "screen") && sscanf(eq + 1, "%dx%d", &cols, &rows) == 2) {
             opt_cols = cols;                /* kept, and saved again, even when not offered here */
             opt_rows = rows;
@@ -98,7 +101,8 @@ int config_save(void)
         return -1;
     fprintf(f, "numbers=%d\nspaces=%d\nindent=%d\ntab=%d\nautoindent=%d\ncolours=%s\nsuggest=%d\nfastkeys=%d\n",
             opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, theme_id[theme], opt_suggest, opt_fastkeys);
-    fprintf(f, "hints=%d\nsession=%d\ntrim=%d\n", opt_hints, opt_session, opt_trim);
+    fprintf(f, "hints=%d\nsession=%d\ntrim=%d\nuses=%d\nguide=%d\nwhitespace=%d\n", opt_hints, opt_session, opt_trim,
+            opt_uses, opt_guide, opt_ws);
     if (opt_cols)
         fprintf(f, "screen=%dx%d\n", opt_cols, opt_rows);
     return fclose(f) ? -1 : 0;
@@ -179,6 +183,7 @@ int main(int argc, char **argv)
     theme_set(0);
     find_config(argc > 0 ? argv[0] : "DE.EXE");
     config_load();
+    scr_default();                       /* DOSDEV_SCREEN, when DE.CFG chose no size */
     plat_repeat(opt_fastkeys);
     ed_init();
     if (argc == 3 && is_opt(argv[1], "speed"))

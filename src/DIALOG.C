@@ -52,7 +52,7 @@ static const Item m_window[] = {
 };
 static const Item m_options[] = {
     { "", "", C_NUMBERS }, { "", "", C_SPACES }, { "", "", C_INDENTSIZE }, { "", "", C_TABSIZE },
-    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_HINTS }, { "", "", C_THEME }, { "", "", C_SCREENSIZE }, { "", "", C_FASTKEYS }, { "", "", C_SESSION }, { "", "", C_TRIM }, SEP,
+    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_HINTS }, { "", "", C_USES }, { "", "", C_GUIDE }, { "", "", C_WS }, { "", "", C_THEME }, { "", "", C_SCREENSIZE }, { "", "", C_FASTKEYS }, { "", "", C_SESSION }, { "", "", C_TRIM }, SEP,
     { "Sa~v~e options", "", C_SAVEOPTS }, END
 };
 static const Item m_help[] = {
@@ -88,6 +88,14 @@ static int build(int m, Item *out)
             case C_THEME: sprintf(dyn[n], "~C~olours: %s", theme_name[theme]); break;
             case C_TRIM: sprintf(dyn[n], "[%c] Tri~m~ line ends on save", opt_trim ? 'x' : ' '); break;
             case C_SESSION: sprintf(dyn[n], "[%c] ~R~eopen files", opt_session ? 'x' : ' '); break;
+            case C_USES: sprintf(dyn[n], "[%c] Mark the ~w~ord's other uses", opt_uses ? 'x' : ' '); break;
+            case C_GUIDE:
+                if (opt_guide)
+                    sprintf(dyn[n], "Guide at col~u~mn: %d", opt_guide);
+                else
+                    strcpy(dyn[n], "Guide at col~u~mn: off");
+                break;
+            case C_WS: sprintf(dyn[n], "[%c] Show tabs and lin~e~-end spaces", opt_ws ? 'x' : ' '); break;
             case C_HINTS: sprintf(dyn[n], "[%c] Function ~h~ints", opt_hints ? 'x' : ' '); break;
             case C_SPLIT: strcpy(dyn[n], split ? "Un~s~plit" : "~S~plit"); break;
             case C_SCREENSIZE: sprintf(dyn[n], "Screen si~z~e: %dx%d", SC, SR); break;
@@ -743,39 +751,77 @@ int pick_run(const Pick *p, int sel)
 static ScreenSize sizes[16];
 static int nsizes;
 
+/* Line 0 is "DOSDev's setting" (or DOS's own size): no size of DE's own.
+ * The display's sizes follow. */
 static int size_count(const char *filter)
 {
     (void)filter;
-    return nsizes = plat_sizes(sizes, 16);
+    nsizes = plat_sizes(sizes, 16);
+    return nsizes + 1;
+}
+
+/* What line 0 stands for: DOSDev's size if it says one the display
+ * offers, else DOS's own. */
+static void size_default(int *r, int *c)
+{
+    int i;
+    if (dosdev_screen(r, c))
+        for (i = 0; i < nsizes; i++)
+            if (sizes[i].rows == *r && sizes[i].cols == *c)
+                return;
+    plat_dos_size(r, c);
 }
 
 static void size_item(int i, char *tag, char *t, int size, int *role)
 {
-    strcpy(tag, sizes[i].rows == SR && sizes[i].cols == SC ? "now" : "");
+    int r, c;
     *role = A_HELPHEAD;
+    if (i == 0) {
+        strcpy(tag, opt_cols ? "" : "now");
+        if (dosdev_screen(&r, &c))
+            snprintf(t, size, "DOSDev's setting (%dx%d)", c, r);
+        else {
+            plat_dos_size(&r, &c);
+            snprintf(t, size, "DOS's own size (%dx%d)", c, r);
+        }
+        return;
+    }
+    i--;
+    strcpy(tag, opt_cols && sizes[i].rows == SR && sizes[i].cols == SC ? "now" : "");
     snprintf(t, size, "%3d columns, %2d rows    %s", sizes[i].cols, sizes[i].rows, sizes[i].how);
 }
 
 static const char *size_info(int i)
 {
     static char t[80];
-    snprintf(t, sizeof t, "%d characters on the screen at once", sizes[i].rows * sizes[i].cols);
+    if (i == 0)
+        return "No size of DE's own: the one DOSDev asks for, or DOS's";
+    snprintf(t, sizeof t, "%d characters on the screen at once", sizes[i - 1].rows * sizes[i - 1].cols);
     return t;
 }
 
-/* Options > Screen size: the text screens this display can show. The one
- * picked is kept for Save options. */
+/* Options > Screen size: DOSDev's (or DOS's) size, then the text screens
+ * this display can show. The one picked is kept for Save options. */
 void size_box(void)
 {
-    static const Pick p = { "Screen size", " Enter Use it   Esc Cancel ", size_count, size_item, size_info, 0 };
-    int i, now = 0;
+    static const Pick p = { "Screen size", " Enter Use it   Esc Cancel ", size_count, size_item, size_info, 0, NULL };
+    int i, now = 0, r, c;
     size_count("");
     for (i = 0; i < nsizes; i++)
-        if (sizes[i].rows == SR && sizes[i].cols == SC)
-            now = i;
+        if (opt_cols && sizes[i].rows == SR && sizes[i].cols == SC)
+            now = i + 1;
     i = pick_run(&p, now);
-    if (i < 0 || i >= nsizes)
+    if (i < 0 || i > nsizes)
         return;
+    if (i == 0) {
+        opt_rows = opt_cols = 0;           /* Save options writes no screen= now */
+        size_default(&r, &c);
+        if (r != SR || c != SC)
+            scr_size(r, c);
+        ed_message(0, "The screen is %d by %d: no size of DE's own.", SC, SR);
+        return;
+    }
+    i--;
     if (sizes[i].rows == SR && sizes[i].cols == SC) {
         opt_rows = SR;
         opt_cols = SC;

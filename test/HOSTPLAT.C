@@ -97,6 +97,12 @@ int plat_sizes(ScreenSize *out, int max)
     return i;
 }
 
+void plat_dos_size(int *rows, int *cols)
+{
+    *rows = 25;                        /* the stand-in's DOS: 80 by 25 */
+    *cols = 80;
+}
+
 int plat_set_size(int rows, int cols)
 {
     int i;
