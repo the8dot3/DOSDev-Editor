@@ -1,6 +1,12 @@
 /* DE - the DOS side, for DJGPP: the text screen, the keyboard and the mouse,
  * through the PC BIOS (interrupts 10h and 16h) and the mouse driver (33h).
- * Everything else in DE is plain C.
+ * Everything else in DE is plain C. Also DOS's critical errors, and
+ * running another program.
+ *
+ * Much of this file is shared with TKDOS.C of TK, the DOSDev Toolkit,
+ * which began from it: the same code under TK's names. TK has fixed
+ * things since, and DE 0.9.1 took the fixes back; test/tkcheck.sh
+ * compares the two (make test TK=<TK's folder>). See README.md.
  *
  * Each BIOS or mouse call from protected mode is a trip to real mode and
  * back, which costs far more than the call itself, under DOSBox-X most of
@@ -29,7 +35,10 @@ static unsigned short user[MAXCELLS];  /* the DOS screen: as DE found it, or as 
 static int user_rows, user_cols, user_ok;
 static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
-static int crow = -1, ccol = -1, repeat_set, mode;
+static int crow = -1, ccol = -1, repeat_set;
+static int mode;                       /* the BIOS video mode DE found, and keeps */
+static int vga;                        /* 8 a colour VGA, 7 a mono one (INT 10h AX=1A00h), else 0 */
+static int dac_reset;                  /* DE set a mode, which put the BIOS's colours in the DAC */
 static int prow = -1, pcol = -1;       /* where the mouse was last said to be, for DE's pointer */
 static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
 static int have_screen;                /* DE has the screen (take_screen), not DOS */
@@ -38,9 +47,10 @@ static int have_screen;                /* DE has the screen (take_screen), not D
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
 #define BIOS_KBD_HEAD 0x41A            /* the keyboard buffer: the next key */
 #define BIOS_KBD_TAIL 0x41C            /* ... and where the next one goes */
+#define BIOS_BREAK    0x471            /* bit 7: Ctrl+Break was pressed */
 #define BIOS_TICKS    0x46C            /* timer ticks, 18.2 a second */
 #define BIOS_MODE     0x449            /* the video mode */
-#define BIOS_FONT     0x485            /* the character height, in scan lines */
+#define BIOS_POINTS   0x485            /* the character height, in rows of dots */
 
 static void bios(int vec, __dpmi_regs *r)
 {
@@ -133,7 +143,8 @@ static void dac_set(int reg, int red, int green, int blue)
     bios(0x10, &r);
 }
 
-/* DE's colours on the screen (on), or the ones it found (off). */
+/* DE's colours on the screen (on), or the ones it found (off): also after
+ * DE set a mode, which gives the DAC the BIOS's colours. */
 static void pal_show(int on)
 {
     int i;
@@ -143,10 +154,10 @@ static void pal_show(int on)
         for (i = 0; i < 16; i++)
             dac_set(pal_dac[i], pal_want[3 * i] >> 2, pal_want[3 * i + 1] >> 2, pal_want[3 * i + 2] >> 2);
         pal_shown = 1;
-    } else if (pal_shown) {
+    } else if (!on && (pal_shown || dac_reset) && pal_known) {
         for (i = 0; i < 16; i++)
             dac_set(pal_dac[i], pal_found[3 * i], pal_found[3 * i + 1], pal_found[3 * i + 2]);
-        pal_shown = 0;
+        pal_shown = dac_reset = 0;
     }
 }
 
@@ -174,13 +185,14 @@ static int changed;                    /* the card is in DE's mode, not DOS's */
 static ScreenSize found[12];
 static int found_mode[12], nfound = -1;   /* 3: VGA's, 100h and up: VESA's, -1: DOS's own */
 
-static int is_vga(void)
+/* A VGA? INT 10h AX=1A00h answers AL=1Ah, and the display in BL. */
+static int find_vga(void)
 {
     __dpmi_regs r;
     memset(&r, 0, sizeof r);
-    r.x.ax = 0x1A00;                   /* the display: 7 or 8 is a VGA */
+    r.x.ax = 0x1A00;
     bios(0x10, &r);
-    return r.h.al == 0x1A && (r.h.bl == 7 || r.h.bl == 8);
+    return r.h.al == 0x1A && (r.h.bl == 7 || r.h.bl == 8) ? r.h.bl : 0;
 }
 
 /* A VGA text mode: so many scan lines, then a font of 8, 14 or 16 lines. */
@@ -210,7 +222,7 @@ static int vesa_set(int vmode)
     return r.x.ax == 0x004F;
 }
 
-static int vesa_now(void)              /* the VESA mode now, or 0 */
+static int vesa_now(void)             /* the VESA mode now, or 0 */
 {
     __dpmi_regs r;
     memset(&r, 0, sizeof r);
@@ -241,7 +253,7 @@ static void find_sizes(void)
     unsigned long at;
     int n = 0, i, k, dos_listed = 0;
     nfound = 0;
-    if (is_vga()) {
+    if (vga && (mode & 0x7F) == 3) {
         add_size(25, 80, 3, "VGA, the 8 by 16 font");
         add_size(43, 80, 3, "VGA, 8 by 8 font, 350 lines");
         add_size(50, 80, 3, "VGA, 8 by 8 font, 400 lines");
@@ -276,7 +288,7 @@ static void find_sizes(void)
                 /* bit 0: the card can show it now; bit 4 clear: text */
                 if (r.x.ax == 0x004F && (info[0] & 1) && !(info[0] & 0x10)) {
                     char how[40];
-                    sprintf(how, "VESA text mode %Xh", vesa[i].vmode);
+                    snprintf(how, sizeof how, "VESA text mode %Xh", vesa[i].vmode);
                     add_size(vesa[i].rows, vesa[i].cols, vesa[i].vmode, how);
                 }
                 break;
@@ -289,25 +301,39 @@ static void find_sizes(void)
         memmove(found_mode + 1, found_mode, nfound * sizeof found_mode[0]);
         found[0].rows = dos_rows;
         found[0].cols = dos_cols;
-        strcpy(found[0].how, "as DOS had it");
+        snprintf(found[0].how, sizeof found[0].how, "as DOS had it");
         found_mode[0] = -1;
         nfound++;
     }
 }
 
-/* DOS's own size and font back, if DE changed them. */
+/* A mode set loads the VGA's own colours. */
+static void mode_was_set(void)
+{
+    dac_reset = 1;
+    pal_map();
+}
+
+/* DOS's own size and font back, if DE changed them. If DOS's own VESA
+ * mode is refused, the VGA's text mode 3 at 25 lines: never the mode
+ * byte a VESA mode leaves, which may be a graphics mode's. */
 static void size_back(void)
 {
     if (!changed)
         return;
     changed = 0;
-    if (!dos_vesa || !vesa_set(dos_vesa))
-        vga_text(mode, dos_rows * dos_font, dos_font);
-    pal_map();
-    pal_shown = pal_known;             /* the mode set put the VGA's own colours in */
+    if (!dos_vesa || !vesa_set(dos_vesa)) {
+        int m = mode & 0x7F;
+        if (!dos_vesa && (m <= 3 || m == 7))
+            vga_text(mode, dos_rows * dos_font, dos_font);
+        else
+            vga_text(3, 400, 16);
+    }
+    mode_was_set();
 }
 
-/* DE's own size, if one was chosen: 0 if the screen is that now. */
+/* DE's own size, if one was chosen: 0 if the screen is that now.
+ * If the card won't, DOS's size is put back and the choice forgotten. */
 static int size_own(void)
 {
     int i;
@@ -323,7 +349,7 @@ static int size_own(void)
                     break;
             } else
                 vga_text(3, own_rows == 43 ? 350 : 400, own_rows == 25 ? 16 : 8);
-            pal_map();
+            mode_was_set();
             if (ScreenRows() == own_rows && ScreenCols() == own_cols)
                 return 0;
             break;
@@ -361,8 +387,6 @@ int plat_set_size(int r, int c)
             ok = 0;
     if (ok)
         return -1;
-    if (has_mouse)
-        mouse_call(2, NULL, NULL, NULL);
     own_rows = own_cols = 0;
     size_back();
     if (r != dos_rows || c != dos_cols) {
@@ -370,45 +394,54 @@ int plat_set_size(int r, int c)
         own_cols = c;
         ok = size_own();
     }
-    take_screen();
+    take_screen();                     /* whatever happened: the size the card has now */
     return ok;
 }
 
-/* On the way out however DE ends: an exit from anywhere, or a crash. */
-static void give_screen(void);
-
-static void back_to_dos(void)
-{
-    if (have_screen)
-        give_screen();                 /* the size and font, the colours, blinking, the cursor, DOS's text */
-}
-
-static void crashed(int sig)
-{
-    back_to_dos();
-    signal(sig, SIG_DFL);
-    raise(sig);                        /* DJGPP's own report, on DOS's screen */
-}
-
-/* Keep the DOS screen as it is now, to put back later. */
+/* Keep the DOS screen as it is now, to put back later: when DE starts,
+ * and after a program ran (its last screen). Only a text mode's: the
+ * BIOS's own (modes 0-3, 7) or a VESA text mode (108h-10Ch). */
 static void keep_user_screen(void)
 {
-    int text_mode = _farpeekb(_dos_ds, BIOS_MODE);
+    int text_mode = _farpeekb(_dos_ds, BIOS_MODE) & 0x7F, v = vesa_now();
     user_rows = ScreenRows();
     user_cols = ScreenCols();
-    user_ok = (text_mode <= 3 || text_mode == 7) && user_rows * user_cols <= MAXCELLS;
+    user_ok = (text_mode <= 3 || text_mode == 7 || (v >= 0x108 && v <= 0x10C)) && user_rows * user_cols <= MAXCELLS;
     if (user_ok)
         ScreenRetrieve(user);
     ScreenGetCursor(&srow, &scol);
 }
 
+/* The kept screen back. If it was kept at another size (a program left
+ * 50 lines, and DOS has 25), as much of it as fits: its rows down to the
+ * cursor's, its columns from the left. A screen not kept (a graphics
+ * mode): a clean one. */
 static void put_user_screen(void)
 {
-    if (user_ok && user_rows == ScreenRows() && user_cols == ScreenCols())
-        ScreenUpdate(user);
-    else
+    int r = ScreenRows(), c = ScreenCols(), top, i, w;
+    static unsigned short fit[MAXCELLS];
+    if (!user_ok || r * c > MAXCELLS) {
         ScreenClear();
-    ScreenSetCursor(srow, scol);
+        ScreenSetCursor(0, 0);
+        return;
+    }
+    if (user_rows == r && user_cols == c) {
+        ScreenUpdate(user);
+        ScreenSetCursor(srow, scol);
+        return;
+    }
+    top = srow - (r - 1);              /* the cursor's row on the last row */
+    if (top < 0)
+        top = 0;
+    if (top > user_rows - 1)
+        top = user_rows - 1;
+    w = user_cols < c ? user_cols : c;
+    for (i = 0; i < r * c; i++)
+        fit[i] = 0x0720;               /* a blank, light grey on black */
+    for (i = 0; i < r && top + i < user_rows; i++)
+        memcpy(fit + i * c, user + (top + i) * user_cols, (size_t)w * 2);
+    ScreenUpdate(fit);
+    ScreenSetCursor(srow - top < r ? srow - top : r - 1, scol < c ? scol : c - 1);
 }
 
 /* DE's screen, from nothing: after DE starts, and after a program ran. */
@@ -424,61 +457,176 @@ static void take_screen(void)
         memset(shown, 0xFF, rows * cols * 2);
     shape = crow = ccol = -1;
     blink(0);
-    pal_show(1);                       /* a program's mode change put the VGA's own colours back */
+    pal_show(1);
     has_mouse = (mouse_call(0, NULL, NULL, NULL) & 0xFFFF) == 0xFFFF;
+    has_wheel = wheel_left = 0;
     if (has_mouse) {
-        /* the whole screen, eight virtual pixels to a cell, whatever the
-         * driver takes the mode to be (it may not know a VESA one) */
-        int lo = 0, hi = cols * 8 - 1;
-        mouse_call(7, NULL, &lo, &hi);
-        lo = 0;
-        hi = rows * 8 - 1;
-        mouse_call(8, NULL, &lo, &hi);
         /* CuteMouse's wheel: function 11h answers 574Dh ("WM") when the
-         * driver has it, and CX bit 0 when the mouse has a wheel; then
-         * function 3 gives the wheel's steps in BH. Other drivers don't
-         * answer, and DE sees no wheel. */
-        {
-            int bx = 0, cx = 0, dx = 0;
-            has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
-        }
-        /* The driver's own pointer stays hidden (a reset hides it): it is
-         * drawn only in the BIOS's text modes, not in VESA ones, so DE
-         * draws its own in every size (scr_pointer, SCREEN.C). */
+         * driver has it, and CX bit 0 when the mouse has a wheel; from
+         * then on function 3 gives the wheel's steps in BH. Other drivers
+         * don't answer, and the wheel is never reported. */
+        int bx = 0, cx = 0, dx = 0;
+        has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
+        /* The whole screen, eight virtual pixels to a cell across and
+         * down, whatever the driver takes the mode to be (it may not know
+         * a VESA one). */
+        cx = 0;
+        dx = cols * 8 - 1;
+        mouse_call(7, NULL, &cx, &dx);
+        cx = 0;
+        dx = rows * 8 - 1;
+        mouse_call(8, NULL, &cx, &dx);
+        /* The driver's own pointer stays hidden (a reset hides it): it
+         * draws one only in the BIOS's text modes, not in VESA ones, so
+         * DE draws its own in every size (scr_pointer, SCREEN.C). */
     }
     buttons = 0;
     prow = pcol = -1;
     scr_pointer_lost();
 }
 
+/* ---- DOS's critical errors -------------------------------------------------------- */
+/* When a drive isn't ready (a floppy drive with no disk in it), DOS calls
+ * interrupt 24h, whose usual handler asks "Abort, Retry, Fail?" over DE's
+ * screen, and Abort ends DE without putting the screen back. While DE has
+ * the screen, a handler of its own answers instead: Fail, so the call that
+ * met the error just fails, and DE says it can't read or save the file
+ * (Ignore if DOS doesn't allow Fail for that call). It is real-mode code,
+ * in DOS memory:
+ *     test ah, 08h ; jnz fail ; test ah, 20h ; jnz ignore
+ *     fail: mov al, 3 ; iret
+ *     ignore: mov al, 0 ; iret
+ * plat_done puts DOS's own back; and DOS itself puts back the vector it
+ * found when the program ends, in any way. TK's, unchanged but for names. */
+static const unsigned char crit_code[16] = {
+    0xF6, 0xC4, 0x08, 0x75, 0x05, 0xF6, 0xC4, 0x20, 0x75, 0x03, 0xB0, 0x03, 0xCF, 0xB0, 0x00, 0xCF,
+};
+static __dpmi_raddr crit_old;
+static int crit_seg = -1, crit_on;
+
+static void crit_install(void)
+{
+    __dpmi_raddr a;
+    int sel;
+    if (crit_on)
+        return;
+    if (crit_seg < 0) {
+        int seg = __dpmi_allocate_dos_memory(1, &sel);
+        if (seg == -1)
+            return;
+        crit_seg = seg;
+        dosmemput(crit_code, sizeof crit_code, (unsigned long)seg * 16);
+    }
+    if (__dpmi_get_real_mode_interrupt_vector(0x24, &crit_old))
+        return;
+    a.segment = (unsigned short)crit_seg;
+    a.offset16 = 0;
+    if (!__dpmi_set_real_mode_interrupt_vector(0x24, &a))
+        crit_on = 1;
+}
+
+/* DOS's own handler back: when DE gives up the screen, and while a
+ * program DE starts on DOS's screen runs, which should see DOS's usual
+ * question. (A build whose output goes to a log runs with DE's: DE's
+ * screen stays, and nobody would see DOS's question there.) */
+static void crit_remove(void)
+{
+    if (crit_on) {
+        __dpmi_set_real_mode_interrupt_vector(0x24, &crit_old);
+        crit_on = 0;
+    }
+}
+
+/* Keys left in the BIOS's buffer, and the BIOS's note of a Ctrl+Break,
+ * are DE's, not DOS's: let go, so the prompt after DE neither takes a key
+ * typed for DE nor answers "^C" to a Ctrl+C (Copy) DE had. */
+static void keys_clear(void)
+{
+    int ints = __dpmi_get_and_disable_virtual_interrupt_state();
+    _farpokew(_dos_ds, BIOS_KBD_HEAD, _farpeekw(_dos_ds, BIOS_KBD_TAIL));
+    _farpokeb(_dos_ds, BIOS_BREAK, (unsigned char)(_farpeekb(_dos_ds, BIOS_BREAK) & 0x7F));
+    __dpmi_get_and_set_virtual_interrupt_state(ints);
+}
+
+/* ---- starting and ending ------------------------------------------------------------ */
+/* Ctrl+C and Ctrl+Break are keys while DE has the screen: DJGPP is told
+ * not to turn them into SIGINT, and SIGINT is ignored. Both are put back
+ * as DE found them. */
+static int ctrl_c_was = 1;
+static void (*int_was)(int);
+static const int crash_signals[] = { SIGSEGV, SIGFPE, SIGILL, SIGABRT };
+#define NCRASH ((int)(sizeof crash_signals / sizeof crash_signals[0]))
+static void (*crash_was[NCRASH])(int);
+static void give_screen(void);
+
+/* Everything DE changed, back as DOS had it: on the way out however DE
+ * ends (plat_done, an exit from anywhere, a crash). Nothing is freed: on
+ * a crash the heap may be damaged. */
+static void back_to_dos(void)
+{
+    if (!have_screen)
+        return;
+    crit_remove();
+    give_screen();                     /* the size and font, the colours, blinking, the cursor, DOS's text */
+    __djgpp_set_ctrl_c(ctrl_c_was);
+    keys_clear();
+}
+
+/* A crash (a bad pointer, a division by zero, abort, an instruction the
+ * processor doesn't have): the screen is put back, then the signal does
+ * what it would have done, so DJGPP still says what happened, on DOS's
+ * screen. The default action is set first, and busy stops a second try,
+ * so a crash while putting the screen back ends DE rather than looping. */
+static void crashed(int sig)
+{
+    static volatile sig_atomic_t busy;
+    signal(sig, SIG_DFL);
+    if (!busy) {
+        busy = 1;
+        back_to_dos();
+    }
+    raise(sig);
+}
+
 int plat_init(void)
 {
+    static int at_exit;
+    int i;
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
     mode = _farpeekb(_dos_ds, BIOS_MODE);
+    vga = find_vga();
     dos_rows = ScreenRows();
     dos_cols = ScreenCols();
-    dos_font = _farpeekw(_dos_ds, BIOS_FONT);
+    dos_font = _farpeekw(_dos_ds, BIOS_POINTS);
     dos_vesa = vesa_now();
+    own_rows = own_cols = changed = 0;
+    nfound = -1;
+    if (vga && !pal_known)
+        pal_learn();                   /* DOS's colours, before any mode set loses them */
     keep_user_screen();
-    __djgpp_set_ctrl_c(0);             /* Ctrl-C is Copy, not Stop */
-    signal(SIGINT, SIG_IGN);
-    atexit(back_to_dos);
-    signal(SIGSEGV, crashed);
-    signal(SIGFPE, crashed);
-    signal(SIGILL, crashed);
-    signal(SIGABRT, crashed);
+    crit_install();
+    ctrl_c_was = __djgpp_set_ctrl_c(0);    /* Ctrl-C is Copy, not Stop */
+    int_was = signal(SIGINT, SIG_IGN);
+    if (!at_exit)                      /* exit() from anywhere, without plat_done */
+        at_exit = !atexit(back_to_dos);
+    for (i = 0; i < NCRASH; i++)
+        crash_was[i] = signal(crash_signals[i], crashed);
     take_screen();
     return 0;
 }
 
-/* Give the screen back to DOS, as it was. */
+/* Give the screen back to DOS, as it was: DOS's own size and font, the
+ * colours, the cursor, and what DOS showed. The driver's mouse pointer
+ * stays hidden, as the reset left it; DE's own is gone with DE's screen.
+ * If the screen is not in DOS's mode and size now (a program set one of
+ * its own), DOS's mode is set again whatever DE thinks it left. */
 static void give_screen(void)
 {
     have_screen = 0;
-    if (has_mouse)
-        mouse_call(2, NULL, NULL, NULL);
-    size_back();                       /* DOS's own size and font */
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode || ScreenRows() != dos_rows || ScreenCols() != dos_cols)
+        changed = 1;
+    size_back();
     blink(1);
     pal_show(0);
     cursor_shape(0x0607);
@@ -487,8 +635,14 @@ static void give_screen(void)
 
 void plat_done(void)
 {
-    give_screen();
+    int i;
+    if (!have_screen)
+        return;
     plat_repeat(0);
+    back_to_dos();
+    for (i = 0; i < NCRASH; i++)       /* DOS's screen is back: a crash now is an ordinary one */
+        signal(crash_signals[i], crash_was[i] == SIG_ERR ? SIG_DFL : crash_was[i]);
+    signal(SIGINT, int_was == SIG_ERR ? SIG_DFL : int_was);
     free(shown);
     shown = NULL;
 }
@@ -652,18 +806,44 @@ static int translate(int ax)
     return ch;
 }
 
+/* The mouse's place, and the wheel's steps kept for plat_key; DE's
+ * pointer follows if it moved. Returns the buttons (bit 0: the left). */
+static int mouse_poll(int *row, int *col)
+{
+    int b = 0, x = 0, y = 0;
+    mouse_call(3, &b, &x, &y);
+    if (has_wheel)
+        wheel_left += (signed char)(b >> 8);   /* down is positive */
+    *row = y / 8;
+    *col = x / 8;
+    if (*row > rows - 1) *row = rows - 1;
+    if (*col > cols - 1) *col = cols - 1;
+    if (*row != prow || *col != pcol) {
+        prow = *row;                   /* it moved: DE's pointer follows, two cells written */
+        pcol = *col;
+        scr_pointer(*row, *col);
+    }
+    return b & 0xFF;
+}
+
 /* Is a key waiting that DE will act on? The main loop draws only when
  * none is, so keys that come faster than the screen can be drawn are all
- * taken first, and holding a key down never runs on after it's let go. */
+ * taken first, and holding a key down never runs on after it's let go.
+ * Past any key DE doesn't act on (Ctrl+Break's 0000h): the buffer is a
+ * ring of 16 words at 41Eh-43Dh. */
 int plat_pending(void)
 {
-    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), k;
-    if (head == _farpeekw(_dos_ds, BIOS_KBD_TAIL))
-        return 0;
-    k = _farpeekw(_dos_ds, 0x400 + head);
-    if ((k & 0xFF) == 0xF0 && (k >> 8))
-        k &= 0xFF00;                   /* as INT 16h AH=10h gives it */
-    return translate(k) != DK_NONE;
+    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), tail = _farpeekw(_dos_ds, BIOS_KBD_TAIL), k;
+    int n;
+    for (n = 0; head != tail && n < 16; n++) {
+        k = _farpeekw(_dos_ds, 0x400 + head);
+        if ((k & 0xFF) == 0xF0 && (k >> 8))
+            k &= 0xFF00;               /* as INT 16h AH=10h gives it */
+        if (translate(k) != DK_NONE)
+            return 1;
+        head = head + 2 >= 0x3E ? 0x1E : head + 2;
+    }
+    return 0;
 }
 
 int plat_key(void)
@@ -681,20 +861,7 @@ int plat_key(void)
             continue;
         }
         if (has_mouse) {
-            int b = 0, x = 0, y = 0, row, col;
-            mouse_call(3, &b, &x, &y);
-            if (has_wheel)
-                wheel_left += (signed char)(b >> 8);   /* towards you is positive */
-            b &= 0xFF;
-            row = y / 8;
-            col = x / 8;
-            if (row > rows - 1) row = rows - 1;
-            if (col > cols - 1) col = cols - 1;
-            if (row != prow || col != pcol) {
-                prow = row;            /* it moved: DE's pointer follows, two cells written */
-                pcol = col;
-                scr_pointer(row, col);
-            }
+            int row, col, b = mouse_poll(&row, &col);
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
                 mrow = row;
@@ -727,10 +894,11 @@ int plat_key(void)
 
 /* ---- running programs ----------------------------------------------------------- */
 
+/* A key, after the ones typed while the program ran (they were for it). */
 static void wait_key(void)
 {
     __dpmi_regs r;
-    while (key_waiting()) {            /* what was typed for the program isn't for this */
+    while (key_waiting()) {
         memset(&r, 0, sizeof r);
         r.h.ah = 0x10;
         bios(0x16, &r);
@@ -738,6 +906,31 @@ static void wait_key(void)
     memset(&r, 0, sizeof r);
     r.h.ah = 0x10;
     bios(0x16, &r);
+}
+
+/* Leave DE's screen to a program: the screen as DOS had it, with DOS's
+ * size, colours, cursor and blinking, no mouse pointer, and DOS's own
+ * critical-error handler. */
+static void leave_screen(void)
+{
+    crit_remove();
+    give_screen();
+}
+
+/* Back from a program: DOS's mode and size if the program changed them,
+ * then DE's own size, the screen's size read again, DE's colours, mouse
+ * and handler. take_screen forgets what was shown, so the next show
+ * writes every cell. */
+static void come_back(void)
+{
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode || ScreenRows() != dos_rows || ScreenCols() != dos_cols) {
+        if (!pal_known)
+            pal_learn();
+        changed = 1;                   /* the program left another mode or size: DOS's again, */
+        size_back();                   /* then DE's own (take_screen) */
+    }
+    take_screen();
+    crit_install();
 }
 
 int plat_exec(const char *cmd, const char *log)
@@ -767,7 +960,7 @@ int plat_exec(const char *cmd, const char *log)
         return st;
     }
     /* the program gets the screen, as DOS had it */
-    give_screen();
+    leave_screen();
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
@@ -779,7 +972,7 @@ int plat_exec(const char *cmd, const char *log)
     fputs("\r\nPress a key to go back to DE.", stdout);
     fflush(stdout);
     wait_key();
-    take_screen();
+    come_back();
     if (fast)
         plat_repeat(1);                /* the program may have changed it */
     return st;
