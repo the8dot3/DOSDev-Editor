@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.1
+
+Fixes only, from TK (the DOSDev Toolkit), whose TKDOS.C began from DE's
+`src/DOS.C` and was fixed since:
+
+- A drive that isn't ready (an empty floppy or CD drive) no longer puts
+  DOS's "Abort, Retry, Fail?" over DE's screen, where Abort ended DE
+  without the screen put back: DE's own critical-error handler answers
+  Fail, and DE says it can't read or save the file. DOS's own is back
+  while a program runs on DOS's screen, and when DE ends.
+- A crash sets the signal's default action first, and puts the screen
+  back only once.
+- When DE ends, keys left in the BIOS's buffer and its Ctrl+Break note are
+  let go, and Ctrl+C (and SIGINT) are as DE found them.
+- Leaving a screen size: if DOS's own VESA mode is refused, text mode 3,
+  never a mode byte a VESA mode left; the VGA's sizes are offered only in
+  text mode 3; DOS's colours are learnt at the start and put back after
+  any mode set.
+- Also: DOS in a VESA text mode keeps its text; a program's last screen
+  at another size is shown as far as it fits; a program that leaves
+  another size or mode gets DOS's again before DE's; the mouse driver's
+  pointer is hidden only by its reset (a program may show it); a waiting
+  key behind Ctrl+Break's 0000h is seen.
+- `test/DOSMOCK.C` runs `DOS.C` against a pretend DOS; `make test
+  TK=<TK's folder>` compares `DOS.C` with TK's `TKDOS.C` function by
+  function (`test/tkcheck.sh`).
+
 ## 0.9
 
 - Breakpoints: F5 (Project > Toggle breakpoint) on the cursor's line, a
