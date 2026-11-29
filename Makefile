@@ -1,6 +1,7 @@
 # DE, the DOSDev Editor, built from Linux with a DJGPP cross compiler.
 #   make          build/DE.EXE
 #   make test     the host tests (DE's own code, on Linux)
+#   make test TK=../dosdev-toolkit   also compares DOS.C with TK's TKDOS.C
 #   make package  build/DE.ZIP: DE as a FreeDOS-style package, ready to
 #                 add with Modules > Add software
 #   make ddev     build/de-VERSION.ddev: DE as a DOSDev module package
@@ -42,8 +43,11 @@ $(OUT)/MANUAL.H: DE.TXT
 > mkdir -p $(OUT)
 > awk 'BEGIN { print "/* Made from DE.TXT by make: change DE.TXT, not this. */"; print "static const char *const MANUAL[] = {" } { gsub(/\r/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print "    \"" $$0 "\"," } END { print "    0"; print "};" }' DE.TXT > $@
 
+# TK=<TK's folder> also compares DOS.C with TK's TKDOS.C (test/tkcheck.sh).
+TK =
 test:
 > sh test/run.sh
+> sh test/tkcheck.sh $(TK)
 > if [ -f $(DDEV) ]; then sh test/package.sh $(OUT); fi
 
 # The package, laid out as FreeDOS packages are: APPINFO\DE.LSM describes
