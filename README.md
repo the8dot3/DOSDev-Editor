@@ -27,6 +27,9 @@ On Linux, with a DJGPP cross compiler (`i586-pc-msdosdjgpp-gcc`) on `PATH`:
     make            builds build/DE.EXE
     make test       runs the host tests
     make package    builds build/DE.ZIP
+    make ddev       builds build/de-VERSION.ddev, DE as a DOSDev package
+                    (Modules > Add a package), and checks it
+    make dist       copies it into dist/, with its checksum
     make clean      removes the output folder
 
 `make CC=...` names another compiler. `make OUT=...` names another output
@@ -55,6 +58,7 @@ no network.
     BUILD.BAT   the build in DOS
     project.ini the DOSDev project
     CONTRACT.md how DE and DOSDev work together
+    dist/       de-VERSION.ddev, the package built from a commit, and SHA256SUMS
 
 ## Licence
 

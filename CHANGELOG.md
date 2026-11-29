@@ -19,6 +19,20 @@
 - `DOSDEV_SCREEN=COLSxROWS`, set by DOSDev, is the screen size when
   `DE.CFG` has none of its own; Options > Screen size's first line goes
   back to it.
+- After the review: a mark stays with the text of its line through
+  every edit, Alt-Up/Down, undo and redo; a deleted line takes its mark
+  with it (and undo brings it back), never onto the next statement; two
+  marks never merge. DE.GDB holds only the project's breakpoints, as
+  paths from its folder (`break SRC/UTIL.C:3`, checked in GDB 8.0.1); a
+  DE.GDB of the user's own is never written over (DE writes `DE-BP.GDB`);
+  DE's `-x` goes after the user's own `-x`/`-ex`, before `--args` or the
+  program. A reload drops marks past the end; Save as makes no second
+  mark. The word under the cursor is compared whole in the row cache
+  (two words with one hash were mixed up), and in any case in Pascal,
+  BASIC and assembly. The guide leaves selected and matched cells alone.
+- DE as a DOSDev package too: `make ddev` makes `de-0.9.ddev` (module
+  id `de`, as DOSDev's own), checked by `test/package.sh`; `dist/` has
+  it with its checksum. DOSDev uses whichever DE is newer.
 
 ## 0.8.1
 

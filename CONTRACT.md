@@ -88,11 +88,22 @@ also holds the breakpoints and bookmarks (`breakpoint = FILE:LINE`).
 ## DE.GDB
 
 Project > Debug writes `DE.GDB` in the project's folder when the debug
-command is GDB and breakpoints are set: GDB commands (`break NAME.C:LINE`
-lines, then `run`), its first line `# Written by DE ...`. DE runs the
-debug command with `-x DE.GDB` after its program's name, writes the file
-again each time, and removes one it wrote when there are no breakpoints.
-`.GDB` is not a source extension; DOSDev may leave it out of copies.
+command is GDB and breakpoints are set in the project's files: GDB
+commands (`break PATH:LINE` lines, PATH from the project's folder with
+`/`, then `run`), its first line `# Written by DE ...`. A `DE.GDB` that
+does not start so is the user's, and DE writes `DE-BP.GDB` instead. DE
+puts `-x DE.GDB` in the debug command after GDB's own options and before
+`--args` or the program, writes the file again each time, and removes one
+it wrote when there are no breakpoints. `.GDB` is not a source
+extension; DOSDev may leave `DE.GDB` and `DE-BP.GDB` out of copies.
+
+## de-VERSION.ddev
+
+`make ddev` makes DE as a DOSDev package: module id `de`, as DOSDev's
+built-in DE module, origin `yours`, with `E:\BIN\DE.EXE` (stripped), the
+manual in Docs and the source in Docs > sources. DOSDev uses whichever of
+its own DE and the added one is newer. `dist/` holds the package built
+from a commit, with `SHA256SUMS`.
 
 ## Build interface
 

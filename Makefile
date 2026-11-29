@@ -3,6 +3,9 @@
 #   make test     the host tests (DE's own code, on Linux)
 #   make package  build/DE.ZIP: DE as a FreeDOS-style package, ready to
 #                 add with Modules > Add software
+#   make ddev     build/de-VERSION.ddev: DE as a DOSDev module package
+#                 (Modules > Add a package), checked by test/package.sh
+#   make dist     the .ddev copied into dist/, with SHA256SUMS and ABOUT.md
 #   make clean    removes the output folder
 # The compiler is found on PATH; name another with CC=. The output folder
 # is OUT (build by default): make OUT=/tmp/de-out.
@@ -12,6 +15,15 @@ CC     = i586-pc-msdosdjgpp-gcc
 STRIP  = i586-pc-msdosdjgpp-strip
 CFLAGS = -Wall -O2 -g
 OUT    = build
+# The version is DE.H's; the .ddev's files carry DE.LSM's date.
+# (No '#' is written inside $(shell ...): GNU Make before 4.3 takes it as
+# the start of a comment there.)
+VERSION := $(shell sed -n 's/^.define DE_VERSION "\(.*\)"/\1/p' src/DE.H)
+DATE    := $(shell tr -d '\r' < DE.LSM | awk '$$1 == "Entered-date:" { print $$2; exit }')
+DDEV    = $(OUT)/de-$(VERSION).ddev
+# DE's source in the .ddev, as DOSDev's own DE module has it: enough to
+# build it, test it and read it with TOUR.md.
+PKGSRC  = src test docs Makefile BUILD.BAT DE.LSM DE.TXT project.ini README.md CHANGELOG.md CONTRACT.md TOUR.md LICENSE
 SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C HINT.C SESSION.C MARKS.C DOS.C)
 
 all: $(OUT)/DE.EXE
@@ -32,6 +44,7 @@ $(OUT)/MANUAL.H: DE.TXT
 
 test:
 > sh test/run.sh
+> if [ -f $(DDEV) ]; then sh test/package.sh $(OUT); fi
 
 # The package, laid out as FreeDOS packages are: APPINFO\DE.LSM describes
 # it, BIN\DE.EXE goes on E:\BIN (the Workbench's PATH), and the manual and
@@ -52,8 +65,52 @@ $(OUT)/DE.ZIP: $(OUT)/DE.EXE DE.LSM DE.TXT
 > rm -rf $(OUT)/PKG
 > @echo "$@ is ready: add it with Modules > Add software."
 
+# The .ddev, as DS's and DX's Makefiles make one (DOSDev's docs/PACKAGES.md):
+# a gzip tar of one folder, de/, with module.ini first and package.sha256
+# (the SHA-256 of every other file) second. Its module is the one DOSDev
+# builds in, id de: DE.EXE (stripped) on E:\BIN, the manual in Docs, the
+# source in Docs > sources. DOSDev uses whichever of its own DE and an
+# added one is newer. Names are sorted, owners, modes and times fixed, so
+# two builds of the same files are the same bytes.
+ddev: $(DDEV)
+> sh test/package.sh $(OUT)
+> @echo "$(DDEV) is ready: add it with Modules > Add a package."
+
+$(DDEV): $(OUT)/DE.EXE $(filter-out src test docs,$(PKGSRC)) $(wildcard src/* test/* test/stubs/* test/stubs/sys/* docs/*)
+> rm -rf $(OUT)/ddev $@
+> mkdir -p $(OUT)/ddev/de/drive-e/BIN $(OUT)/ddev/de/docs/DE $(OUT)/ddev/de/docs/sources/DE
+> printf '%s\n' '[module]' 'format = 1' 'id = de' 'name = DE, the DOSDev Editor' 'category = dos-tools' \
+    'description = DE, DOSDev'"'"'s own editor for DOS: colours, suggestions, projects, and F4 in DOSDev opens it. E:\BIN\DE.EXE; its manual and source are in Docs.' \
+    'version = $(VERSION)' 'origin = yours' 'order = 40' '' \
+    '[package]' 'contents = full' 'author = DOSDev' 'license = GPL version 2 or later' > $(OUT)/ddev/de/module.ini
+> cp $(OUT)/DE.EXE $(OUT)/ddev/de/drive-e/BIN/DE.EXE
+> if $(STRIP) $(OUT)/ddev/de/drive-e/BIN/DE.EXE 2>/dev/null; then :; else echo "strip ($(STRIP)) did not run: the package holds DE.EXE with its debugging information."; fi
+> cp DE.TXT LICENSE $(OUT)/ddev/de/docs/DE/
+> tar -cf - $(PKGSRC) | (cd $(OUT)/ddev/de/docs/sources/DE && tar -xf -)
+> cd $(OUT)/ddev && find de -type d -exec chmod 755 {} + && find de -type f -exec chmod 644 {} + && find de -name '*.sh' -exec chmod 755 {} +
+> cd $(OUT)/ddev/de && find . -type f ! -name package.sha256 | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > package.sha256
+> cd $(OUT)/ddev && { echo de/module.ini; echo de/package.sha256; find de ! -path de ! -path de/module.ini ! -path de/package.sha256 | LC_ALL=C sort; } > files.list
+> cd $(OUT)/ddev && tar --no-recursion --format=ustar --owner=0 --group=0 --numeric-owner --mtime='$(DATE) 00:00:00 UTC' -cf - -T files.list | gzip -n -9 > de.part
+> mv $(OUT)/ddev/de.part $@
+> rm -rf $(OUT)/ddev
+
+# dist/ holds the .ddev as built from a commit, for people who do not
+# build it. ABOUT.md names that commit; dist/ is committed after it.
+dist: ddev
+> mkdir -p dist
+> rm -f dist/de-*.ddev
+> cp $(DDEV) dist/
+> cd dist && sha256sum de-$(VERSION).ddev > SHA256SUMS
+> c="$$(git rev-parse --short HEAD)"; printf '%s\n' "# DE $(VERSION), built" '' \
+    "These are the built files of DE $(VERSION), made by \`make dist\` from this" \
+    "repository: the source as of commit $$c." '' \
+    "- \`de-$(VERSION).ddev\`: the package for DOSDev. In DOSDev: Modules > Add a" \
+    "  package, pick this file. DOSDev then uses this DE where its own is older." \
+    "- \`SHA256SUMS\`: its checksum, to check a download: \`sha256sum -c SHA256SUMS\`." '' \
+    "To build it yourself, see the README at the top of the repository." > dist/ABOUT.md
+
 clean:
 > rm -rf $(OUT)
 # src/MANUAL.H stays: BUILD.BAT needs it, and the build makes it again when DE.TXT changes.
 
-.PHONY: all test package clean
+.PHONY: all test package ddev dist clean

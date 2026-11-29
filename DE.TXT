@@ -241,25 +241,37 @@ GDB MAIN.EXE for DOSDev's C projects.
 
 Breakpoints: F5 (Project > Toggle breakpoint) sets one on the cursor's
 line, a red square in the gutter, or takes it away. When the debug
-command's program is GDB, Project > Debug writes them into DE.GDB in
-the project's folder, a file of GDB commands (break MAIN.C:12 for each,
-then run), and starts GDB with -x DE.GDB: GDB stops at the first one
-your program reaches, and you go on from there with GDB's own commands
-(next, step, print, continue, quit). The program must be built with -g
-for GDB to know its lines. With no breakpoints DE.GDB is not written,
-and one DE wrote before is removed. Watcom's WD, Free Pascal and LDEBUG
-start without them, and DE says so. Project > Breakpoints lists them
-all: Enter goes to one, Del takes it away, and the first line takes
-them all away.
+command's program is GDB, Project > Debug writes the breakpoints in the
+project's files (its folder and the folders in it) into DE.GDB there, a
+file of GDB commands (break MAIN.C:12, break SRC/UTIL.C:30, then run),
+and starts GDB with -x DE.GDB: GDB stops at the first one your program
+reaches, and you go on from there with GDB's own commands (next, step,
+print, continue, quit). DE's -x comes after your own -x and -ex, so
+GDB reads yours first. The program must be built with -g for GDB to
+know its lines. A DE.GDB of your own is never written over: DE then
+writes DE-BP.GDB, and says so. With no breakpoints neither is written,
+and one DE wrote before is removed. Breakpoints in files outside the
+project are kept but not given to GDB, and DE says how many. Watcom's
+WD, Free Pascal and LDEBUG start without them; DE says so once a run.
+Project > Breakpoints lists them all: Enter goes to one, Del takes it
+away, and the first line takes them all away.
 
 Bookmarks mark places to come back to: Ctrl-F2 sets or takes one away
 (a yellow arrow in the gutter), Shift-F2 goes to the next in the file
 and Alt-F2 to the one before, round the file's end. Search > Bookmarks
 list shows those in every file. A red arrow is a breakpoint and a
-bookmark on one line. Both kinds move with their lines as you edit, stay
-when the file is closed, and are kept in DE.SES (see Options and
-colours) for next time. With line numbers off, a file with marks keeps a
+bookmark on one line. With line numbers off, a file with marks keeps a
 column for them.
+
+A mark belongs to the text of its line, and stays with it as you edit:
+lines typed above it, Enter before its statement, Alt-Up and Alt-Down
+take it along. When its line is deleted (Ctrl-K, a cut, joining it to
+the line above with Backspace or Del), the mark goes with it, never onto
+the next statement, and Ctrl-Z brings both back; Ctrl-Y takes them away
+again. Joined lines keep the upper line's marks. Marks stay when the
+file is closed, and are kept in DE.SES (see Options and colours), for
+the project's own files. A file read again that is now too short for a
+mark loses that mark.
 
 What F9 runs, for the file being edited:
 
