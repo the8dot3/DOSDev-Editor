@@ -3743,6 +3743,58 @@ static void test_gdb_file(void)
     fresh();
 }
 
+static void test_review_touches(void)
+{
+    static char longl[200];
+    int r = 2, tx = 5;
+    puts("The word's uses: the cache, case; the guide over a selection; the size list");
+    fresh();
+    opt_uses = 1;
+    write_file("H.C", "int ab;\nint bC;\nvoid f(void)\n{\n    ab = bC;\n}\n", -1);
+    ed_open(path("H.C"), 5);
+    files[cur]->cx = 4;
+    run();
+    CHECK("two words with one hash: on ab, ab marked and not bC", marked(r, col_of(r, "ab")) && !marked(r + 1, col_of(r + 1, "bC")));
+    files[cur]->cx = 9;
+    run();
+    CHECK("...then on bC: bC and not ab, the cache drawing both right", !marked(r, col_of(r, "ab")) && marked(r + 1, col_of(r + 1, "bC"))
+          && ed_paint_check());
+    write_file("CASE.PAS", "var Count: integer;\nbegin\n  count := 1; COUNT := 2\nend.\n", -1);
+    ed_open(path("CASE.PAS"), 1);
+    files[cur]->cx = 5;
+    run();
+    CHECK("Pascal: Count, count and COUNT are one name", marked(r, col_of(r, "Count")) && marked(r + 2, col_of(r + 2, "count"))
+          && marked(r + 2, col_of(r + 2, "COUNT")));
+    opt_uses = 0;
+    /* the guide over a selection and a bracket's match */
+    memset(longl, 'x', 100);
+    longl[79] = '(';
+    longl[85] = ')';
+    strcpy(longl + 100, "\n");
+    write_file("GSEL.C", longl, -1);
+    scr_size(43, 132);
+    ed_open(path("GSEL.C"), 0);
+    opt_guide = 80;
+    keys(2, DK_HOME, KM_SHIFT | DK_END);
+    run();
+    CHECK("the guide does not change a selection's colour", attr_at(r, tx + 79) == attr[A_SELECT]);
+    keys(1, DK_HOME);
+    run();
+    files[cur]->cx = 79;
+    run();
+    CHECK("...nor a matched bracket's", attr_at(r, tx + 79) == attr[A_MATCH] && scr_ch(r, tx + 79) == '(');
+    opt_guide = 0;
+    scr_size(25, 80);
+    /* the size list's first line: what will really be used */
+    setenv("DOSDEV_SCREEN", "100x40", 1);
+    keys(2, KM_ALT | 'O', 'z');
+    run();
+    CHECK("DOSDev asks for a size this display lacks: the list's first line is DOS's own size", t_snapped
+          && snap_has("DOS's own size (80x25)") && !snap_has("DOSDev's setting"));
+    unsetenv("DOSDEV_SCREEN");
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3822,6 +3874,7 @@ int main(int argc, char **argv)
     test_gdb_file();
     test_uses_and_guide();
     test_dosdev_screen();
+    test_review_touches();
     test_check_switch();
     test_random();
     test_raw_table_full();

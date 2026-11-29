@@ -777,13 +777,13 @@ static void size_item(int i, char *tag, char *t, int size, int *role)
     int r, c;
     *role = A_HELPHEAD;
     if (i == 0) {
+        int dr, dc;
         strcpy(tag, opt_cols ? "" : "now");
-        if (dosdev_screen(&r, &c))
+        size_default(&r, &c);              /* the size it will really be */
+        if (dosdev_screen(&dr, &dc) && dr == r && dc == c)
             snprintf(t, size, "DOSDev's setting (%dx%d)", c, r);
-        else {
-            plat_dos_size(&r, &c);
+        else
             snprintf(t, size, "DOS's own size (%dx%d)", c, r);
-        }
         return;
     }
     i--;

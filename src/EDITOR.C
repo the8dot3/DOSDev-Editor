@@ -1733,11 +1733,10 @@ static int rolecap;
  * Found once a paint, from the active view's cursor, and only worked out
  * again when the cursor or its line changed. Not a keyword or one of the
  * language's own names, not in a comment or a string, two letters or
- * more. Its hash is in the row cache's key, so a line is drawn again only
+ * more. The word is in the row cache's key, so a line is drawn again only
  * when the word changes. */
 static char use_word[40];
 static int use_len;
-static unsigned use_hash;
 
 static void find_use_word(Buffer *b)
 {
@@ -1755,7 +1754,6 @@ static void find_use_word(Buffer *b)
     seen_stamp = L->stamp;
     seen_lang = b->lang;
     use_len = 0;
-    use_hash = 0;
     if (b->lang == L_TEXT)
         return;
     while (s > 0 && is_word_char(b->lang, (unsigned char)L->s[s - 1]))
@@ -1776,37 +1774,43 @@ static void find_use_word(Buffer *b)
     memcpy(use_word, L->s + s, e - s);
     use_word[e - s] = 0;
     n = lang_lists(b->lang, lists);
-    for (i = 0; i < n; i++) {
-        const char *p = lists[i];
-        while ((p = strstr(p, use_word)) != NULL) {
-            if (p[-1] == ' ' && p[e - s] == ' ')
-                return;                  /* int, NULL ...: the language's own */
-            p++;
+    {
+        char low[40];                    /* (the lists of languages where case doesn't matter are in small letters) */
+        for (i = 0; i <= e - s; i++)
+            low[i] = lang_nocase(b->lang) ? (char)tolower((unsigned char)use_word[i]) : use_word[i];
+        for (i = 0; i < n; i++) {
+            const char *p = lists[i];
+            while ((p = strstr(p, low)) != NULL) {
+                if (p[-1] == ' ' && p[e - s] == ' ')
+                    return;              /* int, NULL ...: the language's own */
+                p++;
+            }
         }
     }
     use_len = e - s;
-    for (i = 0; i < use_len; i++)
-        use_hash = use_hash * 31 + (unsigned char)use_word[i];
-    if (!use_hash)
-        use_hash = 1;
 }
 
-/* The bytes of line L that are a use of the word, in code: 1 in mark[]. */
+/* The bytes of line L that are a use of the word, in code: 1 in mark[].
+ * In a language where case doesn't matter, in any case. */
 static int uses_on(const Buffer *b, const Line *L, unsigned char *mark)
 {
-    int i, any = 0;
-    const char *p = L->s;
+    int i, k, any = 0, nocase = lang_nocase(b->lang);
     if (!use_len)
         return 0;
     memset(mark, 0, L->len);
-    while ((p = strstr(p, use_word)) != NULL) {
-        i = (int)(p - L->s);
-        if ((i == 0 || !is_word_char(b->lang, (unsigned char)p[-1])) && !is_word_char(b->lang, (unsigned char)p[use_len])
-            && roles[i] != A_COMMENT && roles[i] != A_STRING && roles[i] != A_ESCAPE) {
+    for (i = 0; i + use_len <= L->len; i++) {
+        if (i > 0 && is_word_char(b->lang, (unsigned char)L->s[i - 1]))
+            continue;
+        for (k = 0; k < use_len; k++)
+            if (nocase ? toupper((unsigned char)L->s[i + k]) != toupper((unsigned char)use_word[k]) : L->s[i + k] != use_word[k])
+                break;
+        if (k < use_len || is_word_char(b->lang, (unsigned char)L->s[i + use_len]))
+            continue;
+        if (roles[i] != A_COMMENT && roles[i] != A_STRING && roles[i] != A_ESCAPE) {
             memset(mark + i, 1, use_len);
             any = 1;
         }
-        p += use_len;
+        i += use_len - 1;
     }
     return any;
 }
@@ -1826,7 +1830,7 @@ static void guide(int row, int tx, int tw, int left, int len)
     p = &scr[at];
     if (x >= len)
         *p = (unsigned short)(0xB3 | attr[A_GUIDE] << 8);
-    else
+    else if ((*p >> 8) != attr[A_SELECT] && (*p >> 8) != attr[A_MATCH])   /* (a selection and a match keep theirs) */
         *p = (unsigned short)((*p & 0x0FFF) | (attr[A_USES] & 0xF0) << 8);
 }
 
@@ -1899,7 +1903,7 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
  * by stamp; a line in another's slot just pushes it out. */
 #define SLOTS 256
 #define COLS 132
-typedef struct { const Buffer *b; unsigned stamp, uses; int ok, hs, lang, left, tx, tw, tab, theme, s1, s2, nl, m1, m2, guide, ws; } LineKey;
+typedef struct { const Buffer *b; unsigned stamp; char uses[40]; int ok, hs, lang, left, tx, tw, tab, theme, s1, s2, nl, m1, m2, guide, ws; } LineKey;
 static LineKey slot_key[SLOTS];
 static unsigned short slot_cells[SLOTS][COLS];
 static int no_cache;
@@ -1929,7 +1933,8 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
     }
     k.m1 = l == bl ? bc : -1;
     k.m2 = l == ml ? mc : -1;
-    k.uses = opt_uses ? use_hash : 0;
+    if (opt_uses && use_len)
+        memcpy(k.uses, use_word, use_len);   /* the word itself: two words may share a hash */
     k.guide = opt_guide;
     k.ws = opt_ws;
     if (no_cache || tx + tw > COLS || (painting_active && l == b->cy && sug_ghost(b, NULL))) {
