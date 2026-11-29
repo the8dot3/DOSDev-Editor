@@ -156,9 +156,8 @@ stays on `return` through each, goes with the cut and comes back.
 
 Package: `make ddev` makes `de-0.9.ddev` (module id `de`, version 0.9),
 checked by test/package.sh (63 checks, run by `make test` too); two
-builds give the same bytes. SHA-256
-d40c3cdf9c861b9c5ff3e84e7c3e2af200ba641c9bf9405f1af793f1c46357e4, in
-dist/. Added to a real DOSDev 0.17.1 payload: plain `add` refuses while
+builds give the same bytes. Its SHA-256 is in dist/SHA256SUMS (the
+package holds this report, so the sum cannot be written here). Added to a real DOSDev 0.17.1 payload: plain `add` refuses while
 the built-in DE 0.6 is there; `add --replace` takes its place, and
 `dosdev modules` shows `de ... 0.9 yours added`.
 
