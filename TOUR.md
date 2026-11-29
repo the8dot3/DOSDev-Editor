@@ -4,10 +4,12 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `716b9d0`, which
-is DE 0.9: breakpoints for GDB and bookmarks, the word under the
+Everything here was checked against the code at commit `88f0140`, which
+is DE 0.9.1: 0.9's breakpoints for GDB and bookmarks, the word under the
 cursor's uses marked, a column guide, and DOSDev's screen size, on top
-of 0.8's colours, screen sizes, two views, hints and sessions. (The
+of 0.8's colours, screen sizes, two views, hints and sessions; 0.9.1
+took back into `DOS.C` the fixes TK's `TKDOS.C` had made to the same
+code (DOS's critical errors, the way out, screen sizes). (The
 first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
 DE 0.7, at `2874d71`.) References look like
 `EDITOR.C:2143`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
@@ -215,7 +217,7 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 | `src/HINT.C` | 518 | 17 KB | Function hints: the call the cursor is in, which argument, and the function's signature from the open files, included headers or the reference. |
 | `src/SESSION.C` | 287 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
 | `src/MARKS.C` | 523 | 16 KB | Breakpoints and bookmarks: kept as files and lines, moved with their lines, listed, and written into `DE.GDB` for GDB. |
-| `src/DOS.C` | 807 | 26 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), running other programs. |
+| `src/DOS.C` | 1000 | 34 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
 | `src/DIALOG.C` | 847 | 30 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
 | `src/SUGGEST.C` | 608 | 19 KB | Suggestions while typing (the dimmed "ghost"), the Ctrl+Space list, each file's word index, and "which call is the cursor in". |
 | `src/REF.C` | 626 | 71 KB | The built-in reference: 492 one-line entries for C, C++, SDL3, PDCurses, DOS, assembly, Pascal and BASIC, and three functions to look them up. |
@@ -230,9 +232,12 @@ Around the source:
 
 | File | What it is |
 |------|------------|
-| `test/DETEST.C` (2,124 lines) | The tests: scripted keys played into the real editor code, on Linux. |
-| `test/HOSTPLAT.C` (119 lines) | A stand-in for `DOS.C` that the tests use: keys come from a script, the screen goes into an array. |
-| `test/run.sh` (12 lines) | Compiles and runs the tests (`make test`). |
+| `test/DETEST.C` (3,883 lines) | The tests: scripted keys played into the real editor code, on Linux. |
+| `test/HOSTPLAT.C` (187 lines) | A stand-in for `DOS.C` that the tests use: keys come from a script, the screen goes into an array. |
+| `test/DOSMOCK.C` (532 lines) | `DOS.C` itself, run against a pretend DOS that logs what it changes and puts back, in order (after TK's). |
+| `test/run.sh` (16 lines) | Compiles and runs the tests (`make test`). |
+| `test/tkcheck.sh` | Compares `DOS.C` with TK's `TKDOS.C`, function by function (`make test TK=<TK's folder>`). |
+| `test/package.sh` | Checks the `.ddev` that `make ddev` makes. |
 | `test/gpp93-real.txt` | What DJGPP's g++ 9.3 printed, inside DOS, for a C++ file with errors: test data for reading messages. |
 | `test/stubs/` | Stand-ins for DJGPP's headers, so `DOS.C` can at least be type-checked on Linux. |
 | `Makefile`, `BUILD.BAT` | The build on Linux (with a DJGPP cross compiler) and in DOS. |
@@ -318,7 +323,7 @@ The BIOS (the PC's built-in firmware) keeps typed keys in a small buffer.
 interrupt 16h, function 10h. An *interrupt* here is a numbered entry point
 into the BIOS.
 
-`src/DOS.C:669-682`
+`src/DOS.C:849-862`
 ```c
 int plat_key(void)
 {
@@ -338,10 +343,10 @@ int plat_key(void)
 
 The BIOS answers with a 16-bit number: the key's *scan code* (which physical
 key) in the high byte, and its character in the low byte. `translate`
-(`DOS.C:593`) turns that into one of DE's own key numbers. For a plain
+(`DOS.C:747`) turns that into one of DE's own key numbers. For a plain
 letter, the character is the answer:
 
-`src/DOS.C:650-652`
+`src/DOS.C:804-806`
 ```c
     if (ch < 32) return KM_CTRL | ('@' + ch) | shift;     /* Ctrl-A is 1 */
     if (ch == ' ' && (f & 4)) return KM_CTRL | ' ';         /* Ctrl-Space */
@@ -582,7 +587,7 @@ cell (section 3, The mouse). `plat_show` keeps a
 copy of what is on the screen now (`shown`) and writes only the rows that
 differ:
 
-`src/DOS.C:502-522`
+`src/DOS.C:656-676`
 ```c
 void plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
@@ -676,26 +681,27 @@ avoids the trip wherever it can:
   data area*, at segment 40h (address 400h). DE reads it with `_farpeekb`
   and `_farpeekw` instead of calling the BIOS:
 
-  `src/DOS.C:37-43`
+  `src/DOS.C:46-53`
   ```c
   /* The BIOS data area, at segment 40h. */
   #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
   #define BIOS_KBD_HEAD 0x41A            /* the keyboard buffer: the next key */
   #define BIOS_KBD_TAIL 0x41C            /* ... and where the next one goes */
+  #define BIOS_BREAK    0x471            /* bit 7: Ctrl+Break was pressed */
   #define BIOS_TICKS    0x46C            /* timer ticks, 18.2 a second */
   #define BIOS_MODE     0x449            /* the video mode */
-  #define BIOS_FONT     0x485            /* the character height, in scan lines */
+  #define BIOS_POINTS   0x485            /* the character height, in rows of dots */
   ```
 
   "Is a key waiting?" is then just "is the buffer's head different from its
-  tail?" (`key_waiting`, `DOS.C:542`). The clock is the tick count times
-  54.9254 ms (`plat_ms`, `DOS.C:547`): 1000 / 18.2065 ticks a second.
+  tail?" (`key_waiting`, `DOS.C:696`). The clock is the tick count times
+  54.9254 ms (`plat_ms`, `DOS.C:701`): 1000 / 18.2065 ticks a second.
 
 - **Writing only what changed.** `plat_show` compares each row with what is
   already on the screen (step 6 above).
 
 - **Resting when idle.** When no key or mouse event is waiting, `plat_key`
-  calls `__dpmi_yield` (`DOS.C:724`), so DOSBox-X can give the time to the
+  calls `__dpmi_yield` (`DOS.C:891`), so DOSBox-X can give the time to the
   host.
 
 ### Keys as numbers
@@ -719,14 +725,14 @@ So Ctrl+Shift+Z is `0x2000 + 0x1000 + 'Z'` = `0x305A`, and `KBASE` of it is
 held?" and `k | KM_CTRL` adds Ctrl. This is the same idea as flags packed in
 an integer anywhere in graphics code.
 
-`translate` (`DOS.C:593`) does the mapping from BIOS scan codes. The BIOS
+`translate` (`DOS.C:747`) does the mapping from BIOS scan codes. The BIOS
 gives Ctrl+A as character 1, so `'@' + 1` is `'A'` and the key is
 `KM_CTRL | 'A'`. Keys with no character (arrows, F-keys, Alt+letters) come
 with character 0 and are told apart by scan code.
 
 ### The mouse
 
-`plat_key` also polls the mouse driver (`DOS.C:683-723`). In text mode the
+`plat_key` also polls the mouse driver (`mouse_poll`, `DOS.C:811`). In text mode the
 driver reports positions in virtual pixels, eight to a character cell each
 way, so `row = y / 8` and `col = x / 8`. A change of the left button
 returns `DK_MOUSE` with the global `mouse` filled in (`M_PRESS` or
@@ -739,7 +745,7 @@ That works only if the driver's idea of the screen matches DE's. After
 every change of mode, `take_screen` resets the driver (function 0) and
 then tells it the screen's size outright: functions 7 and 8 set the
 horizontal and vertical range to `cols * 8 - 1` and `rows * 8 - 1`
-(`DOS.C:433`). A driver may not know a VESA text mode at all, and would
+(`DOS.C:475`). A driver may not know a VESA text mode at all, and would
 otherwise keep the pointer inside the first 80 by 25 cells.
 
 **DE draws the pointer.** A mouse driver draws its text-mode pointer by
@@ -792,13 +798,13 @@ has fonts of 8, 14 and 16 lines in its BIOS:
 ```
 
 The columns stay 80: the VGA's text modes are 720 pixels wide, 9 to a
-character. `vga_text` (`DOS.C:187`) is the whole recipe: choose the scan
+character. `vga_text` (`DOS.C:199`) is the whole recipe: choose the scan
 lines (INT 10h, AH=12h, BL=30h), set mode 3 (which takes them), then load
 the font of that height (AX=1112h for 8 lines, 1111h for 14, 1114h for
 16). The BIOS works out the rows itself and writes them in its data area,
 where DJGPP's `ScreenRows()` reads them.
 
-`src/DOS.C:187-201`
+`src/DOS.C:199-213`
 ```c
 static void vga_text(int vmode, int lines, int font)
 {
@@ -827,7 +833,7 @@ ones:
  109h  132 by 25       10Bh  132 by 50
 ```
 
-A card need not have them, so `find_sizes` (`DOS.C:234`) asks. INT 10h
+A card need not have them, so `find_sizes` (`DOS.C:246`) asks. INT 10h
 AX=4F00h fills 512 bytes with "VESA" and a far pointer (segment and
 offset) to the list of mode numbers the card has, ending in FFFFh; for
 each of the five that is listed, AX=4F01h describes it, and DE keeps it
@@ -841,9 +847,9 @@ offered; on a plain VGA only the first three.
 DOS must get its own screen back, whatever happens. `plat_init` writes
 down what DOS had: the mode, the rows and columns, the font's height
 (BIOS data at 485h) and the VESA mode, if any (AX=4F03h). `size_back`
-(`DOS.C:299`) puts that back, and it is called from `give_screen`, so
+(`DOS.C:320`) puts that back, and it is called from `give_screen`, so
 every way the screen goes back to DOS does it: DE ending, a program run
-from DE, Alt+F5. `take_screen` calls `size_own` (`DOS.C:311`), so DE's
+from DE, Alt+F5. `take_screen` calls `size_own` (`DOS.C:337`), so DE's
 size comes back after each of these. For the ways out that skip
 `plat_done`, `plat_init` registers `back_to_dos` with `atexit`, and
 `crashed` as the handler of SIGSEGV, SIGFPE, SIGILL and SIGABRT. Both call
@@ -892,7 +898,7 @@ characters are code page 437, the PC's character set, which has the box-drawing 
 (`CH_H`, `CH_V` and the corners, `DE.H:121-140`).
 
 On the original PC, attribute bit 7 makes text blink. `take_screen` turns
-that off (`blink(0)`, `DOS.C:426`), so bit 7 instead gives the 8 bright
+that off (`blink(0)`, `DOS.C:459`), so bit 7 instead gives the 8 bright
 background colours, and all 16 colours can be backgrounds.
 
 Drawing is plain array writing. `put` is the smallest piece:
@@ -1026,8 +1032,8 @@ is `#f4f1e8`, so it is light; Midnight's `#2e3440` is dark.
 
 ### Putting colours on the VGA (DOS.C)
 
-`plat_palette` (`DOS.C:153`) receives the 48 bytes. `pal_show`
-(`DOS.C:137`) writes them into the DAC with INT 10h, function 1010h. The DAC
+`plat_palette` (`DOS.C:164`) receives the 48 bytes. `pal_show`
+(`DOS.C:148`) writes them into the DAC with INT 10h, function 1010h. The DAC
 holds 6 bits per channel (0 to 63), so each 8-bit value is shifted right by
 two: `pal_want[3 * i] >> 2` divides by 4.
 
@@ -1036,14 +1042,14 @@ Two details matter:
 - A text colour number is not the DAC register number. It goes through the
   attribute controller first (on a standard VGA, colour 6 uses DAC register
   20, and colours 8 to 15 use registers 56 to 63). `pal_map`
-  (`DOS.C:94`) asks the BIOS which register each colour uses (function
-  1007h), and `pal_learn` (`DOS.C:107`) also what colour it holds
+  (`DOS.C:104`) asks the BIOS which register each colour uses (function
+  1007h), and `pal_learn` (`DOS.C:117`) also what colour it holds
   (function 1015h). A mode change can change which register a colour
   uses, so `pal_map` is asked again after each one (see [Screen
   sizes](#screen-sizes-resolution-counted-in-characters)).
 - What DE found is kept in `pal_found`. While another program has the
   screen, and after DE ends, those colours are put back (`give_screen`
-  calls `pal_show(0)`, `DOS.C:483`). So DOS and your own programs never see
+  calls `pal_show(0)`, `DOS.C:631`). So DOS and your own programs never see
   DE's theme.
 
 ### Choosing the colours of code
@@ -2118,7 +2124,7 @@ project (`newest`, up to 3 folders deep).
 The build's output goes to a file: `plat_exec(p.build, log)`. In `DOS.C`,
 with a log, `plat_exec` points the standard output and standard error (file
 descriptors 1 and 2) at the log file with `dup2`, runs the command with
-`system`, and points them back (`DOS.C:746-768`). The screen stays DE's, and
+`system`, and points them back (`DOS.C:939-961`). The screen stays DE's, and
 `busy_box` stays up.
 
 **Reading compiler messages.** Every compiler says "error at line 12" in its
@@ -2195,10 +2201,10 @@ size, and notice any files the program changed.
 
 **How.** `plat_exec` without a log file gives the program the screen:
 
-`src/DOS.C:769-785`
+`src/DOS.C:962-978`
 ```c
     /* the program gets the screen, as DOS had it */
-    give_screen();
+    leave_screen();
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
@@ -2210,17 +2216,20 @@ size, and notice any files the program changed.
     fputs("\r\nPress a key to go back to DE.", stdout);
     fflush(stdout);
     wait_key();
-    take_screen();
+    come_back();
     if (fast)
         plat_repeat(1);                /* the program may have changed it */
     return st;
 ```
 
-- `give_screen` (`DOS.C:476`) hides the mouse, gives DOS back its own
+- `leave_screen` puts DOS's own critical-error handler back (`crit_remove`:
+  see below), then `give_screen` (`DOS.C:624`) gives DOS back its own
   screen size and font if DE changed them (`size_back`), turns blinking
   back on, puts back the colours DE found, sets the normal cursor, and puts back the DOS
   screen: as DE found it at the start, or as the last program left it (both
-  saved by `keep_user_screen`).
+  saved by `keep_user_screen`; one kept at another size is shown as far as
+  it fits). The mouse driver's own pointer stays hidden, as its reset left
+  it: hiding it again would make a program that shows it once see nothing.
 - `system` runs the command. DE stays in memory while it runs.
 - `keep_user_screen` saves what the program left, so Alt+F5
   (`plat_user_screen`) can show it again later.
@@ -2228,10 +2237,33 @@ size, and notice any files the program changed.
   DE sets DOS's text mode back, so the message below can be read.
 - "Press a key" waits, so you can read the program's output. `wait_key`
   first throws away keys you typed for the program.
-- `take_screen` (`DOS.C:415`) takes the screen again, in DE's own size if
-  one was chosen in Options (`size_own`). It fills `shown` with
-  `0xFF`, which no real cell matches, so the next `plat_show` writes every
-  row.
+- `come_back` sets DOS's mode and size again if the program left another
+  (50 lines, say), then `take_screen` (`DOS.C:448`) takes the screen again,
+  in DE's own size if one was chosen in Options (`size_own`). It fills
+  `shown` with `0xFF`, which no real cell matches, so the next
+  `plat_show` writes every row. Then DE's critical-error handler goes back
+  in (`crit_install`).
+
+**DOS's critical errors.** When a drive isn't ready (a floppy or CD drive
+with nothing in it), DOS calls interrupt 24h, whose usual handler asks
+"Abort, Retry, Fail?" over whatever is on the screen; Abort ends the
+program there, without `plat_done`. While DE has the screen, INT 24h points
+at sixteen bytes of real-mode code DE puts in DOS memory (`crit_code`):
+it answers Fail (AL 3), or Ignore where DOS doesn't allow Fail, so the
+`fopen` or `stat` that met the error just fails, and DE says it can't read
+or save the file. `plat_init` puts it in, `plat_done` and a program run on
+DOS's screen put DOS's own back. A build whose output goes to a log keeps
+DE's: DE's screen stays, and nobody would see DOS's question.
+
+**The way out.** `back_to_dos` puts back everything DE changed: the
+handler, the screen (`give_screen`), DJGPP's Ctrl+C setting as DE found
+it, and the BIOS's keyboard buffer and Ctrl+Break bit (`keys_clear`), so
+DOS's prompt neither takes a key typed for DE nor says "^C" for a Copy.
+`plat_done` calls it; so does `atexit`, for an `exit` from anywhere; and
+so does `crashed`, the handler for SIGSEGV, SIGFPE, SIGILL and SIGABRT,
+which sets the signal's default action first and then raises it again,
+so DJGPP's own report comes out on DOS's screen, and a second crash
+while putting the screen back ends DE instead of looping.
 
 In `PROJECT.C`, `run_cmd` (`PROJECT.C:316`) changes to the project's folder,
 calls `plat_exec`, changes back, remakes the screen array if the size
@@ -2249,7 +2281,7 @@ program.
 
 **How.** The `Makefile` turns `DE.TXT` into C source with `awk`:
 
-`Makefile:29-31`
+`Makefile:42-44`
 ```make
 $(OUT)/MANUAL.H: DE.TXT
 > mkdir -p $(OUT)
@@ -2690,22 +2722,29 @@ to its buffer when the file is open, or when it opens later.
 
 ### What `make test` does
 
-`test/run.sh` does three things:
+`test/run.sh` does four things:
 
 1. It type-checks `DOS.C` with `-fsyntax-only` against the stand-in headers
-   in `test/stubs/`. This proves `DOS.C` still matches `DE.H`, but does not
-   run it.
-2. It compiles every other source file, plus `test/HOSTPLAT.C` and
+   in `test/stubs/`. This proves `DOS.C` still matches `DE.H`.
+2. It runs `DOS.C` against a pretend DOS, `test/DOSMOCK.C`: the BIOS calls,
+   DOS memory, the interrupt vectors and DJGPP's Ctrl+C setting are
+   answered there, and each change is written in a log. The tests check
+   the order: DOS's critical-error handler back before a program runs and
+   DE's after; everything put back at the end and on a crash; DOS's size
+   and colours after a size change. It cannot tell whether a real BIOS
+   does what DOS.C expects: only DOS can.
+3. It compiles every other source file, plus `test/HOSTPLAT.C` and
    `test/DETEST.C`, with `-DDE_NO_MAIN -DDE_TEST`, and with the address and
    undefined-behaviour *sanitizers* (`-fsanitize=address,undefined`). These
    make the program stop with a report at the first out-of-bounds access,
    use of freed memory, or undefined arithmetic.
-3. It runs the result in a temporary folder, and removes the folder. It
+4. It runs the result in a temporary folder, and removes the folder. It
    gives the program the `test` folder too, for the files the tests read
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(563 checks at `716b9d0`, all passing; DE 0.7 had 357, DE 0.6 253).
+(563 checks at `88f0140`, all passing, and 30 in `DOSMOCK.C`; DE 0.7 had
+357, DE 0.6 253).
 
 ### How a test drives the editor
 
@@ -2947,7 +2986,7 @@ Add Edit > Uppercase, which makes the selected text upper case.
 Make Ctrl+J join the next line onto this one, with one space between.
 
 - **Check first** that the key is free: Ctrl+J is not in `shortcuts[]`
-  (`EDITOR.C:1545`), and `translate` (`DOS.C:650`) does deliver it as
+  (`EDITOR.C:1545`), and `translate` (`DOS.C:804`) does deliver it as
   `KM_CTRL | 'J'` (the BIOS gives character 10 with the J key's scan code,
   not Enter's).
 - **Change:** write `join_lines` in `EDITOR.C`, and add
@@ -3268,9 +3307,9 @@ a toolkit DE shares with other programs:
 - **Wide screens.** The row cache holds 132 columns (`COLS`,
   `EDITOR.C:1905`). On a screen more than 133 columns wide every line is
   drawn every time, which is correct but slower. The saved DOS screen holds
-  at most 132 by 60 cells (`MAXCELLS`, `DOS.C:27`); a bigger one is not
+  at most 132 by 60 cells (`MAXCELLS`, `DOS.C:33`); a bigger one is not
   saved, and DE clears the screen instead of putting it back
-  (`put_user_screen`, `DOS.C:405`).
+  (`put_user_screen`, `DOS.C:419`).
 - **Memory that only grows.** The undo history keeps every change since the
   file was opened; there is no limit. The word index never removes a word: a
   word whose count falls to 0 stays as an unused entry (`SUGGEST.C:85`).

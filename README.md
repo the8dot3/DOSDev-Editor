@@ -45,9 +45,29 @@ because `BUILD.BAT` needs it.
 
 `make test` compiles DE's own code for Linux, under the address and
 undefined-behaviour sanitizers, and drives it with scripted keys. `DOS.C`,
-which talks to the DOS machine, is only type-checked, against stand-ins for
-DJGPP's headers (`test/stubs`). The tests need only gcc and a shell, and use
-no network.
+which talks to the DOS machine, is type-checked against stand-ins for
+DJGPP's headers (`test/stubs`) and run against a pretend DOS
+(`test/DOSMOCK.C`) that checks what it changes and puts back, in order. The
+tests need only gcc and a shell, and use no network.
+
+## DE's DOS layer and TK's
+
+TK, the DOSDev Toolkit, began its `TKDOS.C` from DE's `src/DOS.C`: much of
+the two files is the same code under other names (`tk_plat_` for `plat_`,
+`TK_` keys for `DK_`). TK fixed things since that DE lacked; DE 0.9.1 took
+them back (`docs/DE-0.9.1-notes.md` lists them). To keep the two from
+drifting apart again:
+
+    make test TK=../dosdev-toolkit
+
+also runs `test/tkcheck.sh`, which takes each function both files have,
+turns TK's names into DE's, sets comments and indentation aside, and fails
+on one that differs, naming it and showing the difference. The functions
+that differ on purpose are listed in the script, each with the checksum of
+TK's version DE was compared with and the reason: when TK changes one of
+them, the check fails until someone has read TK's change and either taken
+it or noted the new checksum. Without `TK=` the check is skipped, with a
+note: TK is another repository. A fix to the shared code belongs in both.
 
 ## Layout
 

@@ -163,3 +163,6 @@ the built-in DE 0.6 is there; `add --replace` takes its place, and
 
 Tests: 563 passed, 0 failed, plus the 63 package checks; all targets
 with GNU Make 4.3 and 4.2.1, no warnings.
+
+DE 0.9.1 followed: TK's fixes to the DOS layer, taken back. See
+`DE-0.9.1-notes.md`.
