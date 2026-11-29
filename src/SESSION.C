@@ -243,7 +243,8 @@ static int load(int room)
         else if (!strcmp(key, "breakpoint") || !strcmp(key, "bookmark")) {
             char *colon = strrchr(val, ':');   /* FILE:LINE; C:/X.C:12 has its last : before the line */
             long ln;
-            if (colon && colon > val && (ln = strtol(colon + 1, NULL, 10)) > 0 && ln < 1000000000L) {
+            char *end = NULL;
+            if (colon && colon > val && (ln = strtol(colon + 1, &end, 10)) > 0 && ln < 1000000000L && !*end) {
                 *colon = 0;
                 if (val[0] == '/' || val[0] == '\\' || val[1] == ':')
                     snprintf(full, sizeof full, "%s", val);

@@ -436,6 +436,7 @@ static int reload_file(Buffer *b)
     if (opt_suggest)
         words_build(b);
     msgs_attach(b);
+    marks_fit(b);               /* shorter now: marks past its end go */
     return 0;
 }
 
@@ -1055,9 +1056,24 @@ static void move_lines(Buffer *b, int dir)
     memcpy(t + (dir < 0 ? n1 : n2) + 1, dir < 0 ? other : block, dir < 0 ? n2 : n1);
     {
         int sel = b->sel, sy = b->sy, sx = b->sx, cy = b->cy, cx = b->cx;
+        int moved[64], nm = 0, i;
+        const Change *dc;
         edit_begin(b, 0);
         buf_delete(b, from, 0, to, b->ln[to].len);
         buf_insert(b, from, 0, t, n1 + n2 + 1);
+        /* The lines' marks went with the deletion (its record has them): they
+         * come back on the lines' new places, the block's by dir, the
+         * neighbour's to the other end. Undo and redo then do the rest. */
+        dc = &b->ch[b->nch - 2];
+        for (i = 0; i < dc->nmk && nm < 64; i++) {
+            int o = dc->mk[i] / 4, k = dc->mk[i] % 4, last = to - from;
+            if (dir < 0)
+                o = o == 0 ? last : o - 1;
+            else
+                o = o == last ? 0 : o + 1;
+            moved[nm++] = o * 4 + k;
+        }
+        marks_put_back(b, from, moved, nm);
         b->sel = sel;
         b->sy = sy + dir;
         b->sx = sx;

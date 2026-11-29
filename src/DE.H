@@ -147,6 +147,7 @@ typedef struct {
     char *text; int n;         /* what was inserted or deleted */
     int group;                 /* undone and redone together */
     int cy, cx;                /* the cursor before */
+    int *mk, nmk;              /* the marks this change took with the lines (marks_dropped), for undo and redo */
 } Change;
 typedef struct Words Words;   /* a file's words and how often each is used: SUGGEST.C */
 typedef struct {
@@ -322,6 +323,9 @@ int  marks_any(const Buffer *b);
 int  marks_count(int kind);
 void marks_clear(int kind);
 void marks_moved(Buffer *b, int inserted, int l1, int c1, int l2, int c2);
+int  marks_dropped(const int **list);             /* what the last deletion took: line from its first * 4 + kind */
+void marks_put_back(Buffer *b, int l1, const int *list, int n);   /* ... and an undo brings back */
+void marks_fit(Buffer *b);                         /* read again: marks past the end go */
 void marks_attach(Buffer *b);                      /* opened, or saved under a name */
 void marks_detach(Buffer *b);                      /* closing */
 int  mark_next(const Buffer *b, int line, int dir);   /* the next bookmark's line, round the end; -1 */

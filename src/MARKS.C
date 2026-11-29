@@ -99,35 +99,85 @@ void marks_clear(int kind)
             drop(i);
 }
 
-/* Text went in (from l1, c1 to l2, c2) or out (from l1, c1 to l2, c2, as
- * it was). A mark keeps to its line's text: lines put in above it, or a
- * line broken at its very start, move it down; lines taken out above it
- * move it up, and one on a line taken out goes to the line that is left.
- * Two marks of a kind that meet on a line become one. */
+/* Is s[from..to) only spaces and tabs? */
+static int blank(const char *s, int from, int to)
+{
+    for (; from < to; from++)
+        if (s[from] != ' ' && s[from] != '\t')
+            return 0;
+    return 1;
+}
+
+/* The marks the last deletion took with it, for its undo record: each is
+ * its line from the deletion's first line, times 4, plus its kind. */
+static int dropped[MAXMARKS], ndropped;
+
+int marks_dropped(const int **list)
+{
+    *list = dropped;
+    return ndropped;
+}
+
+/* Text went in (from l1, c1 to l2, c2, called after) or out (from l1, c1
+ * to l2, c2, called before). A mark belongs to the text of its line:
+ *  - in: if only spaces come before c1, line l1's text moves to l2 and its
+ *    marks with it; later lines move down.
+ *  - out: line l1 keeps its marks if text is left before c1. If not, and
+ *    text is left after c2 on line l2, that line's text is now line l1
+ *    and its marks go there. Every other mark on lines l1 to l2 goes with
+ *    its line, into dropped[], so the undo record can bring it back.
+ * Two marks never meet on one line this way. */
 void marks_moved(Buffer *b, int ins, int l1, int c1, int l2, int c2)
 {
-    int i, k;
-    (void)c2;
+    int i, up, low;
+    if (!ins)
+        ndropped = 0;
     if (l1 == l2)
         return;                            /* within a line: no line moves */
-    for (i = 0; i < nmarks; i++) {
-        Mark *m = &marks[i];
-        if (m->b != b)
-            continue;
-        if (ins) {
-            if (m->line > l1 || (m->line == l1 && c1 == 0))
-                m->line += l2 - l1;
-        } else if (m->line > l2)
-            m->line -= l2 - l1;
-        else if (m->line > l1)
-            m->line = l1;
+    if (ins) {
+        int moves = blank(b->ln[l1].s, 0, c1);
+        for (i = 0; i < nmarks; i++)
+            if (marks[i].b == b && (marks[i].line > l1 || (marks[i].line == l1 && moves)))
+                marks[i].line += l2 - l1;
+        return;
     }
-    for (i = nmarks - 1; i >= 0; i--)
-        for (k = 0; k < i; k++)
-            if (marks[k].b == marks[i].b && marks[k].line == marks[i].line && marks[k].kind == marks[i].kind) {
-                drop(i);
-                break;
-            }
+    up = !blank(b->ln[l1].s, 0, c1);
+    low = !blank(b->ln[l2].s, c2, b->ln[l2].len);
+    for (i = nmarks - 1; i >= 0; i--) {
+        Mark *m = &marks[i];
+        if (m->b != b || m->line < l1)
+            continue;
+        if (m->line > l2)
+            m->line -= l2 - l1;
+        else if (m->line == l1 && up)
+            ;                              /* its text is still there */
+        else if (m->line == l2 && !up && low)
+            m->line = l1;                  /* its text is line l1 now */
+        else {
+            if (ndropped < MAXMARKS)
+                dropped[ndropped++] = (m->line - l1) * 4 + m->kind;
+            drop(i);
+        }
+    }
+}
+
+/* An undo or redo put the text back in from line l1: the marks its record
+ * kept go back on their lines. */
+void marks_put_back(Buffer *b, int l1, const int *list, int n)
+{
+    char full[DE_PATH];
+    int i;
+    full_of(b, full);
+    for (i = 0; i < n && nmarks < MAXMARKS; i++) {
+        int line = l1 + list[i] / 4, kind = list[i] % 4;
+        if (line >= b->n || find(b, line, kind) >= 0)
+            continue;
+        snprintf(marks[nmarks].path, DE_PATH, "%s", full);
+        marks[nmarks].b = b;
+        marks[nmarks].line = line;
+        marks[nmarks].kind = kind;
+        nmarks++;
+    }
 }
 
 /* A file was opened, or saved under a name: its marks point at it. */
@@ -137,10 +187,26 @@ void marks_attach(Buffer *b)
     int i;
     full_of(b, full);
     for (i = 0; i < nmarks; i++)
-        if (!marks[i].b && full[0] && ed_same_path(marks[i].path, full))
-            marks[i].b = b;
-        else if (marks[i].b == b)
+        if (marks[i].b == b)
             snprintf(marks[i].path, DE_PATH, "%s", full);
+    for (i = nmarks - 1; i >= 0; i--)
+        if (!marks[i].b && full[0] && ed_same_path(marks[i].path, full)) {
+            if (find(b, marks[i].line, marks[i].kind) >= 0)
+                drop(i);                   /* (saved as a name that had it already: one is enough) */
+            else
+                marks[i].b = b;
+        }
+    marks_fit(b);
+}
+
+/* A file read again may be shorter: marks past its end go (there is no
+ * telling which line they belonged to now). */
+void marks_fit(Buffer *b)
+{
+    int i;
+    for (i = nmarks - 1; i >= 0; i--)
+        if (marks[i].b == b && marks[i].line >= b->n)
+            drop(i);
 }
 
 /* A file is closing: its marks stay, with its name. An untitled file's
@@ -206,6 +272,8 @@ void mark_add(const char *full, int line, int kind)
         if (f[0] && ed_same_path(f, full))
             marks[nmarks].b = files[i];
     }
+    if (marks[nmarks].b && line >= marks[nmarks].b->n)
+        return;                            /* past the end of the file as it is */
     nmarks++;
 }
 

@@ -3182,10 +3182,10 @@ static void test_marks(void)
     keys(2, KM_SHIFT | DK_DOWN, KM_SHIFT | DK_DOWN);
     keys(1, KM_CTRL | 'X');
     run();
-    CHECK("cutting the lines a bookmark is on keeps one bookmark, on the line where they were", marks_on(b, 13) == MK_BOOK
-          && marks_count(MK_BOOK) == 2);
+    CHECK("cutting the line a bookmark is on takes the bookmark with it", marks_on(b, 13) == 0 && marks_count(MK_BOOK) == 1);
     keys(1, KM_CTRL | 'Z');
     run();
+    CHECK("...and undo brings it back, on its line", marks_on(b, 14) == MK_BOOK && marks_count(MK_BOOK) == 2);
     /* line numbers off: the gutter is just the mark cell */
     opt_numbers = 0;
     run();
@@ -3243,7 +3243,7 @@ static void test_marks(void)
     {
         char *ses = read_all("MPROJ/DE.SES");
         CHECK("DE.SES keeps breakpoints and bookmarks, a closed file's too", strstr(ses, "breakpoint = MAIN.C:16\n")
-              && strstr(ses, "bookmark = MAIN.C:10\n") && strstr(strstr(ses, "bookmark = MAIN.C:10\n") + 5, "bookmark = MAIN.C:"));
+              && strstr(ses, "bookmark = MAIN.C:10\n") && strstr(ses, "bookmark = MAIN.C:15\n"));
     }
     fresh();
     marks_clear(MK_BREAK);
@@ -3404,6 +3404,250 @@ static void test_dosdev_screen(void)
     fresh();
 }
 
+/* ---- a mark stays with its line's text ------------------------------------------------ */
+
+static Buffer *mark_setup(void)
+{
+    char t[2000], line[40];
+    int i;
+    t[0] = 0;
+    for (i = 1; i <= 20; i++) {
+        snprintf(line, sizeof line, "    step(%d);\n", i);
+        strcat(t, line);
+    }
+    write_file("MF.C", t, -1);
+    fresh();
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    ed_open(path("MF.C"), 0);
+    run();
+    return files[cur];
+}
+
+static void go_line(int line)
+{
+    char s[12];
+    key(KM_CTRL | 'G');
+    snprintf(s, sizeof s, "%d\n", line);
+    type(s);
+}
+
+/* The only marks of b are on these lines, with these kinds, and each such
+ * line holds step(N) for the N given (0: any). */
+static int marks_are(Buffer *b, int n, ...)
+{
+    va_list ap;
+    int i, ok = 1, total = 0, l;
+    va_start(ap, n);
+    for (i = 0; i < n; i++) {
+        int line = va_arg(ap, int), kind = va_arg(ap, int), step = va_arg(ap, int);
+        char want[20];
+        snprintf(want, sizeof want, "step(%d);", step);
+        if (marks_on(b, line) != kind || (step && (line >= b->n || !strstr(b->ln[line].s, want))))
+            ok = 0;
+    }
+    va_end(ap);
+    for (l = 0; l < b->n + 5; l++)
+        if (marks_on(b, l))
+            total++;
+    if (total != n)
+        ok = 0;
+    if (!ok) {
+        printf("        marks now:");
+        for (l = 0; l < b->n + 5; l++)
+            if (marks_on(b, l))
+                printf(" %d:%d[%s]", l, marks_on(b, l), l < b->n ? b->ln[l].s : "past the end");
+        printf("\n");
+    }
+    return ok;
+}
+
+static void test_marks_follow(void)
+{
+    Buffer *b;
+    puts("A mark stays with its line's text, through undo and redo");
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(1, KM_ALT | DK_UP);
+    run();
+    CHECK("Alt-Up: the breakpoint goes up with its line", marks_are(b, 1, 8, MK_BREAK, 10));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo: back down with it", marks_are(b, 1, 9, MK_BREAK, 10));
+    keys(1, KM_CTRL | 'Y');
+    run();
+    CHECK("...redo: up again", marks_are(b, 1, 8, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    go_line(11);
+    keys(1, KM_CTRL | DK_F2);
+    go_line(10);
+    keys(1, KM_ALT | DK_DOWN);
+    run();
+    CHECK("Alt-Down: the line and its neighbour change places, each with its own mark",
+          marks_are(b, 2, 10, MK_BREAK, 10, 9, MK_BOOK, 11));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(1, KM_CTRL | 'K');
+    run();
+    CHECK("Ctrl-K: the breakpoint goes with its line, onto no other statement", marks_are(b, 0));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo: back on step(10)", marks_are(b, 1, 9, MK_BREAK, 10));
+    keys(1, KM_CTRL | 'Y');
+    run();
+    CHECK("...redo: gone again", marks_are(b, 0));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo again: back again", marks_are(b, 1, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(20);
+    keys(1, DK_F5);
+    keys(1, KM_CTRL | 'K');
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("the last line cut and put back: its mark too", marks_are(b, 1, 19, MK_BREAK, 20));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    go_line(9);
+    keys(2, DK_END, DK_DEL);
+    run();
+    CHECK("Del at the end of line 9 joins 10 to it: 10's breakpoint is not on 9", marks_are(b, 0));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo: back on step(10)", marks_are(b, 1, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(9);
+    keys(1, DK_F5);
+    go_line(10);
+    keys(1, DK_F5);
+    go_line(9);
+    keys(2, DK_END, DK_DEL);
+    run();
+    CHECK("joining two lines with breakpoints: the joined line keeps the upper one's", marks_are(b, 1, 8, MK_BREAK, 9));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo: both, each on its own line", marks_are(b, 2, 8, MK_BREAK, 9, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(2, DK_HOME, DK_BACKSPACE);          /* (the cursor was where the text starts: Home, column 0) */
+    run();
+    CHECK("Backspace at column 0 of line 10: its breakpoint does not move onto 9", marks_are(b, 0));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo", marks_are(b, 1, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(1, DK_ENTER);                       /* (the cursor is where the text starts, after the indent) */
+    run();
+    CHECK("Enter before the statement (after the indent): the mark goes down with the statement", marks_are(b, 1, 10, MK_BREAK, 10));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo", marks_are(b, 1, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(1, KM_CTRL | 'D');
+    run();
+    CHECK("Ctrl-D: the copy has no mark", marks_are(b, 1, 9, MK_BREAK, 10) && marks_on(b, 10) == 0);
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    go_line(9);
+    keys(2, KM_SHIFT | DK_DOWN, KM_SHIFT | DK_DOWN);
+    keys(1, KM_CTRL | 'X');
+    run();
+    CHECK("lines 9 and 10 cut: 10's breakpoint is not left on 11", marks_are(b, 0));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undo", marks_are(b, 1, 9, MK_BREAK, 10));
+
+    b = mark_setup();
+    go_line(12);
+    keys(1, DK_F5);
+    keys(2, KM_CTRL | DK_HOME, KM_CTRL | 'R');
+    type("    step(5);\n\n");
+    key('A');
+    run();
+    CHECK("Replace All that takes a line apart above: the mark stays on step(12)", marks_are(b, 1, 11, MK_BREAK, 12));
+
+    b = mark_setup();
+    go_line(10);
+    keys(1, DK_F5);
+    keys(1, KM_CTRL | '\\');
+    keys(1, KM_ALT | DK_F6);
+    go_line(5);
+    keys(1, KM_CTRL | 'K');
+    keys(1, KM_ALT | DK_F6);
+    run();
+    CHECK("the same file in two views: a line cut in one moves the mark for both", marks_are(b, 1, 8, MK_BREAK, 10)
+          && marks_on(files[cur], 8) == MK_BREAK);
+    keys(1, KM_CTRL | '\\');
+    run();
+
+    /* reload, reopen, the session, save as */
+    b = mark_setup();
+    go_line(18);
+    keys(1, KM_CTRL | DK_F2);
+    run();
+    write_file("MF.C", "a\nb\n", -1);
+    set_mtime("MF.C", 1000);
+    ed_check_disk();
+    run();
+    CHECK("a reload makes the file shorter: a mark past its end is dropped", marks_count(MK_BOOK) == 0);
+    write_file("MF.C", "a\nb\nc\n", -1);
+    mkdir(path("MFP"), 0777);
+    write_file("MFP/project.ini", "[project]\nname = M\n", -1);
+    write_file("MFP/A.C", "a\nb\n", -1);
+    write_file("MFP/DE.SES", "# DE session\nfile = A.C\nbookmark = A.C:999999999\nbreakpoint = A.C\nbreakpoint = :5\n"
+               "bookmark = A.C:-3\nbreakpoint = A.C:2x\nbreakpoint = A.C:2\n", -1);
+    fresh();
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    session_find(path("MFP/A.C"));
+    session_load();
+    CHECK("a session's marks: past the end, without a line, 2x: none of them; A.C:2 kept", marks_count(MK_BOOK) == 0
+          && marks_count(MK_BREAK) == 1 && marks_on(files[cur], 1) == MK_BREAK);
+    keys(2, KM_ALT | 'P', 't');
+    run();
+    CHECK("...and the list does not call the open file not open", t_snapped && !snap_has("not open") && snap_has("A.C"));
+    /* save as onto a name that has marks stored */
+    write_file("MFP/B.C", "x\ny\n", -1);
+    ed_open(path("MFP/B.C"), 2);
+    keys(1, DK_F5);
+    keys(1, KM_CTRL | 'W');
+    run();                                   /* B.C closed: its breakpoint kept, by name */
+    keys(2, KM_ALT | 'F', 'a');
+    type(path("MFP/B.C"));
+    keys(2, DK_ENTER, 'y');
+    run();
+    CHECK("Save as onto a name with a breakpoint kept: one breakpoint per line, never two", marks_count(MK_BREAK) == 1
+          && marks_on(files[cur], 1) == MK_BREAK);
+    keys(2, KM_CTRL | 'G', '2');
+    keys(1, DK_ENTER);
+    keys(1, DK_F5);
+    run();
+    CHECK("...and F5 takes away what it shows", marks_on(files[cur], 1) == 0);
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3479,6 +3723,7 @@ int main(int argc, char **argv)
     test_size_failures();
     test_pointer();
     test_marks();
+    test_marks_follow();
     test_uses_and_guide();
     test_dosdev_screen();
     test_check_switch();

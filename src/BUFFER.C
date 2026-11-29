@@ -139,6 +139,8 @@ static void free_lines(Buffer *b)
     b->n = 0;
 }
 
+static void free_change(Change *c);
+
 void buf_free(Buffer *b)
 {
     int i;
@@ -147,7 +149,7 @@ void buf_free(Buffer *b)
     free_lines(b);
     free(b->ln);
     for (i = 0; i < b->nch; i++)
-        free(b->ch[i].text);
+        free_change(&b->ch[i]);
     free(b->ch);
     free(b->hs);
     words_free(b);
@@ -278,11 +280,38 @@ char *buf_text(const Buffer *b, int l1, int c1, int l2, int c2, int *n)
 
 /* ---- undo and redo ------------------------------------------------------- */
 
+/* Breakpoints and bookmarks on lines a change takes out go into its
+ * record (keep), and come back when the text does (give). */
+static void keep_marks(Change *c)
+{
+    const int *list;
+    int n = marks_dropped(&list);
+    free(c->mk);
+    c->mk = NULL;
+    c->nmk = n;
+    if (n) {
+        c->mk = xrealloc(NULL, n * sizeof *c->mk);
+        memcpy(c->mk, list, n * sizeof *c->mk);
+    }
+}
+
+static void give_marks(Buffer *b, const Change *c)
+{
+    if (c->nmk)
+        marks_put_back(b, c->l1, c->mk, c->nmk);
+}
+
+static void free_change(Change *c)
+{
+    free(c->text);
+    free(c->mk);
+}
+
 static Change *push(Buffer *b)
 {
     Change *c;
     while (b->nch > b->upos)
-        free(b->ch[--b->nch].text);
+        free_change(&b->ch[--b->nch]);
     if (b->saved > b->upos)
         b->saved = -1;          /* the saved state can't come back */
     if (b->nch == b->capch) {
@@ -295,6 +324,8 @@ static Change *push(Buffer *b)
     c->cy = b->cy;
     c->cx = b->cx;
     c->text = NULL;
+    c->mk = NULL;
+    c->nmk = 0;
     return c;
 }
 
@@ -356,6 +387,7 @@ void buf_delete(Buffer *b, int l1, int c1, int l2, int c2)
     ch->text = t;
     ch->n = n;
     raw_delete(b, l1, c1, l2, c2);
+    keep_marks(ch);
     b->cy = l1;
     b->cx = c1;
 }
@@ -368,10 +400,13 @@ int buf_undo(Buffer *b)
     g = b->ch[b->upos - 1].group;
     while (b->upos > 0 && b->ch[b->upos - 1].group == g) {
         Change *c = &b->ch[--b->upos];
-        if (c->kind == 'i')
+        if (c->kind == 'i') {
             raw_delete(b, c->l1, c->c1, c->l2, c->c2);
-        else
+            keep_marks(c);              /* marks set on lines typed: for redo */
+        } else {
             raw_insert(b, c->l1, c->c1, c->text, c->n, &el, &ec);
+            give_marks(b, c);
+        }
         b->cy = c->cy;
         b->cx = c->cx;
     }
@@ -390,10 +425,12 @@ int buf_redo(Buffer *b)
         Change *c = &b->ch[b->upos++];
         if (c->kind == 'i') {
             raw_insert(b, c->l1, c->c1, c->text, c->n, &el, &ec);
+            give_marks(b, c);
             b->cy = el;
             b->cx = ec;
         } else {
             raw_delete(b, c->l1, c->c1, c->l2, c->c2);
+            keep_marks(c);
             b->cy = c->l1;
             b->cx = c->c1;
         }
@@ -600,7 +637,7 @@ int buf_load(Buffer *b, const char *path)
     b->cy = b->cx = b->top = b->left = b->want = 0;
     b->sel = 0;
     for (i = 0; i < b->nch; i++)        /* a buffer read again starts its history again */
-        free(b->ch[i].text);
+        free_change(&b->ch[i]);
     b->nch = b->upos = b->saved = 0;
     b->disk_time = when;
     b->disk_size = size + b->ctrlz;      /* as it was on disk */
