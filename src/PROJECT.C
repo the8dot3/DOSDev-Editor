@@ -346,7 +346,7 @@ static void after(const Project *p, int then)
     char cmd[200];
     run_cmd(p, then == 2 ? marks_debug(p->dir, p->debug, cmd, sizeof cmd) : p->run);   /* GDB: with the breakpoints */
     if (then == 2 && marks_debug_note())
-        ed_message(0, "The breakpoints are for GDB only: %.40s started without them.", p->debug);
+        ed_message(0, "%s", marks_debug_note());
 }
 
 void proj_debug(void)

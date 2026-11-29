@@ -138,7 +138,7 @@ void session_save(void)
         const char *mp;
         int ml, mk;
         for (i = 0; mark_get(i, &mp, &ml, &mk); i++)
-            if (mp[0])
+            if (mp[0] && short_path(mp) != mp)     /* this project's files only: another's are not this session's */
                 fprintf(f, "%s = %s:%d\n", mk == MK_BREAK ? "breakpoint" : "bookmark", short_path(mp), ml + 1);
     }
     if (ob && other_k) {

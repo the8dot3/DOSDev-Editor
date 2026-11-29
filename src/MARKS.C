@@ -279,74 +279,179 @@ void mark_add(const char *full, int line, int kind)
 
 /* ---- Project > Debug ------------------------------------------------------------ */
 
-/* Is the command's program GDB (GDB, gdb.exe, C:\DJGPP\BIN\GDB ...)? */
+/* The next word of a command from s (a "quoted" one whole): its start
+ * and end, or 0 at the end. */
+static int word_of(const char *s, const char **start, const char **end)
+{
+    while (*s == ' ')
+        s++;
+    if (!*s)
+        return 0;
+    *start = s;
+    if (*s == '"') {
+        for (s++; *s && *s != '"'; s++)
+            ;
+        if (*s)
+            s++;
+    } else
+        while (*s && *s != ' ')
+            s++;
+    *end = s;
+    return 1;
+}
+
+/* Is the command's program GDB (GDB, "gdb", gdb.exe, C:\DJGPP\BIN\GDB.EXE)? */
 static int is_gdb(const char *cmd)
 {
     char w[DE_PATH];
-    const char *b;
+    const char *a, *e, *b;
     int n = 0;
-    while (*cmd == ' ')
-        cmd++;
-    while (cmd[n] && cmd[n] != ' ' && n < DE_PATH - 1) {
-        w[n] = (char)toupper((unsigned char)cmd[n]);
-        n++;
-    }
+    if (!word_of(cmd, &a, &e))
+        return 0;
+    for (; a < e && n < DE_PATH - 1; a++)
+        if (*a != '"')
+            w[n++] = (char)toupper((unsigned char)*a);
     w[n] = 0;
     b = base_name(w);
     return !strcmp(b, "GDB") || !strcmp(b, "GDB.EXE");
 }
 
-/* The debug command to run in dir: with breakpoints and GDB, DE.GDB is
- * written there (break NAME.C:LINE for each, then run) and -x DE.GDB put
- * after the program's name. Otherwise the command as it is, and no DE.GDB
- * left from an earlier time. */
-static int note;
-
-int marks_debug_note(void)
+/* Where DE's -x goes in a GDB command: after GDB's own options (and the
+ * files and commands they name), before --args or the program, so GDB
+ * reads the user's command files first and DE's run comes last. */
+static const char *x_place(const char *cmd)
 {
-    int n = note;
-    note = 0;
-    return n;
+    static const char *const takes[] = { "-x", "-ex", "-ix", "-iex", "-cd", "-d", "-s", "-e", "-se", "-c", "-p", "-b",
+        "-i", "-tty", "-l", "-D", "--command", "--eval-command", "--init-command", "--init-eval-command", "--directory",
+        "--symbols", "--exec", "--core", "--pid", "--interpreter", "--cd", "--tty", "--data-directory", "-data-directory", 0 };
+    const char *a, *e, *s = cmd;
+    int k;
+    word_of(s, &a, &e);                    /* GDB itself */
+    s = e;
+    while (word_of(s, &a, &e)) {
+        if (*a != '-' || (e - a == 6 && !strncmp(a, "--args", 6)))
+            return a;                      /* the program, or --args */
+        s = e;
+        for (k = 0; takes[k]; k++)
+            if ((int)strlen(takes[k]) == e - a && !strncmp(a, takes[k], e - a)) {
+                if (word_of(s, &a, &e))
+                    s = e;                 /* its value */
+                break;
+            }
+    }
+    return s;                              /* the end */
 }
 
+/* A command file DE wrote (its first line says so), or none there. */
+static int ours_or_none(const char *path)
+{
+    char first[40] = "";
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return 1;
+    if (!fgets(first, sizeof first, f))
+        first[0] = 0;
+    fclose(f);
+    return !strncmp(first, "# Written by DE", 15);
+}
+
+static void remove_ours(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (f) {
+        fclose(f);
+        if (ours_or_none(path))
+            remove(path);
+    }
+}
+
+/* Is full (an absolute path) in dir or a folder in it? Then its path from
+ * dir, with / between the folders, as GDB takes it; else NULL. */
+static const char *in_project(const char *dir, const char *full, char *rel)
+{
+    size_t n = strlen(dir), i;
+    for (i = 0; i < n; i++) {
+        int a = full[i] == '\\' ? '/' : tolower((unsigned char)full[i]);
+        int b = dir[i] == '\\' ? '/' : tolower((unsigned char)dir[i]);
+        if (a != b)
+            return NULL;
+    }
+    if (n && dir[n - 1] != '/' && dir[n - 1] != '\\') {
+        if (full[n] != '/' && full[n] != '\\')
+            return NULL;
+        n++;
+    }
+    for (i = 0; full[n + i] && i < DE_PATH - 1; i++)
+        rel[i] = full[n + i] == '\\' ? '/' : full[n + i];
+    rel[i] = 0;
+    return rel;
+}
+
+static char note[120];
+
+const char *marks_debug_note(void)
+{
+    return note[0] ? note : NULL;
+}
+
+/* The debug command to run in dir. When its program is GDB and breakpoints
+ * are set in the project's files (its folder and the folders in it), DE
+ * writes them into DE.GDB (break PATH:LINE, then run), or into DE-BP.GDB
+ * if DE.GDB is a file of the user's own, and puts -x NAME in the command
+ * where GDB reads it last. Otherwise the command as it is, and no file of
+ * DE's left from before. note says what was left out. */
 const char *marks_debug(const char *dir, const char *cmd, char *out, int size)
 {
     static int told;
-    char gdb[DE_PATH];
+    char gdb[DE_PATH], bp[DE_PATH], rel[DE_PATH];
+    const char *name, *at;
     FILE *f;
-    int i, n = marks_count(MK_BREAK), k;
+    int i, in = 0, outside = 0;
+    note[0] = 0;
     path_join(dir, "DE.GDB", gdb);
-    if (!n || !is_gdb(cmd)) {
-        if ((f = fopen(gdb, "r")) != NULL) {   /* one DE wrote: it would mislead */
-            char first[40] = "";
-            if (!fgets(first, sizeof first, f))
-                first[0] = 0;
-            fclose(f);
-            if (!strncmp(first, "# Written by DE", 15))
-                remove(gdb);
+    path_join(dir, "DE-BP.GDB", bp);
+    for (i = 0; i < nmarks; i++)
+        if (marks[i].kind == MK_BREAK && marks[i].path[0]) {
+            if (in_project(dir, marks[i].path, rel))
+                in++;
+            else
+                outside++;
         }
-        if (n && !told) {
-            note = 1;                      /* said when it is over: run_cmd's own message would hide it */
+    if (!is_gdb(cmd) || !in) {
+        remove_ours(gdb);
+        remove_ours(bp);
+        if (!is_gdb(cmd) && in + outside && !told) {
+            snprintf(note, sizeof note, "The breakpoints are for GDB only: %.40s started without them.", cmd);
             told = 1;
         }
         return cmd;
     }
-    if (!(f = fopen(gdb, "w"))) {
-        ed_message(1, "Couldn't write %s: GDB starts without the breakpoints.", gdb);
+    name = ours_or_none(gdb) ? "DE.GDB" : ours_or_none(bp) ? "DE-BP.GDB" : NULL;
+    if (!name) {
+        snprintf(note, sizeof note, "DE.GDB and DE-BP.GDB are your own files: GDB started without the breakpoints.");
         return cmd;
     }
+    if (!(f = fopen(name[2] == '.' ? gdb : bp, "w"))) {
+        snprintf(note, sizeof note, "Couldn't write %s: GDB started without the breakpoints.", name);
+        return cmd;
+    }
+    remove_ours(name[2] == '.' ? bp : gdb);   /* the other name, if DE wrote it before */
     fprintf(f, "# Written by DE for Project > Debug: its breakpoints. DE writes it again each time.\n");
     for (i = 0; i < nmarks; i++)
-        if (marks[i].kind == MK_BREAK && marks[i].path[0])
-            fprintf(f, "break %s:%d\n", base_name(marks[i].b && marks[i].b->path[0] ? marks[i].b->path : marks[i].path),
-                    marks[i].line + 1);
+        if (marks[i].kind == MK_BREAK && marks[i].path[0] && in_project(dir, marks[i].path, rel))
+            fprintf(f, "break %s:%d\n", rel, marks[i].line + 1);
     fprintf(f, "run\n");
     fclose(f);
-    while (*cmd == ' ')
-        cmd++;
-    for (k = 0; cmd[k] && cmd[k] != ' '; k++)
-        ;
-    snprintf(out, size, "%.*s -x DE.GDB%s", k, cmd, cmd + k);
+    at = x_place(cmd);
+    if (*at)
+        snprintf(out, size, "%.*s-x %s %s", (int)(at - cmd), cmd, name, at);
+    else
+        snprintf(out, size, "%s -x %s", cmd, name);
+    if (outside)
+        snprintf(note, sizeof note, "%d breakpoint%s in files outside the project %s not given to GDB.", outside,
+                 outside == 1 ? " is" : "s are", outside == 1 ? "was" : "were");
+    else if (name[2] != '.')
+        snprintf(note, sizeof note, "DE.GDB is your own file: the breakpoints went into DE-BP.GDB.");
     return out;
 }
 

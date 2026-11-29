@@ -3648,6 +3648,101 @@ static void test_marks_follow(void)
     fresh();
 }
 
+/* ---- DE.GDB: whose, which breakpoints, where -x goes -------------------------------------- */
+
+static int count_of(const char *s, const char *w)
+{
+    int n = 0;
+    while ((s = strstr(s, w)) != NULL) {
+        n++;
+        s++;
+    }
+    return n;
+}
+
+static void debug_with(const char *debug)
+{
+    char ini[400];
+    snprintf(ini, sizeof ini, "[project]\nname = A\nbuild_on = dos\nbuild = true\noutput = MAIN.EXE\ndebug = %s\n", debug);
+    write_file("GP1/project.ini", ini, -1);
+    t_last_exec[0] = 0;
+    proj_debug();
+    run();
+}
+
+static void test_gdb_file(void)
+{
+    char *g;
+    puts("DE.GDB: the project's breakpoints, and the user's own files");
+    mkdir(path("GP1"), 0777);
+    mkdir(path("GP1/SUB"), 0777);
+    mkdir(path("GP1/A"), 0777);
+    mkdir(path("GP1/B"), 0777);
+    mkdir(path("GP2"), 0777);
+    write_file("GP1/MAIN.C", "int main(void)\n{\n  return 0;\n}\n", -1);
+    write_file("GP1/SUB/UTIL.C", "a\nb\nc\n", -1);
+    write_file("GP1/A/TWICE.C", "a\nb\nc\n", -1);
+    write_file("GP1/B/TWICE.C", "a\nb\nc\n", -1);
+    write_file("GP2/MAIN.C", "x\ny\nz\n", -1);
+    write_file("GP1/MAIN.EXE", "MZ", -1);
+    remove(path("GP1/DE.GDB"));
+    remove(path("GP1/DE-BP.GDB"));
+    fresh();
+    marks_clear(MK_BREAK);
+    marks_clear(MK_BOOK);
+    ed_new();
+    keys(1, DK_F5);                          /* an untitled file's breakpoint */
+    run();
+    ed_open(path("GP1/MAIN.C"), 0);          /* (Debug works on the project of the file in front) */
+    debug_with("GDB MAIN.EXE");
+    CHECK("only an untitled file's breakpoint: GDB as it is, no DE.GDB holding just run", !strcmp(t_last_exec, "GDB MAIN.EXE")
+          && access(path("GP1/DE.GDB"), F_OK) != 0);
+    ed_open(path("GP2/MAIN.C"), 3);
+    keys(1, DK_F5);
+    run();
+    ed_open(path("GP1/SUB/UTIL.C"), 2);
+    keys(1, DK_F5);
+    run();
+    ed_open(path("GP1/A/TWICE.C"), 2);
+    keys(1, DK_F5);
+    run();
+    ed_open(path("GP1/B/TWICE.C"), 3);
+    keys(1, DK_F5);
+    run();
+    ed_open(path("GP1/MAIN.C"), 3);
+    keys(1, DK_F5);
+    run();
+    debug_with("GDB MAIN.EXE");
+    g = read_all("GP1/DE.GDB");
+    CHECK("files in folders of the project: their paths from it, / between", strstr(g, "break SUB/UTIL.C:2\n")
+          && strstr(g, "break MAIN.C:3\n") && strstr(g, "break A/TWICE.C:2\n") && strstr(g, "break B/TWICE.C:3\n"));
+    CHECK("...another project's breakpoint is not in it", count_of(g, "MAIN.C:3") == 1 && !strstr(g, "GP2")
+          && strstr(row_text(24), "1 breakpoint"));
+    write_file("GP1/DE.GDB", "# my own gdb setup\nset args foo\n", -1);
+    debug_with("GDB MAIN.EXE");
+    CHECK("a DE.GDB of the user's own is left as it is: DE writes DE-BP.GDB", !strcmp(read_all("GP1/DE.GDB"), "# my own gdb setup\nset args foo\n")
+          && strstr(read_all("GP1/DE-BP.GDB"), "break MAIN.C:3") && !strcmp(t_last_exec, "GDB -x DE-BP.GDB MAIN.EXE"));
+    remove(path("GP1/DE.GDB"));
+    debug_with("C:\\DJGPP\\BIN\\GDB.EXE --nx -x MINE.GDB --args MAIN.EXE one two");
+    CHECK("the user's -x first, DE's before --args", !strcmp(t_last_exec, "C:\\DJGPP\\BIN\\GDB.EXE --nx -x MINE.GDB -x DE.GDB --args MAIN.EXE one two"));
+    CHECK("...and the DE-BP.GDB of before is gone, DE's own", access(path("GP1/DE-BP.GDB"), F_OK) != 0);
+    debug_with("\"GDB\" MAIN.EXE");
+    CHECK("\"GDB\" in quotes is GDB", !strcmp(t_last_exec, "\"GDB\" -x DE.GDB MAIN.EXE"));
+    debug_with("gdb -ex \"set listsize 5\" --command=MORE.GDB MAIN.EXE");
+    CHECK("-ex and its words, --command=FILE: DE's -x after them, before the program",
+          !strcmp(t_last_exec, "gdb -ex \"set listsize 5\" --command=MORE.GDB -x DE.GDB MAIN.EXE"));
+    debug_with("WD MAIN.EXE");
+    CHECK("not GDB: as it is (DE said once, earlier in this run, that breakpoints are GDB's)", !strcmp(t_last_exec, "WD MAIN.EXE"));
+    /* DE.SES: this project's marks only, from its folder */
+    session_find(path("GP1/MAIN.C"));
+    session_save();
+    g = read_all("GP1/DE.SES");
+    CHECK("DE.SES keeps this project's breakpoints, from its folder, and not another's", strstr(g, "breakpoint = SUB/UTIL.C:2\n")
+          && strstr(g, "breakpoint = MAIN.C:3\n") && !strstr(g, "GP2/MAIN.C:"));
+    marks_clear(MK_BREAK);
+    fresh();
+}
+
 static void test_check_switch(void)
 {
     FILE *f;
@@ -3724,6 +3819,7 @@ int main(int argc, char **argv)
     test_pointer();
     test_marks();
     test_marks_follow();
+    test_gdb_file();
     test_uses_and_guide();
     test_dosdev_screen();
     test_check_switch();

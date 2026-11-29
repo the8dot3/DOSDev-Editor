@@ -332,7 +332,7 @@ int  mark_next(const Buffer *b, int line, int dir);   /* the next bookmark's lin
 int  mark_get(int i, const char **path, int *line, int *kind);   /* for DE.SES */
 void mark_add(const char *full, int line, int kind);             /* ... and back */
 const char *marks_debug(const char *dir, const char *cmd, char *out, int size);   /* GDB with DE.GDB */
-int  marks_debug_note(void);                       /* ... once: breakpoints were not passed (not GDB) */
+const char *marks_debug_note(void);               /* ... what it left out, said after the debugger ends; or NULL */
 void marks_list(int kind);                         /* Project > Breakpoints, Search > Bookmarks */
 
 /* ---- the session, DE.SES in the project's folder: SESSION.C ----------------- */
