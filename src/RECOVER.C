@@ -533,10 +533,12 @@ static void offer_now(Buffer *b)
     plat_fullpath(b->path, full);
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
+        ed_name_case(name);             /* (an older DE's stats.c~ beside STATS.C: found) */
         rescue(name, full, full);
     }
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
+        ed_name_case(name);
         if (!exists(name) || someones(name))
             continue;
         r = rec_check(name, owner, sizeof owner, &t, &n);

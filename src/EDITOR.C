@@ -405,35 +405,93 @@ static int is_83(const char *n)
     if (!name || name > 8 || ext > 3 || (dot && strchr(dot + 1, '.')))
         return 0;
     for (; *n; n++)
-        if (*n != '.' && !isalnum((unsigned char)*n) && !strchr("_-~!#$%&'()@^{}", *n))
+        if (*n != '.' && !isalnum((unsigned char)*n) && !strchr("_-~!#$%&'()@^{}`", *n))
             return 0;
     return 1;
 }
 
-/* A name typed (Open, Save as, the command line, DE.SES): if its folder
- * has the file under another case, that name, so the file is never
- * renamed on disk (STATS.C stays STATS.C, whatever was typed); a new 8.3
- * name in capitals, as DOS would store it; a longer one as typed. */
+/* ---- file names and their case ---------------------------------------------
+ * DOS has one name for STATS.C, stats.c and Stats.C; a long-name drive (and
+ * Linux, where DOSDev builds) keeps the case typed and may hold two names
+ * that differ only in case. A name typed (Open, Save as, the command line,
+ * DE.SES) is resolved in its folder by these rules, each tested in
+ * test_review_names:
+ * N1 a name the folder has exactly as typed is that file;
+ * N2 else, if the folder has exactly one name that differs from it only in
+ *    case, that one: stats.c typed opens and saves STATS.C, which is never
+ *    renamed;
+ * N3 else, if it has two or more such names, the name as typed: DE does
+ *    not guess which;
+ * N4 else it is a new name: an 8.3 one in capitals, as DOS would make it
+ *    (NOTES.C), unless its name part is "makefile" in any case, which GNU
+ *    make looks for as written; any other as typed;
+ * N5 a folder DE cannot read: the name as typed;
+ * N6 a save writes only the file the buffer came from (that very name) or
+ *    the one its question named, as the folder spells it ("ALPHA.C exists.
+ *    Replace it?"): never another that differs only in case. */
 void ed_name_case(char *path)
 {
-    char *base = (char *)base_name(path), dir[DE_PATH], *s;
+    char *base = (char *)base_name(path), dir[DE_PATH], other[DE_PATH], *s, *dot;
     DIR *d;
     struct dirent *e;
+    int exact = 0, others = 0;
     if (!base[0])
         return;
     snprintf(dir, sizeof dir, "%.*s", base > path ? (int)(base - path) : 1, base > path ? path : ".");
-    if ((d = opendir(dir)) != NULL) {
-        while ((e = readdir(d)) != NULL)
-            if (strlen(e->d_name) == strlen(base) && eq_nocase(e->d_name, base)) {
-                memcpy(base, e->d_name, strlen(base));
-                closedir(d);
-                return;
-            }
-        closedir(d);
+    if ((d = opendir(dir)) == NULL)
+        return;                        /* N5 */
+    while ((e = readdir(d)) != NULL)
+        if (strlen(e->d_name) == strlen(base) && eq_nocase(e->d_name, base)) {
+            if (!strcmp(e->d_name, base))
+                exact = 1;
+            else if (others++ == 0)
+                snprintf(other, sizeof other, "%s", e->d_name);
+        }
+    closedir(d);
+    if (exact || others > 1)
+        return;                        /* N1, N3 */
+    if (others == 1) {
+        memcpy(base, other, strlen(base));   /* N2 (the same length: eq_nocase) */
+        return;
     }
-    if (is_83(base) && !eq_nocase(base, "makefile"))     /* (GNU make looks for Makefile, not MAKEFILE) */
-        for (s = base; *s; s++)
+    dot = strchr(base, '.');
+    snprintf(other, sizeof other, "%.*s", dot ? (int)(dot - base) : (int)strlen(base), base);   /* the name part */
+    if (is_83(base) && !eq_nocase(other, "makefile"))
+        for (s = base; *s; s++)         /* N4 */
             *s = (char)toupper((unsigned char)*s);
+}
+
+/* Does the folder hold exactly this name (not only one in another case)? */
+static int exists_exact(const char *path)
+{
+    const char *base = base_name(path);
+    char dir[DE_PATH];
+    DIR *d;
+    struct dirent *e;
+    int found = 0;
+    snprintf(dir, sizeof dir, "%.*s", base > path ? (int)(base - path) : 1, base > path ? path : ".");
+    if ((d = opendir(dir)) == NULL) {
+        FILE *f = fopen(path, "rb");   /* (a folder that can't be listed: as DOS says) */
+        if (f)
+            fclose(f);
+        return f != NULL;
+    }
+    while (!found && (e = readdir(d)) != NULL)
+        found = !strcmp(e->d_name, base);
+    closedir(d);
+    return found;
+}
+
+/* The same file, its name spelt the same (N6): the folders as DOS
+ * compares them, the name exactly. */
+static int same_file_exact(const char *a, const char *b)
+{
+    char x[DE_PATH], y[DE_PATH];
+    if (!a[0] || !b[0])
+        return 0;
+    plat_fullpath(a, x);
+    plat_fullpath(b, y);
+    return ed_same_path(x, y) && !strcmp(base_name(x), base_name(y));
 }
 
 int ed_same_path(const char *a, const char *b)
@@ -501,7 +559,7 @@ int ed_open(const char *named, int line)
         if (!files[i]->path[0])
             continue;
         plat_fullpath(files[i]->path, have);
-        if (ed_same_path(have, want)) {      /* open already, by whatever name */
+        if (same_file_exact(have, want)) {   /* open already (by this name: N1-N3 made it the folder's) */
             cur = i;
             if (line > 0)
                 ed_goto_line(line);
@@ -632,18 +690,18 @@ static int save_file(int i, int as)
     int r;
     strcpy(p, b->path);
     if (as || !b->path[0]) {
-        FILE *f;
         if (!input_box(as ? "Save as" : "Save", "File name", p, sizeof p) || !p[0])
             return 0;
-        ed_name_case(p);               /* stats.c typed, STATS.C there: STATS.C */
-        if (!ed_same_path(p, b->path) && (f = fopen(p, "rb")) != NULL) {
+        ed_name_case(p);               /* stats.c typed, STATS.C there: STATS.C (N2) */
+        if (!same_file_exact(p, b->path) && exists_exact(p)) {
             static const char *const yn[] = { "~Y~es", "~N~o" };
-            fclose(f);
-            if (msg_box("Save as", "That file exists. Replace it?", yn, 2, 0) != 0)
+            char q[DE_PATH + 40];
+            snprintf(q, sizeof q, "%s exists. Replace it?", base_name(p));   /* N6: the file, as the folder spells it */
+            if (msg_box("Save as", q, yn, 2, 0) != 0)
                 return 0;
         }
     }
-    if (b->path[0] && ed_same_path(p, b->path) && buf_changed_on_disk(b)) {
+    if (b->path[0] && same_file_exact(p, b->path) && buf_changed_on_disk(b)) {
         static const char *const rk[] = { "~R~eload", "~K~eep mine" };
         char q[DE_PATH + 120];
         int a;
@@ -661,7 +719,7 @@ static int save_file(int i, int as)
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
-        proj_saved();               /* the next Ctrl-F9 builds first */
+        proj_saved(b);              /* its project's next Ctrl-F9 builds first */
         marks_attach(b);            /* (its marks follow a new name) */
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;

@@ -312,13 +312,47 @@ static void first_word(const char *cmd, char *out, int size)
     snprintf(out, size, "%.*s", n, cmd);
 }
 
-static int saved_since_build;          /* a file was saved since DE's last build */
+/* The projects with a file saved since DE last built them well: their
+ * Ctrl-F9 builds first, whatever the clocks say. */
+static char saved_in[16][DE_PATH];
+static int nsaved;
 static const char *ran_after = "";     /* "Built, then ran: " when Ctrl-F9 built first */
-void proj_saved(void) { saved_since_build = 1; }
+
+static int saved_since(const char *dir)
+{
+    int i;
+    for (i = 0; i < nsaved; i++)
+        if (ed_same_path(saved_in[i], dir))
+            return i;
+    return -1;
+}
+
+void proj_saved(Buffer *b)
+{
+    Project p;
+    proj_find(b, &p);
+    if (saved_since(p.dir) < 0) {
+        if (nsaved == 16)
+            memmove(saved_in[0], saved_in[1], sizeof saved_in - sizeof saved_in[0]), nsaved--;
+        snprintf(saved_in[nsaved++], DE_PATH, "%s", p.dir);
+    }
+}
+
+/* A build known good: the project's saves are in it. */
+static void built_well(const char *dir)
+{
+    int i = saved_since(dir);
+    if (i >= 0) {
+        memmove(saved_in[i], saved_in[i + 1], (size_t)(nsaved - i - 1) * sizeof saved_in[0]);
+        nsaved--;
+    }
+}
 
 /* A program ended with an error: if the screen it left has DJGPP's
  * traceback ("Call frame traceback EIPs:"), SYMIFY turns it into places,
  * and the first in the project is shown and gone to. 1 if so. */
+static int in_folder(const char *path, const char *dir, int deep);
+
 static int crash_place(const Project *p, const char *program, int st)
 {
     static char screen[132 * 61];
@@ -337,7 +371,7 @@ static int crash_place(const Project *p, const char *program, int st)
     fputs(screen, f);
     fclose(f);
     remove(out);
-    snprintf(cmd, sizeof cmd, "symify -i %s -o %s %s", in, out, program);
+    snprintf(cmd, sizeof cmd, "symify -i \"%s\" -o \"%s\" %s", in, out, program);
     log_path(p, line);
     plat_exec(cmd, line);               /* (into a log: DE's screen stays) */
     remove(line);
@@ -348,7 +382,7 @@ static int crash_place(const Project *p, const char *program, int st)
         char *s = strstr(line, ", line "), name[80];
         if (s && sscanf(s, ", line %d of %79s", &lno, name) == 2) {
             path_join(p->dir, name, full);
-            if (mtime_of(full) >= 0) {
+            if (mtime_of(full) >= 0 && in_folder(full, p->dir, 1)) {   /* (a library's file outside: not the place) */
                 snprintf(file, sizeof file, "%s", full);
                 found = 1;
             }
@@ -367,7 +401,7 @@ static int crash_place(const Project *p, const char *program, int st)
 static void run_cmd(const Project *p, const char *cmd)
 {
     char old[DE_PATH], what[64];
-    int st;
+    int st, crashed;
     if (!getcwd(old, sizeof old))
         old[0] = 0;
     if (chdir(p->dir)) {
@@ -375,14 +409,16 @@ static void run_cmd(const Project *p, const char *cmd)
         return;
     }
     st = plat_exec(cmd, NULL);
+    first_word(cmd, what, sizeof what);
+    /* a crash's place: SYMIFY reads the project's program, from its folder */
+    crashed = st > 0 && crash_place(p, p->output[0] ? p->output : what, st);
     if (old[0] && chdir(old)) {
         /* the folder went away: carry on */
     }
     scr_sync();                 /* it may have left the screen another size */
-    first_word(cmd, what, sizeof what);
     if (st < 0)
         ed_message(1, "Couldn't start %s.", what);
-    else if (st > 0 && !crash_place(p, what, st))
+    else if (st > 0 && !crashed)
         ed_message(0, "%s%s ended, exit code %d. Alt-F5 shows its screen.", ran_after, what, st);
     else if (st > 0)
         ;                               /* (crash_place said where) */
@@ -437,11 +473,10 @@ void proj_build(int then_run)
         ed_message(1, "Not every file could be saved, so nothing was built.");
         return;
     }
-    if ((then_run == 2 || (then_run && p.run[0])) && up_to_date(&p) && !saved_since_build) {
+    if ((then_run == 2 || (then_run && p.run[0])) && up_to_date(&p) && saved_since(p.dir) < 0) {
         after(&p, then_run);
         return;
     }
-    saved_since_build = 0;
     snprintf(t, sizeof t, "%.70s", p.build);
     busy_box("Building", t, p.name[0] ? p.name : base_name(p.dir));
     busy_seconds();
@@ -488,6 +523,7 @@ void proj_build(int then_run)
         msgs_list();
         return;
     }
+    built_well(p.dir);                  /* (only now: a failed build leaves the next Ctrl-F9 building) */
     if (warnings)
         ed_message(0, "Built%s%s, with %d warning%s: F7 lists them, F8 goes to each.", p.output[0] ? " " : "",
                    p.output, warnings, warnings == 1 ? "" : "s");
@@ -714,6 +750,8 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     }
     m = &msgs[nmsgs++];
     t = xstrdup(text);
+    if (strlen(t) > MSG_MAX)
+        strcpy(t + MSG_MAX - 3, "...");     /* (said whole up to MSG_MAX characters) */
     for (i = 0; t[i]; i++)
         if (t[i] == '\t' || (unsigned char)t[i] < 32)
             t[i] = ' ';
@@ -723,7 +761,7 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     m->col = col;
     m->kind = kind;
     m->shown = 0;
-    m->fixed = 0;
+    m->hash = 0;
     m->b = NULL;
 }
 
@@ -751,6 +789,8 @@ int msgs_count(int kind)
     return n;
 }
 
+static unsigned line_hash(const Buffer *b, int l);
+
 /* Point the messages at the files they're in that are open. */
 static void attach_all(void)
 {
@@ -767,8 +807,11 @@ void msgs_attach(Buffer *b)
         return;
     plat_fullpath(b->path, full);
     for (i = 0; i < nmsgs; i++)
-        if (!msgs[i].b && msgs[i].path && ed_same_path(msgs[i].path, full))
+        if (!msgs[i].b && msgs[i].path && ed_same_path(msgs[i].path, full)) {
             msgs[i].b = b;
+            if (msgs[i].line < b->n)
+                msgs[i].hash = line_hash(b, msgs[i].line);   /* the text it was about */
+        }
 }
 
 void msgs_forget(Buffer *b)
@@ -798,12 +841,25 @@ static int worse(int a, int b)
     return rank[b] > rank[a] ? b : a;
 }
 
-void msgs_edited(const Buffer *b, int line)
+/* A line's text as a number, the spaces and tabs at its end left out (so
+ * trimming them on a save changes nothing). */
+static unsigned line_hash(const Buffer *b, int l)
 {
-    int i;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line == line && msgs[i].kind != M_FOUND)
-            msgs[i].fixed = 1;
+    const Line *L = &b->ln[l];
+    unsigned h = 2166136261u;
+    int i, n = L->len;
+    while (n > 0 && (L->s[n - 1] == ' ' || L->s[n - 1] == '\t'))
+        n--;
+    for (i = 0; i < n; i++)
+        h = (h ^ (unsigned char)L->s[i]) * 16777619u;
+    return h;
+}
+
+/* A message is seen to when its line's text is not what it was when the
+ * message came: typing on the line hides its mark, Ctrl-Z brings it back. */
+int msgs_seen_to(const Msg *m)
+{
+    return m->kind != M_FOUND && m->b && m->line < m->b->n && line_hash(m->b, m->line) != m->hash;
 }
 
 void msgs_here(const Buffer *b)
@@ -821,7 +877,7 @@ const Msg *msgs_at(const Buffer *b, int line)
     const Msg *best = NULL;
     int i;
     for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line == line && msgs[i].path && !msgs[i].fixed
+        if (msgs[i].b == b && msgs[i].line == line && msgs[i].path && !msgs_seen_to(&msgs[i])
             && (!best || worse(best->kind, msgs[i].kind) != best->kind))
             best = &msgs[i];
     return best;
@@ -833,8 +889,9 @@ void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
     memset(kinds, M_TEXT, rows);
     for (i = 0; i < nmsgs; i++) {
         const Msg *m = &msgs[i];
-        if (m->b == b && !m->fixed && m->line >= top && m->line < top + rows && (m->kind == M_ERROR || m->kind == M_WARNING))
-            kinds[m->line - top] = (unsigned char)worse(kinds[m->line - top], m->kind);
+        if (m->b == b && m->line >= top && m->line < top + rows && (m->kind == M_ERROR || m->kind == M_WARNING))
+            if (!msgs_seen_to(m))
+                kinds[m->line - top] = (unsigned char)worse(kinds[m->line - top], m->kind);
     }
 }
 
@@ -842,7 +899,8 @@ void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
 void msgs_set(const char *t, const char *dir, const char *log)
 {
     FILE *f = fopen(log, "r");
-    char line[512], file[DE_PATH], full[DE_PATH];
+    static char line[MSG_MAX + 64], shown[MSG_MAX + 80];
+    char file[DE_PATH], full[DE_PATH];
     if (t) {
         char ini[DE_PATH];
         msgs_clear(t);
@@ -857,11 +915,15 @@ void msgs_set(const char *t, const char *dir, const char *log)
     while (fgets(line, sizeof line, f)) {
         const char *text;
         int kind, lno, col;
+        if (!strchr(line, '\n')) {     /* longer than DE keeps: the rest of the line let go, not made a message */
+            int ch;
+            while ((ch = getc(f)) != EOF && ch != '\n')
+                ;
+        }
         line[strcspn(line, "\r\n")] = 0;
         if (!line[strspn(line, " \t")])
             continue;
         if (msg_parse(line, &kind, file, sizeof file, &lno, &col, &text)) {
-            char shown[600];
             /* said the same way, whichever compiler said it: FILE(LINE): what */
             snprintf(shown, sizeof shown, "%s(%d): %s", base_name(file), lno, text);
             path_join(dir, file, full);
@@ -925,7 +987,7 @@ static int in_folder(const char *path, const char *dir, int deep)
  * root, so only the files directly in it count. */
 static int f8_stops_at(const Msg *m)
 {
-    return m->path && !(m->kind == M_NOTE && msgdir[0] && !in_folder(m->path, msgdir, msgdeep));
+    return m->path && !msgs_seen_to(m) && !(m->kind == M_NOTE && msgdir[0] && !in_folder(m->path, msgdir, msgdeep));
 }
 
 void msgs_next(int dir)

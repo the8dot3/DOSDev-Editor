@@ -703,14 +703,19 @@ static void window(const char *title, const char *keys, int *r, int *c, int *w, 
     shadow(*r, *c, *h, *w);
 }
 
+#define LIT_ROWS 30                    /* a lit line's rows, at most: 2,000 characters and more */
 int pick_run(const Pick *p, int sel)
 {
-    char f[32] = "", tag[16], t[200];
-    int top = 0, n = p->count(f), k, i, tags = 0;
+    static char t[2048], lines[LIT_ROWS][72];
+    char f[32] = "", tag[16];
+    int top = 0, n = p->count(f), k, i, tags = 0, lit_from = 0, lit_sel = -1, item_at[132];
     for (;;) {
-        int r, c, w, h, lh, row, tw;
+        int r, c, w, h, lh, row, tw, nl = 1, shown;
         if (sel >= n) sel = n - 1;
         if (sel < 0) sel = 0;
+        if (sel != lit_sel)
+            lit_from = 0;              /* another line lit: its first row */
+        lit_sel = sel;
         window(p->title, p->keys, &r, &c, &w, &h);
         row = r + 1;
         if (p->filter) {
@@ -722,6 +727,8 @@ int pick_run(const Pick *p, int sel)
             row = r + 4;
         }
         lh = r + h - 1 - row;
+        if (lh > 132)
+            lh = 132;
         if (sel < top) top = sel;
         if (sel >= top + lh) top = sel - lh + 1;
         if (top < 0) top = 0;
@@ -733,21 +740,37 @@ int pick_run(const Pick *p, int sel)
                 tags = (int)strlen(tag) + 2;
         }
         tw = w - 4 - (tags ? tags + 1 : 0);
-        /* the lit line, if it is longer than the list is wide, wrapped onto
-         * the rows below it, so a long message is read whole */
+        /* The lit line, if it is longer than the list is wide, is wrapped
+         * onto the rows below it, up to LIT_ROWS rows: a long message is read
+         * whole. If it needs more rows than the window has, Right and Left
+         * scroll it. The lines before it make room for it (top), and each row
+         * remembers its line, for the mouse. */
+        if (n) {
+            int role;
+            p->item(sel, tag, t, sizeof t, &role);
+            if ((int)strlen(t) > tw && tw > 10)
+                nl = wrap(t, tw < 71 ? tw : 71, lines, LIT_ROWS);
+        }
+        if (lit_from > nl - 1)
+            lit_from = nl - 1;
+        if (lit_from < 0)
+            lit_from = 0;
+        shown = nl - lit_from < lh ? nl - lit_from : lh;
+        while (top < sel && (sel - top) + shown > lh)
+            top++;
+        for (k = 0; k < lh; k++)
+            item_at[k] = -1;
         for (i = 0, k = 0; k < lh && top + i < n; i++) {
-            int role, on = top + i == sel, x = c + 2, nl = 1, j;
-            char lines[6][72];
+            int role, on = top + i == sel, x = c + 2, rows = on ? shown : 1, j;
             p->item(top + i, tag, t, sizeof t, &role);
-            if (on && (int)strlen(t) > tw && tw > 10)
-                nl = wrap(t, tw < 71 ? tw : 71, lines, 6);
-            for (j = 0; j < nl && k < lh; j++, k++) {
+            for (j = 0; j < rows && k < lh; j++, k++) {
+                item_at[k] = top + i;
                 fill(row + k, c + 1, 1, w - 2, ' ', attr[on ? A_LISTSEL : A_HELP]);
                 if (tags && j == 0 && tag[0]) {
                     fill(row + k, x, 1, tags, ' ', attr[role]);
                     text(row + k, x + 1, tag, attr[role], tags - 1);
                 }
-                text(row + k, x + (tags ? tags + 1 : 0), nl > 1 ? lines[j] : t, attr[on ? A_LISTSEL : A_HELP], tw);
+                text(row + k, x + (tags ? tags + 1 : 0), on && nl > 1 ? lines[lit_from + j] : t, attr[on ? A_LISTSEL : A_HELP], tw);
             }
         }
         if (!n)
@@ -765,6 +788,8 @@ int pick_run(const Pick *p, int sel)
             return n ? sel : -1;
         if (k == DK_UP) sel--;
         else if (k == DK_DOWN) sel++;
+        else if (k == DK_RIGHT) lit_from++;          /* the lit line's further rows */
+        else if (k == DK_LEFT) lit_from--;
         else if (k == DK_DEL && p->del && n) {
             if (p->del(sel))
                 n = p->count(f);
@@ -784,8 +809,8 @@ int pick_run(const Pick *p, int sel)
             sel = top = 0;
         } else if (k == DK_MOUSE && mouse.event == M_PRESS) {
             int at = mouse.row - row;
-            if (at >= 0 && at < lh && top + at < n && mouse.col > c && mouse.col < c + w - 1)
-                return top + at;
+            if (at >= 0 && at < lh && item_at[at] >= 0 && mouse.col > c && mouse.col < c + w - 1)
+                return item_at[at];            /* the line drawn on that row */
             if (mouse.row < r || mouse.row >= r + h || mouse.col < c || mouse.col >= c + w)
                 return -1;
         }

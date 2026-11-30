@@ -5297,11 +5297,12 @@ static void test_crash_place(void)
     puts("0.10.1: a crash's place");
     mkdir(path("CR"), 0777);
     mkdir(path("CR/BIN"), 0777);
-    write_file("CR/project.ini", "[project]\nname = cr\nbuild_on = dos\nbuild = touch MAIN.EXE\noutput = MAIN.EXE\nrun = exit 255\n", -1);
+    write_file("CR/project.ini", "[project]\nname = cr\nbuild_on = dos\nbuild = touch MAIN.EXE\noutput = MAIN.EXE\nrun = sh -c 'exit 255'\n", -1);
     write_file("CR/MAIN.C", "a\nb\nc\nd\ne\nf\n", -1);
     write_file("CR/MAIN.EXE", "MZ", -1);
     /* a stand-in SYMIFY: -i TRACE -o OUT PROGRAM */
-    write_file("CR/BIN/symify", "#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) out=$2; shift;; esac; shift; done\n"
+    write_file("CR/BIN/symify", "#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) out=$2; shift;; -i) shift;; esac; shift; done\n"
+               "[ -f \"$1\" ] || exit 1\n"   /* the program it reads, from the folder it is run in */
                "printf 'Exiting due to signal SIGSEGV\\nCall frame traceback EIPs:\\n  0x000034f3 _main+51, line 5 of MAIN.C\\n  0x00003b9e ___crt1_startup+178\\n' > \"$out\"\n", -1);
     chmod(path("CR/BIN/symify"), 0755);
     snprintf(pathv, sizeof pathv, "%s:%s", path("CR/BIN"), old ? old : "/bin:/usr/bin");
@@ -5354,6 +5355,272 @@ static void test_find_files_skips(void)
     run();
     CHECK("found in the two sources only (not BUILD.LOG, DE.SES, DE.GDB, DE-BP.GDB, copies, objects)", msgs_count(M_FOUND) == 2);
     CHECK("...the header among 31 sources", t_snapped && snap_has("ZLAST.H"));
+    msgs_clear(NULL);
+}
+
+/* ---- the review of 0.10.1 (its test_review and test_review2, as checks) ---- */
+
+/* C1: ed_name_case's rules (EDITOR.C, beside it), one by one. */
+static void test_review_names(void)
+{
+    static const char *const nm[][2] = {
+        { "notes.c", "NOTES.C" }, { "abcdefgh.txt", "ABCDEFGH.TXT" }, { "abcdefghi.c", "abcdefghi.c" }, { "a.b.c", "a.b.c" },
+        { "noext", "NOEXT" }, { ".gitignore", ".gitignore" }, { "makefile", "makefile" }, { "MAKEFILE", "MAKEFILE" },
+        { "Makefile", "Makefile" }, { "GNUmakefile", "GNUmakefile" }, { "notes.", "NOTES." }, { "a+b.c", "a+b.c" },
+        { "my file.c", "my file.c" }, { "x.html", "x.html" }, { "Makefile.am", "Makefile.am" }, { "readme.md", "README.MD" },
+        { "a`b.c", "A`B.C" }, { "..", ".." }, { ".", "." }, { "sub/new.c", "sub/NEW.C" }, { "Sub/New.C", "Sub/New.C" },
+        { "nodir/new.c", "nodir/new.c" }, { "", "" }, { "a/", "a/" }, { NULL, NULL } };
+    char cwd[600], p[DE_PATH], q[200];
+    int i, bad = 0;
+    struct stat st;
+    puts("0.10.1 review: names and their case");
+    if (!getcwd(cwd, sizeof cwd))
+        return;
+    mkdir(path("RV"), 0777);
+    mkdir(path("RV/sub"), 0777);
+    if (chdir(path("RV")))
+        return;
+    for (i = 0; nm[i][0]; i++) {
+        snprintf(p, sizeof p, "%s", nm[i][0]);
+        ed_name_case(p);
+        if (strcmp(p, nm[i][1])) {
+            printf("        [%s] -> [%s], not [%s]\n", nm[i][0], p, nm[i][1]);
+            bad++;
+        }
+    }
+    CHECK("N4, N5: new names: 8.3 in capitals (Makefile... as typed), others as typed, an unreadable folder as typed", bad == 0);
+    if (chdir(cwd)) {}
+    mkdir(path("R2"), 0777);
+    write_file("R2/notes.txt", "lower\n", -1);
+    write_file("R2/NOTES.TXT", "UPPER\n", -1);
+    write_file("R2/alpha.c", "la\n", -1);
+    write_file("R2/ALPHA.C", "UA\n", -1);
+    write_file("R2/Zeta.txt", "mixed\n", -1);
+    write_file("R2/ZETA.TXT", "UPPERZ\n", -1);
+    write_file("R2/ONLY.C", "only\n", -1);
+    if (chdir(path("R2")))
+        return;
+    {
+        static const char *const t2[][2] = { { "notes.txt", "lower" }, { "NOTES.TXT", "UPPER" }, { "alpha.c", "la" }, { "ALPHA.C", "UA" },
+            { "Zeta.txt", "mixed" }, { "ZETA.TXT", "UPPERZ" }, { NULL, NULL } };
+        bad = 0;
+        for (i = 0; t2[i][0]; i++) {
+            fresh();
+            ed_open(t2[i][0], 0);
+            if (strcmp(base_name(files[cur]->path), t2[i][0]) || strcmp(files[cur]->ln[0].s, t2[i][1]))
+                bad++;
+        }
+        CHECK("N1: two names differing in case: the one typed exactly is opened", bad == 0);
+    }
+    fresh();
+    ed_open("zeta.txt", 0);
+    CHECK("N3: two or more in another case, none exact: as typed (a new file, nothing of theirs read)", !strcmp(base_name(files[cur]->path), "zeta.txt") && files[cur]->n == 1 && !files[cur]->ln[0].len);
+    fresh();
+    ed_open("only.c", 0);
+    CHECK("N2: one in another case, none exact: that one", !strcmp(base_name(files[cur]->path), "ONLY.C") && !strcmp(files[cur]->ln[0].s, "only"));
+    /* N6: Save as names the file it will replace, as the folder spells it; nothing else is written */
+    fresh();
+    type("NEW");
+    keys(2, KM_ALT | 'F', 'a');
+    type("ALPHA.C\n");
+    run();
+    CHECK("N6: Save as ALPHA.C (both cases there): the question names ALPHA.C", t_snapped && snap_has("ALPHA.C exists") && snap_has("Replace"));
+    fresh();
+    type("NEW");
+    keys(2, KM_ALT | 'F', 'a');
+    type("ALPHA.C\ny");
+    run();
+    CHECK("...Yes: ALPHA.C written, alpha.c untouched", file_is("R2/ALPHA.C", "NEW\r\n", -1) && file_is("R2/alpha.c", "la\n", -1));
+    write_file("R2/ALPHA.C", "UA\n", -1);
+    fresh();
+    type("NEW");
+    keys(2, KM_ALT | 'F', 'a');
+    type("only.c\n");
+    run();
+    CHECK("...Save as only.c (ONLY.C there): the question names ONLY.C", t_snapped && snap_has("ONLY.C exists"));
+    fresh();
+    ed_open("alpha.c", 0);
+    type("E1");
+    keys(2, KM_ALT | 'F', 'a');
+    for (i = 0; i < 40; i++)
+        key(DK_BACKSPACE);
+    type("ALPHA.C\n");
+    run();
+    CHECK("alpha.c open, Save as ALPHA.C, which is another file here: asked, naming ALPHA.C", t_snapped && snap_has("ALPHA.C exists"));
+    CHECK("...not answered Yes: neither written", file_is("R2/alpha.c", "la\n", -1) && file_is("R2/ALPHA.C", "UA\n", -1));
+    remove("ALPHA.C");
+    fresh();
+    ed_open("alpha.c", 0);
+    type("E2");
+    keys(2, KM_ALT | 'F', 'a');
+    for (i = 0; i < 40; i++)
+        key(DK_BACKSPACE);
+    type("ALPHA.C\n");
+    run();
+    CHECK("N2 with its own file: alpha.c open, ALPHA.C typed, only alpha.c there: it is alpha.c (one file to DOS), saved, nothing made",
+          file_is("R2/alpha.c", "E2la\n", -1) && stat("ALPHA.C", &st) != 0);
+    write_file("R2/ALPHA.C", "UA\n", -1);
+    /* M5: a copy by an older DE under the lower-case name */
+    mkdir("OLD", 0777);
+    write_file("R2/OLD/STATS.C", "disk\n", -1);
+    {
+        char full[DE_PATH];
+        plat_fullpath("OLD/STATS.C", full);
+        snprintf(q, sizeof q, "R2/OLD/stats.c~");
+        make_copy(q, full, "recovered");
+        set_mtime("R2/OLD/STATS.C", 1000000000L);
+        set_mtime(q, 1000000100L);
+    }
+    fresh();
+    key('o');
+    ed_open("OLD/stats.c", 0);
+    run();
+    CHECK("M5: an old copy stats.c~ beside STATS.C is found and offered", !strcmp(base_name(files[cur]->path), "STATS.C") && text_is("recovered"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    if (chdir(cwd)) {}
+}
+
+/* I1, M2: a failed build is no build; the flag is each project's. */
+static void test_review_build_flag(void)
+{
+    puts("0.10.1 review: Ctrl-F9 after a failed build; one project's save");
+    mkdir(path("FB"), 0777);
+    write_file("FB/project.ini", "[project]\nname = fb\nbuild_on = dos\nbuild = echo b >> BUILDS.TXT; exit 1\noutput = MAIN.EXE\nrun = echo r >> RUNS.TXT\n", -1);
+    write_file("FB/MAIN.C", "int main(void) { return 0; }\n", -1);
+    write_file("FB/MAIN.EXE", "MZ", -1);
+    remove(path("FB/BUILDS.TXT"));
+    remove(path("FB/RUNS.TXT"));
+    set_mtime("FB/project.ini", 999999000L);
+    fresh();
+    ed_open(path("FB/MAIN.C"), 0);
+    type("x");
+    keys(1, DK_F2);
+    run();
+    set_mtime("FB/MAIN.C", 1000000000L);
+    set_mtime("FB/MAIN.EXE", 1000000100L);
+    keys(2, KM_CTRL | DK_F9, DK_ESC);
+    run();
+    keys(2, KM_CTRL | DK_F9, DK_ESC);
+    run();
+    CHECK("I1: the build failed; Ctrl-F9 again builds again, and the old program never runs", file_is("FB/BUILDS.TXT", "b\nb\n", -1)
+          && stat(path("FB/RUNS.TXT"), &(struct stat){0}) != 0);
+    mkdir(path("PA"), 0777);
+    mkdir(path("PB"), 0777);
+    write_file("PA/project.ini", "[project]\nname = pa\n", -1);
+    write_file("PA/A.C", "a\n", -1);
+    write_file("PB/project.ini", "[project]\nname = pb\nbuild_on = dos\nbuild = echo b >> BUILDS.TXT\noutput = MAIN.EXE\nrun = echo r >> RUNS.TXT\n", -1);
+    write_file("PB/MAIN.C", "m\n", -1);
+    write_file("PB/MAIN.EXE", "MZ", -1);
+    remove(path("PB/BUILDS.TXT"));
+    remove(path("PB/RUNS.TXT"));
+    set_mtime("PB/project.ini", 999999000L);
+    set_mtime("PB/MAIN.C", 1000000000L);
+    set_mtime("PB/MAIN.EXE", 1000000100L);
+    fresh();
+    ed_open(path("PB/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);              /* (PB: nothing saved; FB's flag is FB's) */
+    run();
+    ed_open(path("PA/A.C"), 0);
+    type("y");
+    keys(1, DK_F2);
+    run();
+    ed_open(path("PB/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("M2: a save in another project does not make this one build", stat(path("PB/BUILDS.TXT"), &(struct stat){0}) != 0
+          && file_is("PB/RUNS.TXT", "r\nr\n", -1));
+}
+
+/* I2, I3, I4, M1: the messages' list and marks */
+static void test_review_messages(void)
+{
+    char *a[4], opt[700];
+    int i, r, found;
+    FILE *f;
+    puts("0.10.1 review: the messages' list, long messages, marks");
+    mkdir(path("LM"), 0777);
+    write_file("LM/MAIN.C", "a\nb\nc\nd\ne\nf\ng\nh\n", -1);
+    f = fopen(path("LM/BUILD.LOG"), "w");
+    for (i = 1; i <= 30; i++)
+        fprintf(f, "MAIN.C:%d:1: warning: short %d\n", i % 8 + 1, i);
+    fprintf(f, "MAIN.C:2:1: error: ");
+    for (i = 0; i < 60; i++)
+        fprintf(f, "word%02d std::vector<int> ", i);
+    fprintf(f, "THEEND\n");
+    fclose(f);
+    a[0] = "DE";
+    a[1] = "+2:1";
+    a[2] = path("LM/MAIN.C");
+    snprintf(opt, sizeof opt, "/LOG:%s", path("LM/BUILD.LOG"));
+    a[3] = opt;
+    fresh();
+    ed_open_args(4, a);
+    run();
+    CHECK("I4: a 1,500-character line is one message, not pieces", msgs_count(M_ERROR) == 1 && msgs_count(M_WARNING) == 30
+          && msgs_count(M_TEXT) == 0);
+    keys(2, DK_F7, DK_END);
+    run();
+    CHECK("I2, I4: the long one lit at the end of the list: shown from its start, all of it scrolled to with Right",
+          t_snapped && snap_has("word00"));
+    keys(2, DK_F7, DK_END);
+    for (i = 0; i < 20; i++)
+        key(DK_RIGHT);
+    run();
+    CHECK("...Right brings its end into the window", t_snapped && snap_has("THEEND"));
+    f = fopen(path("LM/BUILD.LOG"), "w");
+    fprintf(f, "MAIN.C:1:1: error: aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt uuuu vvvv wwww\n"
+            "MAIN.C:3:1: error: three\nMAIN.C:5:1: error: five\nMAIN.C:7:1: error: seven\n");
+    fclose(f);
+    a[1] = "+1:1";
+    fresh();
+    ed_open_args(4, a);
+    keys(1, DK_F7);
+    run();
+    for (r = 2, found = -1; r < 12; r++)
+        if (strstr(snap_row(r), "five"))
+            found = r;
+    keys(1, DK_F7);
+    mouse_ev(M_PRESS, found, 20);
+    run();
+    CHECK("I3: a click on 'five', below the wrapped lit message, goes to line 5", found > 0 && files[cur]->cy == 4);
+    keys(2, DK_F7, DK_HOME);
+    mouse_ev(M_PRESS, 3, 20);          /* the lit one's second row */
+    run();
+    CHECK("...a click on the lit message's second row goes to it (line 1)", files[cur]->cy == 0);
+    write_file("LM/BUILD.LOG", "MAIN.C:2:1: error: two\nMAIN.C:4:1: error: four\nMAIN.C:6:1: error: six\n", -1);
+    a[1] = "+2:1";
+    fresh();
+    ed_open_args(4, a);
+    run();
+    type("X");
+    run();
+    CHECK("M1: edited, line 2's mark goes", msgs_at(files[cur], 1) == NULL);
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...undone: it is back", msgs_at(files[cur], 1) != NULL);
+    type("X");
+    keys(2, DK_F8, KM_SHIFT | DK_F8);
+    run();
+    CHECK("...F8 and Shift-F8 pass over a message seen to", files[cur]->cy == 5);
+    a[1] = "+4:1";
+    fresh();
+    ed_open_args(4, a);
+    run();
+    keys(2, DK_HOME, DK_ENTER);
+    run();
+    CHECK("M1: Enter at the start of an error's line: the mark goes down with its text", msgs_at(files[cur], 4) != NULL && msgs_at(files[cur], 3) == NULL);
+    write_file("LM/MAIN.C", "a\nb  \nc\n", -1);
+    write_file("LM/BUILD.LOG", "MAIN.C:2:1: error: two\n", -1);
+    a[1] = "+2:1";
+    fresh();
+    opt_trim = 1;
+    ed_open_args(4, a);
+    type("");
+    keys(1, KM_CTRL | 'S');
+    run();
+    opt_trim = 0;
+    CHECK("M1: trimming line ends on save keeps the mark", msgs_at(files[cur], 1) != NULL);
     msgs_clear(NULL);
 }
 
@@ -5429,6 +5696,9 @@ int main(int argc, char **argv)
     test_small_ones();
     test_crash_place();
     test_find_files_skips();
+    test_review_names();
+    test_review_build_flag();
+    test_review_messages();
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();

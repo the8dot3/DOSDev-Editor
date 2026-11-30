@@ -172,7 +172,6 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
         if (t[i] == '\n')
             nl++;
     touched(b, l, nl > 0);
-    msgs_edited(b, l);          /* the line's message, if any, is seen to */
     words_line(b, l, -1);
     restamp(L);
     if (!nl) {
@@ -222,7 +221,7 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
     free(tail);
     for (k = l; k <= *el; k++)
         words_line(b, k, 1);
-    msgs_shift(b, l, nl);       /* messages below move down with their lines */
+    msgs_shift(b, c ? l : l - 1, nl);   /* messages below move down with their lines (at column 0, this one too) */
     view_moved(b, 1, l, c, *el, *ec);
     marks_moved(b, 1, l, c, *el, *ec);  /* breakpoints and bookmarks move with their lines */
 }
@@ -233,7 +232,6 @@ static void raw_delete(Buffer *b, int l1, int c1, int l2, int c2)
     int i, rest;
 
     touched(b, l1, l2 > l1);
-    msgs_edited(b, l1);
     view_moved(b, 0, l1, c1, l2, c2);
     marks_moved(b, 0, l1, c1, l2, c2);
     for (i = l1; i <= l2; i++)

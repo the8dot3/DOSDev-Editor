@@ -259,13 +259,14 @@ void hint_forget(const Buffer *b);               /* b closing */
  * the file's own folder. Messages are what the last build said, or what
  * Find in files found: each line, and where it points, if it does. */
 enum { M_TEXT, M_ERROR, M_WARNING, M_NOTE, M_FOUND };
+#define MSG_MAX 2000                   /* a message's characters, at most: F7 shows them all */
 typedef struct {
     char *text;                /* as said */
     char *path;                /* the file it points at, absolute; NULL: nowhere */
     int line, col;             /* 0-based line (moved as lines come and go); col 1-based, 0: none */
     int kind;
     int shown;                 /* col counts as GCC 11 and later do (a tab to the next 8), not bytes */
-    int fixed;                 /* its line was changed since: no mark, no word on the status line */
+    unsigned hash;             /* its line's text when it was attached (spaces at the end left out) */
     Buffer *b;                 /* the open file it's in, if it is */
 } Msg;
 typedef struct {
@@ -292,9 +293,9 @@ void msgs_next(int dir);               /* F8 and Shift+F8 */
 void msgs_attach(Buffer *b);           /* a file was opened */
 void msgs_forget(Buffer *b);           /* ... or closed */
 void msgs_shift(Buffer *b, int line, int delta);   /* lines after `line` moved */
-void msgs_edited(const Buffer *b, int line);       /* a line's text changed: its message is taken as seen to */
+int  msgs_seen_to(const Msg *m);                   /* its line's text is not what it was: no mark, F8 passes it */
 void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
-void proj_saved(void);                             /* a file was saved: the next Ctrl-F9 builds first */
+void proj_saved(Buffer *b);                        /* b was saved: its project's next Ctrl-F9 builds first */
 const Msg *msgs_at(const Buffer *b, int line);     /* the worst message on a line */
 void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds);
 void find_in_files(void);              /* Ctrl+Shift+F */
