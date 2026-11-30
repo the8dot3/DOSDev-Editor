@@ -98,9 +98,24 @@ void plat_fullpath(const char *in, char *out)
     }
 }
 
+/* A name DOS would take as another file's without listing it so (a short
+ * alias, LONGFI~1.C; a name cut to 8.3 where long names are off): t_alias[0]
+ * stands for t_alias[1] in the same folder. */
+char t_alias[2][64];
+
 int plat_mtime(const char *path, long *out)
 {
     struct stat st;
+    const char *b = strrchr(path, '/');
+    b = b ? b + 1 : path;
+    if (t_alias[0][0] && !strcmp(b, t_alias[0])) {
+        char real[600];
+        snprintf(real, sizeof real, "%.*s%s", (int)(b - path), path, t_alias[1]);
+        if (stat(real, &st))
+            return -1;
+        *out = (long)st.st_mtime;
+        return 0;
+    }
     if (stat(path, &st))
         return -1;
     *out = (long)st.st_mtime;

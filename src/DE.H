@@ -267,6 +267,7 @@ typedef struct {
     int kind;
     int shown;                 /* col counts as GCC 11 and later do (a tab to the next 8), not bytes */
     unsigned hash;             /* its line's text when it was attached (spaces at the end left out) */
+    int gone;                  /* its line deleted: how far below `line` it was (an undo puts it back); 0: not */
     Buffer *b;                 /* the open file it's in, if it is */
 } Msg;
 typedef struct {
@@ -293,6 +294,7 @@ void msgs_next(int dir);               /* F8 and Shift+F8 */
 void msgs_attach(Buffer *b);           /* a file was opened */
 void msgs_forget(Buffer *b);           /* ... or closed */
 void msgs_shift(Buffer *b, int line, int delta);   /* lines after `line` moved */
+void msgs_inserted(Buffer *b, int l, int c, int nl);   /* nl lines inserted at (l, c) */
 int  msgs_seen_to(const Msg *m);                   /* its line's text is not what it was: no mark, F8 passes it */
 void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
 void proj_saved(Buffer *b);                        /* b was saved: its project's next Ctrl-F9 builds first */
@@ -372,6 +374,8 @@ extern int exit_code;
 int  ed_from_dosdev(void);     /* DOSDEV_BACK=1: two ways out (to DOSDev, to DOS) */
 const char *ed_goodbye(void);  /* a line for the DOS prompt after Exit to DOS from DOSDev, or NULL */
 void ed_name_case(char *path); /* a name typed: the folder's own if it has it in another case; a new 8.3 one in capitals */
+void ed_name_lookup(char *path);   /* ... the folder's own only (N1-N3): never capitals */
+int  ed_case_twins(const char *path);   /* other names in its folder that differ from it only in case */
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
 /* ---- recovery copies: RECOVER.C (its rules, I1 to I6, at its top) ---------- */

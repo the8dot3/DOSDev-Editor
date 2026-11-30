@@ -426,15 +426,39 @@ static int is_83(const char *n)
  *    (NOTES.C), unless its name part is "makefile" in any case, which GNU
  *    make looks for as written; any other as typed;
  * N5 a folder DE cannot read: the name as typed;
- * N6 a save writes only the file the buffer came from (that very name) or
- *    the one its question named, as the folder spells it ("ALPHA.C exists.
- *    Replace it?"): never another that differs only in case;
- * N7 but where the folder holds names that differ only in case, DOS
+ * N6 DE may be wrong about a name; it is never wrong about asking. Save
+ *    as (and the first save of a new file) asks "X exists. Replace it?"
+ *    whenever the folder lists the name in any case OR DOS finds a file
+ *    by the name typed, or the name chosen (a plain open, or a stat: DOS
+ *    resolves short aliases, LONGFI~1.C, and names cut to 8.3 on a drive
+ *    without long names): at least as often as DE 0.10 asked. It names the file as the
+ *    folder spells it when known, else as typed. The rules above only
+ *    choose a spelling; they never remove a question.
+ * N7 where the folder holds names that differ only in case, DOS
  *    (DOSBox-X's long-name drive) reaches just one of them, its own
  *    choice: DE says so when such a file is opened, and asks before
  *    saving it, No first (seen in DOSBox-X: notes.txt opened NOTES.TXT's
- *    text). */
-void ed_name_case(char *path)
+ *    text).
+ * N8 two names DOS takes as one are one open file: "open already" is any
+ *    case, unless the folder really lists both spellings (twins).
+ *
+ * Every place DE writes a file, and what guards it:
+ *  - save_file (F2, Ctrl-S, Save as, Save all, the save before a build or
+ *    a run, Yes to "Save the changes" on Close and Exit): the buffer's own
+ *    file, or the one N6's question named; N7's question for a twin; the
+ *    "changed on disk" question for the buffer's own file. buf_save writes
+ *    NAME.$$$ and renames it onto that exact name.
+ *  - buf_emergency (out of memory): NAME.SAV, NAME.SA0..9, never over a
+ *    name that is there.
+ *  - RECOVER.C: recovery copies, by its rules I1-I6 (never a user's file).
+ *  - config_save: DE.CFG beside DE.EXE (Options > Save options).
+ *  - session_save: DE.SES in the project's folder.
+ *  - marks_debug: DE.GDB, or DE-BP.GDB when DE.GDB is the user's own
+ *    (a file is removed only when its first line is "# Written by DE").
+ *  - DE /CHECK FILE (DOSDev's check that DE starts): the file it names.
+ *  - builds and crash places: DEBUILD.TMP, DESYMI.TMP, DESYMO.TMP in TMP
+ *    (or the project's folder), removed after. */
+static void name_case(char *path, int new_rule)
 {
     char *base = (char *)base_name(path), dir[DE_PATH], other[DE_PATH], *s, *dot;
     DIR *d;
@@ -459,6 +483,8 @@ void ed_name_case(char *path)
         memcpy(base, other, strlen(base));   /* N2 (the same length: eq_nocase) */
         return;
     }
+    if (!new_rule)
+        return;                        /* (a lookup only: recovery copies) */
     dot = strchr(base, '.');
     snprintf(other, sizeof other, "%.*s", dot ? (int)(dot - base) : (int)strlen(base), base);   /* the name part */
     if (is_83(base) && !eq_nocase(other, "makefile"))
@@ -466,10 +492,15 @@ void ed_name_case(char *path)
             *s = (char)toupper((unsigned char)*s);
 }
 
+static int exists_exact(const char *path);
+
+void ed_name_case(char *path) { name_case(path, 1); }
+void ed_name_lookup(char *path) { name_case(path, 0); }   /* N1-N3 only: never capitals */
+
 /* N7: are there other names in the folder that differ from this one only
  * in case? DOS (DOSBox-X's drive) reaches only one of such names, its own
  * choice, whatever DE asks for: so DE says so, and asks before a save. */
-static int case_twins(const char *path)
+int ed_case_twins(const char *path)
 {
     const char *base = base_name(path);
     char dir[DE_PATH];
@@ -486,6 +517,24 @@ static int case_twins(const char *path)
             n++;
     closedir(d);
     return n;
+}
+
+/* N6: is the name taken, as DOS would see it: listed in any case, or
+ * opened as it is (a short alias, a name DOS cuts to 8.3)? */
+static int name_taken(const char *path)
+{
+    long t;
+    FILE *f = fopen(path, "rb");
+    if (plat_mtime(path, &t) == 0) {
+        if (f)
+            fclose(f);
+        return 1;
+    }
+    if (f) {
+        fclose(f);
+        return 1;
+    }
+    return exists_exact(path) || ed_case_twins(path);
 }
 
 /* Does the folder hold exactly this name (not only one in another case)? */
@@ -586,7 +635,8 @@ int ed_open(const char *named, int line)
         if (!files[i]->path[0])
             continue;
         plat_fullpath(files[i]->path, have);
-        if (same_file_exact(have, want)) {   /* open already (by this name: N1-N3 made it the folder's) */
+        if (same_file_exact(have, want) || (ed_same_path(have, want) && !ed_case_twins(want))) {
+            /* open already (N8: by any case, unless the folder lists both spellings) */
             cur = i;
             if (line > 0)
                 ed_goto_line(line);
@@ -620,12 +670,12 @@ int ed_open(const char *named, int line)
         words_build(b);          /* now, while a wait is expected, not at the first word typed */
     msgs_attach(b);
     marks_attach(b);
-    if (case_twins(path))
-        ed_message(1, "%s has a twin in another case here: DOS reaches only one. Rename one.", base_name(path));
     if (r == 1) {
         b->crlf = folder_crlf(b);
         ed_message(0, "%s is a new file; F2 saves it.", base_name(path));
     }
+    if (ed_case_twins(path))          /* (after: this is the one to read) */
+        ed_message(1, "%s has a twin in another case here: DOS reaches only one. Rename one.", base_name(path));
     rec_offer(b);
     if (line > 0)
         ed_goto_line(line);
@@ -719,24 +769,29 @@ static int save_file(int i, int as)
     int r;
     strcpy(p, b->path);
     if (as || !b->path[0]) {
+        char typed[DE_PATH];
         if (!input_box(as ? "Save as" : "Save", "File name", p, sizeof p) || !p[0])
             return 0;
+        snprintf(typed, sizeof typed, "%s", p);
         ed_name_case(p);               /* stats.c typed, STATS.C there: STATS.C (N2) */
-        if (!same_file_exact(p, b->path) && exists_exact(p)) {
+        if (!same_file_exact(p, b->path) && (name_taken(p) || name_taken(typed))) {
             static const char *const yn[] = { "~Y~es", "~N~o" };
             char q[DE_PATH + 40];
-            snprintf(q, sizeof q, "%s exists. Replace it?", base_name(p));   /* N6: the file, as the folder spells it */
+            /* N6: the file, as the folder spells it when it lists it, else as typed */
+            snprintf(q, sizeof q, "%s exists. Replace it?", base_name(exists_exact(p) ? p : typed));
             if (msg_box("Save as", q, yn, 2, 0) != 0)
                 return 0;
         }
     }
-    if (case_twins(p)) {
+    if (ed_case_twins(p)) {
         static const char *const ny[] = { "~N~o", "~Y~es" };
         char q[DE_PATH + 160];
         snprintf(q, sizeof q, "Another file here has the name %s in another case. DOS can't tell them apart: "
                  "it may write the other one. Save anyway?", base_name(p));
-        if (msg_box("Save", q, ny, 2, 0) != 1)
+        if (msg_box("Save", q, ny, 2, 0) != 1) {
+            ed_message(1, "Not saved: %s has a twin in another case here. Rename one, then save.", base_name(p));
             return 0;
+        }
     }
     if (b->path[0] && same_file_exact(p, b->path) && buf_changed_on_disk(b)) {
         static const char *const rk[] = { "~R~eload", "~K~eep mine" };

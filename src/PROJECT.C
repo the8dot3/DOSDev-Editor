@@ -353,10 +353,10 @@ static void built_well(const char *dir)
  * and the first in the project is shown and gone to. 1 if so. */
 static int in_folder(const char *path, const char *dir, int deep);
 
-static int crash_place(const Project *p, const char *program, int st)
+static int crash_place(const Project *p, const char *program, char *file, int *at)
 {
     static char screen[132 * 61];
-    char in[DE_PATH], out[DE_PATH], cmd[DE_PATH * 3], line[300], file[DE_PATH], full[DE_PATH];
+    char in[DE_PATH], out[DE_PATH], cmd[DE_PATH * 3], line[300], full[DE_PATH];
     const char *tmp = getenv("TMP");
     FILE *f;
     int found = 0, lno = 0;
@@ -387,25 +387,22 @@ static int crash_place(const Project *p, const char *program, int st)
             snprintf(name, sizeof name, "%.*s", (int)(e2 - (s + 7)), s + 7);
             path_join(p->dir, name, full);
             if (mtime_of(full) >= 0 && in_folder(full, p->dir, 1)) {   /* (a library's file outside: not the place) */
-                snprintf(file, sizeof file, "%s", full);
+                snprintf(file, DE_PATH, "%s", full);
+                *at = lno;
                 found = 1;
             }
         }
     }
     fclose(f);
     remove(out);
-    if (!found)
-        return 0;
-    if (ed_jump(file, lno, 0) == 0)
-        ed_message(1, "%.40s crashed (exit code %d) at %s, line %d.", program, st, base_name(file), lno);
-    return 1;
+    return found;
 }
 
 /* Runs cmd in the project's folder: its run command, or its debug one. */
 static void run_cmd(const Project *p, const char *cmd)
 {
-    char old[DE_PATH], what[64];
-    int st, crashed;
+    char old[DE_PATH], what[64], file[DE_PATH];
+    int st, crashed, lno = 0;
     if (!getcwd(old, sizeof old))
         old[0] = 0;
     if (chdir(p->dir)) {
@@ -415,11 +412,13 @@ static void run_cmd(const Project *p, const char *cmd)
     st = plat_exec(cmd, NULL);
     first_word(cmd, what, sizeof what);
     /* a crash's place: SYMIFY reads the project's program, from its folder */
-    crashed = st > 0 && crash_place(p, p->output[0] ? p->output : what, st);
+    crashed = st > 0 && crash_place(p, p->output[0] ? p->output : what, file, &lno);
     if (old[0] && chdir(old)) {
         /* the folder went away: carry on */
     }
     scr_sync();                 /* it may have left the screen another size */
+    if (crashed && ed_jump(file, lno, 0) == 0)   /* (after: the file is shown at DE's size) */
+        ed_message(1, "%.40s crashed (exit code %d) at %s, line %d.", p->output[0] ? p->output : what, st, base_name(file), lno);
     if (st < 0)
         ed_message(1, "Couldn't start %s.", what);
     else if (st > 0 && !crashed)
@@ -766,6 +765,7 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     m->kind = kind;
     m->shown = 0;
     m->hash = 0;
+    m->gone = 0;
     m->b = NULL;
 }
 
@@ -833,10 +833,44 @@ void msgs_shift(Buffer *b, int line, int delta)
         return;
     for (i = 0; i < nmsgs; i++)
         if (msgs[i].b == b && msgs[i].line > line) {
+            int was = msgs[i].line;
             msgs[i].line += delta;
-            if (msgs[i].line < line)
+            if (msgs[i].line < line) {
                 msgs[i].line = line;     /* its line was deleted: the line it joined */
+                msgs[i].gone = was - line;   /* (and where it was, for an undo) */
+            }
         }
+}
+
+static unsigned line_hash(const Buffer *b, int l);
+
+/* nl lines inserted at (l, c). Messages below move down with their lines.
+ * One on line l itself: at column 0 its text may have gone down (Enter at
+ * the start of the line) or stayed (an undo putting a deleted line back
+ * above it, the message having waited on line l): it goes where its text
+ * is, and down when its text is on neither (or on both: kept). */
+void msgs_inserted(Buffer *b, int l, int c, int nl)
+{
+    int i;
+    if (!nl)
+        return;
+    for (i = 0; i < nmsgs; i++) {
+        Msg *m = &msgs[i];
+        if (m->b != b || m->line < l)
+            continue;
+        if (m->line > l)
+            m->line += nl;
+        else if (m->gone > 0 && m->gone <= nl && m->hash == line_hash(b, l + m->gone))
+            m->line = l + m->gone;    /* its deleted line put back (Ctrl-Z): there again */
+        else if (c == 0 && l + nl < b->n) {
+            int here = m->hash == line_hash(b, l), there = m->hash == line_hash(b, l + nl);
+            if (there || !here)
+                m->line += nl;
+            if (here && there)
+                m->line = l;          /* the same text on both: kept */
+        }
+        m->gone = 0;
+    }
 }
 
 static int worse(int a, int b)

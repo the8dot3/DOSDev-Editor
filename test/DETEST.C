@@ -5632,6 +5632,293 @@ static void test_review_messages(void)
     msgs_clear(NULL);
 }
 
+/* ---- the second fix round of 0.10.1: the re-review's scenarios ------------ */
+
+extern char t_alias[2][64];
+
+/* NEW-1, N6: Save as asks whenever the name is taken as DOS sees it: listed
+ * in any case, or opened as it is (t_alias stands for DOS taking a short
+ * alias, or a name cut to 8.3, as another file's). */
+static void save_as(const char *name, const char *answer)
+{
+    fresh();
+    type("NEW");
+    keys(2, KM_ALT | 'F', 'a');
+    type(name);
+    key(DK_ENTER);
+    if (answer)
+        type(answer);
+    run();
+}
+
+static void test_fix2_save_as(void)
+{
+    puts("0.10.1 second round: Save as asks whenever DOS would replace a file (NEW-1)");
+    mkdir(path("S1"), 0777);
+    write_file("S1/longfilename.c", "long\n", -1);
+    write_file("S1/NOTES", "notes\n", -1);
+    write_file("S1/LONGFILE.C", "cut\n", -1);
+    write_file("S1/STATS.C", "stats\n", -1);
+    if (chdir(path("S1")))
+        return;
+    strcpy(t_alias[0], "LONGFI~1.C");
+    strcpy(t_alias[1], "longfilename.c");
+    save_as("LONGFI~1.C", NULL);
+    CHECK("a short alias of a long name there: \"LONGFI~1.C exists. Replace it?\"", t_snapped && snap_has("LONGFI~1.C exists"));
+    save_as("LONGFI~1.C", "n");
+    CHECK("...No: nothing written", file_is("S1/longfilename.c", "long\n", -1) && access("LONGFI~1.C", F_OK) != 0);
+    strcpy(t_alias[0], "NOTES.");
+    strcpy(t_alias[1], "NOTES");
+    save_as("notes.", NULL);
+    CHECK("notes. typed, NOTES there: asked, the name as typed", t_snapped && snap_has("notes. exists"));
+    strcpy(t_alias[0], "longfilename.c");   /* long names off: DOS cuts it to LONGFILE.C */
+    strcpy(t_alias[1], "LONGFILE.C");
+    save_as("longfilename.c", NULL);
+    CHECK("long names off, longfilename.c typed beside LONGFILE.C: asked", t_snapped && snap_has("longfilename.c exists"));
+    t_alias[0][0] = 0;
+    save_as("longfilename.c", NULL);
+    CHECK("the very name: asked, as listed", t_snapped && snap_has("longfilename.c exists"));
+    save_as("stats.c", NULL);
+    CHECK("another case of a listed name: asked, as the folder spells it", t_snapped && snap_has("STATS.C exists"));
+    save_as("fresh.c", NULL);
+    CHECK("a name nothing has: not asked, saved (as FRESH.C)", !(t_snapped && snap_has("exists")) && file_is("S1/FRESH.C", "NEW\r\n", -1));
+    if (chdir(dir)) {}
+}
+
+/* NEW-2, NEW-3: a recovery copy is found by a look-up only (never put in
+ * capitals), and is a file's only when its owner is that file for sure. */
+static void test_fix2_copies(void)
+{
+    char lo[DE_PATH], up[DE_PATH], f[DE_PATH];
+    puts("0.10.1 second round: recovery copies of twins, of lower-case names (NEW-2, NEW-3)");
+    opt_recover = 1;
+    mkdir(path("C2"), 0777);
+    write_file("C2/notes.txt", "lower\n", -1);
+    write_file("C2/NOTES.TXT", "UPPER\n", -1);
+    plat_fullpath(path("C2/notes.txt"), lo);
+    plat_fullpath(path("C2/NOTES.TXT"), up);
+    make_copy("C2/notes.tx~", lo, "lower unsaved");
+    fresh();
+    key('k');
+    ed_open(up, 0);
+    run();
+    CHECK("NEW-2: notes.tx~ (notes.txt's) is not offered to its twin NOTES.TXT", strstr(files[cur]->ln[0].s, "UPPER") != NULL);
+    CHECK("...and not deleted: it stays on disk", exists_f("C2/notes.tx~"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    fresh();
+    key('o');
+    ed_open(lo, 0);
+    run();
+    CHECK("...offered to notes.txt, its owner", text_is("lower unsaved"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/notes.tx~"));
+    /* the owner spelt otherwise: one candidate, it is that file's; two, nobody's */
+    make_copy("C2/NOTES.TX~", lo, "spelt otherwise");
+    fresh();
+    key('k');
+    ed_open(up, 0);
+    run();
+    CHECK("a copy naming notes.txt, as NOTES.TX~, twins there: not NOTES.TXT's, left alone",
+          strstr(files[cur]->ln[0].s, "UPPER") != NULL && exists_f("C2/NOTES.TX~"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/NOTES.TX~"));
+    remove(path("C2/notes.txt"));
+    make_copy("C2/NOTES.TX~", lo, "spelt otherwise");
+    fresh();
+    key('o');
+    ed_open(up, 0);
+    run();
+    CHECK("...no twin: the copy naming notes.txt is NOTES.TXT's (DOS's one file)", text_is("spelt otherwise"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/NOTES.TX~"));
+    /* NEW-3: low.c with only low.c$; Readme.txt with Readme.tx$ */
+    write_file("C2/low.c", "low\n", -1);
+    plat_fullpath(path("C2/low.c"), f);
+    make_copy("C2/low.c$", f, "low dollar");
+    fresh();
+    key('o');
+    ed_open(f, 0);
+    run();
+    CHECK("NEW-3: low.c's low.c$ is rescued and offered (no capitals in a look-up)", text_is("low dollar") && exists_f("C2/low.c~") && !exists_f("C2/LOW.C~"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/low.c~"));
+    write_file("C2/Readme.txt", "r\n", -1);
+    plat_fullpath(path("C2/Readme.txt"), f);
+    make_copy("C2/Readme.tx$", f, "readme dollar");
+    fresh();
+    key('o');
+    ed_open(f, 0);
+    run();
+    CHECK("...Readme.txt's Readme.tx$ too", text_is("readme dollar"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/Readme.tx~"));
+    write_file("C2/STATS.C", "s\n", -1);
+    plat_fullpath(path("C2/STATS.C"), f);
+    make_copy("C2/stats.c$", f, "older dollar");
+    fresh();
+    key('o');
+    ed_open(f, 0);
+    run();
+    CHECK("...STATS.C with an older DE's stats.c$: found as the folder spells it, offered", text_is("older dollar"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("C2/STATS.C~"));
+    remove(path("C2/stats.c$"));
+    opt_recover = 0;
+}
+
+/* NEW-6, NEW-7 and N5: open already; the twin's warning; No to the twin. */
+static void test_fix2_open(void)
+{
+    char p[DE_PATH];
+    int n;
+    puts("0.10.1 second round: one file, one buffer; twins said (NEW-6, NEW-7, N5)");
+    mkdir(path("O2"), 0777);
+    write_file("O2/notes.txt", "lower\n", -1);
+    write_file("O2/NOTES.TXT", "UPPER\n", -1);
+    write_file("O2/afile", "x\n", -1);
+    if (chdir(path("O2")))
+        return;
+    fresh();
+    ed_open("long_new_name.c", 0);
+    n = nfiles;
+    ed_open("Long_New_Name.c", 0);
+    CHECK("NEW-6: long_new_name.c, then Long_New_Name.c (one file to DOS): one buffer", nfiles == n && !strcmp(base_name(files[cur]->path), "long_new_name.c"));
+    fresh();
+    ed_open("notes.txt", 0);
+    n = nfiles;
+    ed_open("NOTES.TXT", 0);
+    CHECK("...twins the folder lists both of: two buffers, each its own", nfiles == n + 1 && !strcmp(files[cur]->ln[0].s, "UPPER"));
+    fresh();
+    ed_open("Notes.txt", 0);
+    run();
+    CHECK("NEW-7: a new name with twins there: the twin warning stays on the status line", strstr(row_text(24), "twin") != NULL);
+    fresh();
+    ed_open("notes.txt", 0);
+    type("z");
+    keys(2, DK_F2, 'n');
+    run();
+    CHECK("...No to the twin question: the status line says not saved, and why", strstr(row_text(24), "Not saved") && strstr(row_text(24), "twin"));
+    CHECK("...nothing written", file_is("O2/notes.txt", "lower\n", -1) && file_is("O2/NOTES.TXT", "UPPER\n", -1));
+    snprintf(p, sizeof p, "afile/new.c");
+    ed_name_case(p);
+    CHECK("N5: a folder that can't be read (here: a file): the name as typed", !strcmp(p, "afile/new.c"));
+    snprintf(p, sizeof p, "notes.txt/new.c");
+    ed_name_case(p);
+    CHECK("...notes.txt/new.c as typed too", !strcmp(p, "notes.txt/new.c"));
+    if (chdir(dir)) {}
+}
+
+/* NEW-4, NEW-5: a message of 1,999 and of 2,001 characters, whole at 80
+ * columns; a deleted marked line, then Ctrl-Z. */
+static void long_log(int len, const char *end)
+{
+    FILE *f = fopen(path("L2/BUILD.LOG"), "w");
+    char s[2100];
+    int n = 0;
+    len -= 11;                         /* "MAIN.C(2): " */
+    while (n + 33 + (int)strlen(end) + 1 <= len)
+        n += snprintf(s + n, sizeof s - n, "%s ", "abcdefghijklmnopqrstuvwxyz012345");   /* words of 32: one a row */
+    while (n + (int)strlen(end) + 1 < len)
+        s[n++] = 'x';
+    n += snprintf(s + n, sizeof s - n, " %s", end);
+    fprintf(f, "MAIN.C:2:1: error: %s\n", s);   /* listed as MAIN.C(2): s, len characters */
+    fclose(f);
+}
+
+static void test_fix2_messages(void)
+{
+    char *a[4], opt[700], main_c[700];
+    int i;
+    puts("0.10.1 second round: 2,000 characters at 80 columns; a deleted line's mark (NEW-4, NEW-5)");
+    mkdir(path("L2"), 0777);
+    write_file("L2/MAIN.C", "a\nb\nc\nd\ne\nf\ng\nh\n", -1);
+    a[0] = "DE";
+    a[1] = "+2:1";
+    snprintf(main_c, sizeof main_c, "%s", path("L2/MAIN.C"));   /* (path's buffers are reused) */
+    a[2] = main_c;
+    snprintf(opt, sizeof opt, "/LOG:%s", path("L2/BUILD.LOG"));
+    a[3] = opt;
+    long_log(1999, "THEEND");
+    fresh();
+    ed_open_args(4, a);
+    run();
+    CHECK("a 1,999-character message, words of 32: one message, all of it kept", msgs_count(M_ERROR) == 1 && msgs_at(files[cur], 1) && strstr(msgs_at(files[cur], 1)->text, "THEEND") != NULL);
+    keys(1, DK_F7);
+    for (i = 0; i < 400; i++)
+        key(DK_RIGHT);
+    run();
+    CHECK("NEW-4: ...Right brings its end into the window at 80 columns", t_snapped && snap_has("THEEND"));
+    long_log(2001, "ENDMARK123");
+    fresh();
+    ed_open_args(4, a);
+    run();
+    keys(1, DK_F7);
+    for (i = 0; i < 400; i++)
+        key(DK_RIGHT);
+    run();
+    CHECK("...a 2,001-character one: cut at 2,000 with ..., and that end is shown", t_snapped && snap_has("ENDMAR..."));
+    write_file("L2/BUILD.LOG", "MAIN.C:2:1: error: two\nMAIN.C:4:1: error: four\nMAIN.C:6:1: error: six\n", -1);
+    a[1] = "+4:1";
+    fresh();
+    ed_open_args(4, a);
+    run();
+    keys(2, KM_CTRL | 'K', KM_CTRL | 'Z');
+    run();
+    CHECK("NEW-5: line 4 (an error's) cut, then Ctrl-Z: its mark is back on it", msgs_at(files[cur], 3) != NULL && msgs_at(files[cur], 4) == NULL);
+    {
+        int at[3];
+        for (i = 0; i < 3; i++) {
+            key(DK_F8);
+            run();
+            at[i] = files[cur]->cy;
+        }
+        CHECK("...F8 from it stops at 6, 2, 4 (none passed over)", at[0] == 5 && at[1] == 1 && at[2] == 3);
+    }
+    keys(3, KM_CTRL | 'A', KM_CTRL | 'X', KM_CTRL | 'Z');
+    run();
+    CHECK("...everything cut, then Ctrl-Z: all three marks back", msgs_at(files[cur], 1) && msgs_at(files[cur], 3) && msgs_at(files[cur], 5));
+    keys(2, KM_CTRL | DK_HOME, DK_ENTER);
+    run();
+    keys(3, DK_DOWN, DK_HOME, DK_ENTER);
+    run();
+    CHECK("...Enter at the start of line 2 still takes its mark down with it", msgs_at(files[cur], 3) != NULL && msgs_at(files[cur], 2) == NULL);
+}
+
+/* M7: a frame outside the project (a library's file) is not the place. */
+static void test_fix2_outside_frame(void)
+{
+    char pathv[1400], *old = getenv("PATH") ? strdup(getenv("PATH")) : NULL, sh[1200];
+    puts("0.10.1 second round: a crash's frame outside the project is passed over");
+    mkdir(path("CR/BIN2"), 0777);
+    write_file("LIBFILE.C", "1\n2\n3\n", -1);
+    snprintf(sh, sizeof sh, "#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) out=$2; shift;; -i) shift;; esac; shift; done\n"
+             "printf 'Call frame traceback EIPs:\\n  0x00001000 lib+1, file %s, line 3\\n  0x000034f3 main+51, file %%s, line 5\\n' \"$PWD/MAIN.C\" > \"$out\"\n",
+             path("LIBFILE.C"));
+    write_file("CR/BIN2/symify", sh, -1);
+    chmod(path("CR/BIN2/symify"), 0755);
+    snprintf(pathv, sizeof pathv, "%s:%s", path("CR/BIN2"), old ? old : "/bin:/usr/bin");
+    setenv("PATH", pathv, 1);
+    set_mtime("CR/MAIN.C", 1000000000L);
+    set_mtime("CR/MAIN.EXE", 1000000100L);
+    strcpy(t_user_text, "Exiting due to signal SIGSEGV\nCall frame traceback EIPs:\n  0x00001000\n  0x000034f3\n");
+    fresh();
+    ed_open(path("CR/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("the first frame in LIBFILE.C (outside): the place is MAIN.C, line 5", strstr(row_text(24), "MAIN.C") && strstr(row_text(24), "line 5")
+          && strstr(base_name(files[cur]->path), "MAIN.C") && files[cur]->cy == 4);
+    t_user_text[0] = 0;
+    if (old) setenv("PATH", old, 1);
+    free(old);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -5707,6 +5994,11 @@ int main(int argc, char **argv)
     test_review_names();
     test_review_build_flag();
     test_review_messages();
+    test_fix2_save_as();
+    test_fix2_copies();
+    test_fix2_open();
+    test_fix2_messages();
+    test_fix2_outside_frame();
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();

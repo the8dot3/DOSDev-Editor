@@ -494,15 +494,27 @@ static void damaged(const char *name)
  * whole copy under its temporary name ($). If the ~ name is free, it
  * goes there; if a damaged copy holds it, to the first free name. Then
  * it is offered as any other. (want: its owner; NULL: a nameless one.) */
+/* Is this copy, whose first line names owner, the copy of the file full?
+ * Conservative (I1): the very spelling; or another case only while the
+ * folder holds no twin of full (one candidate). In doubt the copy is not
+ * this file's: not offered to it, not deleted; it stays on disk. */
+static int owner_is(const char *owner, const char *full)
+{
+    if (!ed_same_path(owner, full))
+        return 0;
+    return strcmp(base_name(owner), base_name(full)) == 0 || !ed_case_twins(full);
+}
+
 static void rescue(const char *name, const char *want, const char *full)
 {
     char tmp[DE_PATH], owner[DE_PATH], to[DE_PATH];
     int k, r;
     snprintf(tmp, sizeof tmp, "%s", name);
     tmp[strlen(tmp) - 1] = '$';
+    ed_name_lookup(tmp);                       /* (as the folder spells it: never capitals, NEW-3) */
     if (!exists(tmp) || someones(tmp) || rec_check(tmp, owner, sizeof owner, NULL, NULL) != 1)
         return;
-    if (want ? !ed_same_path(owner, want) : strncmp(owner, "UNTITLED", 8) != 0)
+    if (want ? !owner_is(owner, want) : strncmp(owner, "UNTITLED", 8) != 0)
         return;
     r = rec_check(name, NULL, 0, NULL, NULL);
     if (!exists(name))
@@ -533,16 +545,16 @@ static void offer_now(Buffer *b)
     plat_fullpath(b->path, full);
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
-        ed_name_case(name);             /* (an older DE's stats.c~ beside STATS.C: found) */
+        ed_name_lookup(name);           /* (an older DE's stats.c~ beside STATS.C: found; never capitals) */
         rescue(name, full, full);
     }
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
-        ed_name_case(name);
+        ed_name_lookup(name);
         if (!exists(name) || someones(name))
             continue;
         r = rec_check(name, owner, sizeof owner, &t, &n);
-        if (r == 0 || !ed_same_path(owner, full)) {
+        if (r == 0 || !owner_is(owner, full)) {
             free(t);
             continue;
         }

@@ -703,7 +703,10 @@ static void window(const char *title, const char *keys, int *r, int *c, int *w, 
     shadow(*r, *c, *h, *w);
 }
 
-#define LIT_ROWS 30                    /* a lit line's rows, at most: 2,000 characters and more */
+/* A lit line's rows, at most: enough for all MSG_MAX characters however
+ * they wrap (a row of w columns takes at least w/2 + 1 of them, and the
+ * list is never narrower than 11), so Right reaches the end of any. */
+#define LIT_ROWS (MSG_MAX / 6 + 2)
 int pick_run(const Pick *p, int sel)
 {
     static char t[2048], lines[LIT_ROWS][72];

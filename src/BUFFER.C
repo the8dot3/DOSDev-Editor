@@ -221,7 +221,7 @@ static void raw_insert(Buffer *b, int l, int c, const char *t, int n, int *el, i
     free(tail);
     for (k = l; k <= *el; k++)
         words_line(b, k, 1);
-    msgs_shift(b, c ? l : l - 1, nl);   /* messages below move down with their lines (at column 0, this one too) */
+    msgs_inserted(b, l, c, nl);         /* messages move with their lines (at column 0: with its text) */
     view_moved(b, 1, l, c, *el, *ec);
     marks_moved(b, 1, l, c, *el, *ec);  /* breakpoints and bookmarks move with their lines */
 }
