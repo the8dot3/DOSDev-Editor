@@ -213,6 +213,6 @@ int main(int argc, char **argv)
     session_save();
     theme_done();
     plat_done();
-    return 0;
+    return exit_code;              /* 100: Exit to DOSDev */
 }
 #endif

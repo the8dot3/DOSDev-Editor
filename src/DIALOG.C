@@ -18,7 +18,7 @@ typedef struct { const char *label; const char *keys; int cmd; } Item;
 static const Item m_file[] = {
     { "~N~ew", "Ctrl-N", C_NEW }, { "~O~pen...", "Ctrl-O", C_OPEN }, { "~S~ave", "F2", C_SAVE },
     { "Save ~a~s...", "", C_SAVEAS }, { "Save a~l~l", "", C_SAVEALL }, SEP,
-    { "~C~lose", "Ctrl-W", C_CLOSE }, SEP, { "E~x~it", "Alt-X", C_EXIT }, END
+    { "~C~lose", "Ctrl-W", C_CLOSE }, SEP, { "", "Alt-X", C_EXIT }, { "Exit to ~D~OS", "", C_EXITDOS }, END
 };
 static const Item m_edit[] = {
     { "~U~ndo", "Ctrl-Z", C_UNDO }, { "~R~edo", "Ctrl-Y", C_REDO }, SEP,
@@ -76,6 +76,8 @@ static int build(int m, Item *out)
     int n = 0, i;
     const Item *it = menus[m].items;
     for (; it->cmd != -1; it++) {
+        if (it->cmd == C_EXITDOS && !ed_from_dosdev())
+            continue;                  /* one way out: Exit */
         out[n] = *it;
         if (it->label && !it->label[0]) {
             switch (it->cmd) {
@@ -99,6 +101,7 @@ static int build(int m, Item *out)
             case C_HINTS: sprintf(dyn[n], "[%c] Function ~h~ints", opt_hints ? 'x' : ' '); break;
             case C_SPLIT: strcpy(dyn[n], split ? "Un~s~plit" : "~S~plit"); break;
             case C_SCREENSIZE: sprintf(dyn[n], "Screen si~z~e: %dx%d", SC, SR); break;
+            case C_EXIT: strcpy(dyn[n], ed_from_dosdev() ? "E~x~it to DOSDev" : "E~x~it"); break;
             case C_FASTKEYS: sprintf(dyn[n], "[%c] Fast ~k~ey repeat", opt_fastkeys ? 'x' : ' '); break;
             }
             out[n].label = dyn[n];

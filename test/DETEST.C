@@ -3821,6 +3821,59 @@ static void test_check_switch(void)
     CHECK("...into a folder that is not there: 1, with no file", r == 1);
 }
 
+/* 0.10: two ways out. DOSDev sets DOSDEV_BACK=1 when it starts DE itself;
+ * then Alt-X goes back to DOSDev (exit code 100) and File > Exit to DOS
+ * leaves the DOS prompt (0). Without it, one Exit (0), as before. */
+static void test_two_exits(void)
+{
+    puts("Two ways out: DOSDev's and DOS's");
+    unsetenv("DOSDEV_BACK");
+    fresh();
+    keys(1, KM_ALT | 'F');
+    run();
+    CHECK("without DOSDEV_BACK: File has Exit", t_snapped && snap_has("Exit") && !snap_has("Exit to DOS") && !snap_has("DOSDev"));
+    keys(1, KM_ALT | 'X');
+    run();
+    CHECK("...Alt-X ends DE with exit code 0", !running && exit_code == 0);
+    running = 1;
+    setenv("DOSDEV_BACK", "1", 1);
+    fresh();
+    keys(1, KM_ALT | 'F');
+    run();
+    CHECK("with DOSDEV_BACK=1: File has Exit to DOSDev and Exit to DOS", t_snapped && snap_has("Exit to DOSDev") && snap_has("Exit to DOS "));
+    CHECK("...Alt-X is Exit to DOSDev's key", t_snapped && strstr(snap_row(10), "Exit to DOSDev") && strstr(snap_row(10), "Alt-X"));
+    keys(1, KM_ALT | 'X');
+    run();
+    CHECK("...Alt-X ends DE with exit code 100: DOSDev's IF ERRORLEVEL 100 EXIT", !running && exit_code == 100);
+    running = 1;
+    exit_code = 0;
+    fresh();
+    keys(2, KM_ALT | 'F', 'd');
+    run();
+    CHECK("...File > Exit to DOS ends with 0: the DOS prompt stays", !running && exit_code == 0);
+    running = 1;
+    fresh();
+    type("changed");
+    keys(2, KM_ALT | 'X', DK_ESC);
+    run();
+    CHECK("...with changes not saved, Alt-X asks first; Esc stays in DE", running && nfiles == 1);
+    keys(3, KM_ALT | 'F', 'd', 'n');
+    run();
+    CHECK("...and so does Exit to DOS; No leaves without saving", !running && exit_code == 0);
+    running = 1;
+    setenv("DOSDEV_BACK", "0", 1);
+    fresh();
+    keys(1, KM_ALT | 'F');
+    run();
+    CHECK("DOSDEV_BACK=0 is as if not set", t_snapped && !snap_has("DOSDev"));
+    keys(1, KM_ALT | 'X');
+    run();
+    CHECK("...exit code 0", !running && exit_code == 0);
+    running = 1;
+    unsetenv("DOSDEV_BACK");
+    CHECK("/CHECK still returns 0", de_check(path("CHECK2.OUT")) == 0);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -3876,6 +3929,7 @@ int main(int argc, char **argv)
     test_dosdev_screen();
     test_review_touches();
     test_check_switch();
+    test_two_exits();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

@@ -346,6 +346,10 @@ void session_start(const char *named);   /* find and load, at DE's start */
 #define B_CUR (files[cur])     /* the file being edited */
 extern Buffer *files[MAXFILES];
 extern int nfiles, cur, running, overwrite;
+/* DE's exit code: 0, or 100 for Exit to DOSDev. DOSDev starts DE with
+ * DOSDEV_BACK=1 and ends its DOS session after IF ERRORLEVEL 100 EXIT. */
+extern int exit_code;
+int  ed_from_dosdev(void);     /* DOSDEV_BACK set: two ways out (to DOSDev, to DOS) */
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
 extern char cfg_path[DE_PATH];
@@ -392,6 +396,7 @@ enum {
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
+    C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 

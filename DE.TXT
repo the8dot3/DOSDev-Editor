@@ -26,6 +26,11 @@ Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
 changes not saved.
 
+Started from DOSDev (F4, or Enter on an error), DE has two ways out in
+the File menu: Exit to DOSDev (Alt-X) ends DOSDev's DOS session and
+DOSDev's menu is back; Exit to DOS leaves you at the DOS prompt, where
+EXIT goes back to DOSDev. Typed at a prompt, DE has one: Exit.
+
 F10, or Alt with a menu's underlined letter, opens the menus. Every
 command is in a menu, with its key beside it.
 

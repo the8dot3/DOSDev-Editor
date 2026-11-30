@@ -31,6 +31,13 @@ DOSDev sets these in every DOSBox-X start:
   when it ends and while a program it runs has the screen. A value that is
   missing, or is not 96 hex digits, is not used.
 - `DOSDEV_THEME`: the name of DOSDev's theme. DE does not read it.
+- `DOSDEV_BACK`: set (to anything but empty or `0`) when DOSDev starts DE
+  itself. DE 0.10 and later then have two ways out: File > Exit to DOSDev
+  (Alt-X) ends DE with exit code 100, and File > Exit to DOS with 0.
+  DOSDev runs `IF ERRORLEVEL 100 EXIT` after DE, so 100 closes the DOS
+  session. Without it, Exit (Alt-X) ends with 0, as before. Every way out
+  asks first about changes not saved. `DOSDEV=1`, set in every DOSDev
+  session, DE does not read.
 - `DOSDEV_SCREEN`: the screen size DOSDev's user chose, as `COLSxROWS`
   (`132x50`); absent for DOS's own size. DE 0.9 and later use it at the
   start when `DE.CFG` has no `screen` of its own, and the display offers

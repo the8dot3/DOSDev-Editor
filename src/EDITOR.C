@@ -7,7 +7,7 @@
 #include "DE.H"
 
 Buffer *files[MAXFILES];
-int nfiles, cur, running = 1, overwrite;
+int nfiles, cur, running = 1, overwrite, exit_code;
 int opt_numbers = 1, opt_spaces = 1, opt_indent = 4, opt_tab = 8, opt_auto = 1, opt_fastkeys = 1, opt_trim;
 int opt_uses = 1, opt_guide, opt_ws;   /* the word's other uses; the guide's column (0: none); tabs and spaces shown */
 
@@ -354,6 +354,14 @@ void ed_emergency_save(void)
             else
                 fprintf(stderr, "DE: couldn't save your changes to %s\n", name);
         }
+}
+
+/* DOSDev started DE itself (F4, or Enter on an error) and set DOSDEV_BACK:
+ * Alt-X goes back to DOSDev, and File > Exit to DOS stays at the prompt. */
+int ed_from_dosdev(void)
+{
+    const char *s = getenv("DOSDEV_BACK");
+    return s && s[0] && strcmp(s, "0") != 0;
 }
 
 int ed_same_path(const char *a, const char *b)
@@ -1401,10 +1409,12 @@ void ed_command(int cmd)
         break;
     case C_CLOSE: close_file(cur); break;
     case C_EXIT:
+    case C_EXITDOS:
         for (i = 0; i < nfiles; i++)
             if (!ask_save(i))
                 return;
         running = 0;
+        exit_code = cmd == C_EXIT && ed_from_dosdev() ? 100 : 0;
         return;
     case C_UNDO:
         if (!buf_undo(b))
