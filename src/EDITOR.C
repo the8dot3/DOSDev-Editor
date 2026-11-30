@@ -243,6 +243,30 @@ void ed_goto(int line, int col)
     }
 }
 
+/* Column col as GCC 11 and later count it (DOSDev's builds): characters
+ * on the screen, a tab going to the next multiple of 8 (-ftabstop's 8,
+ * whatever Options > Tab width says); DJGPP's GCC 9 in DOS counts bytes
+ * (ed_goto). The cursor goes to the character at that place. */
+void ed_goto_shown(int line, int col)
+{
+    Buffer *b = B;
+    const Line *L;
+    int i, x = 0;
+    ed_goto_line(line);
+    if (col <= 0)
+        return;
+    L = &b->ln[b->cy];
+    for (i = 0; i < L->len; i++) {
+        int nx = L->s[i] == '\t' ? (x / 8 + 1) * 8 : x + 1;
+        if (nx > col - 1)
+            break;
+        x = nx;
+    }
+    b->cx = i;
+    b->want = x_of(L, b->cx);
+    follow(b);
+}
+
 /* ---- places to go back to (Alt+Left) -------------------------------------------- */
 
 #define MARKS 32

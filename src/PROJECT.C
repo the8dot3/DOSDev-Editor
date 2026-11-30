@@ -665,7 +665,23 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     m->line = line;
     m->col = col;
     m->kind = kind;
+    m->shown = 0;
     m->b = NULL;
+}
+
+void msgs_shown_columns(void)
+{
+    int i;
+    for (i = 0; i < nmsgs; i++)
+        msgs[i].shown = 1;
+}
+
+static void goto_msg(const Msg *m)
+{
+    if (m->shown)
+        ed_goto_shown(m->line + 1, m->col);
+    else
+        ed_goto(m->line + 1, m->col);
 }
 
 int msgs_count(int kind)
@@ -792,17 +808,17 @@ static void go_to(int i)
             if (files[k] == m->b) {
                 ed_mark();
                 cur = k;
-                ed_goto(m->line + 1, m->col);
+                goto_msg(m);
                 return;
             }
     if (mtime_of(m->path) < 0) {
         ed_message(1, "%s isn't there now.", m->path);
         return;
     }
-    if (ed_jump(m->path, m->line + 1, m->col) == 0) {
+    if (ed_jump(m->path, m->line + 1, m->shown ? 0 : m->col) == 0) {
         msgs_attach(B_CUR);
-        if (m->b)
-            ed_goto(m->line + 1, m->col);   /* where it is now */
+        if (m->b || m->shown)
+            goto_msg(m);                /* where it is now */
     }
 }
 

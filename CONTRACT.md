@@ -11,15 +11,21 @@ these ways. DOSDev's side of each is in DOSDev's documentation.
     DE +LINE:COL FILE /LOG:BUILD.LOG
 
 DOSDev opens a file at a line with `DE +LINE FILE`, for F4 and for the
-errors a build lists. Since DE 0.10, `+LINE:COL` also goes to the column
-(1 is the first; a tab counts as one, as compilers count), and
-`/LOG:NAME` (any case, anywhere on the line) reads NAME, a build log, as
-the messages of a build in DE: the file's line is marked in the gutter,
-the message for the cursor's line is on the status line, and F7 and F8
-list and step through them. The log's file names are taken from the
-log's own folder. For an error from DOSDev's list:
-`DE +25:5 MAIN.C /LOG:BUILD.LOG`, in the project's folder. A log that is
-not there gives no messages; the older forms work as before. `DE /SPEED FILE` times the editor and is not used by
+errors a build lists. Since DE 0.10, `+LINE:COL` (or `FILE +LINE:COL`)
+also goes to the column, counted as GCC 11 and later count it, which is
+how DOSDev's Linux build reports it: 1 is the first, and a tab goes to
+the next multiple of 8 (GCC's `-ftabstop`), so the cursor lands on the
+character GCC meant in a line with tabs. (DJGPP's GCC 9, in DE's own
+builds in DOS, counts bytes; Open Watcom gives no column.)
+
+Started at a line, DE reads the project's `BUILD.LOG` (the folder with
+`project.ini`, or the file's own) as the messages of a build, if the log
+is at least as new as the file: the line is marked in the gutter, its
+message is on the status line, and F7 and F8 list and step through the
+log. A file changed after the build has a log that may point anywhere,
+and is not read. `/LOG:NAME` (any case) names a log to read whatever its
+age. For an error from DOSDev's list, `DE +25:5 MAIN.C` in the project's
+folder is all it takes. The older forms work as before. `DE /SPEED FILE` times the editor and is not used by
 DOSDev.
 
     DE /CHECK FILE

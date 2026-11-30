@@ -29,10 +29,33 @@ static void line_col(const char *a, int *line, int *col)
         *col = atoi(end + 1);
 }
 
+/* Go to a +LINE:COL: the column as DOSDev's GCC counts it. */
+static void go(int line, int col)
+{
+    if (col > 0)
+        ed_goto_shown(line, col);
+    else
+        ed_goto(line, 0);
+}
+
+/* A log of DOSDev's build: the messages, its columns as its GCC counts. */
+static void read_log(const char *log)
+{
+    char full[DE_PATH], dir[DE_PATH], *s;
+    plat_fullpath(log, full);
+    s = strrchr(full, '/');
+    if (strrchr(full, '\\') > s)
+        s = strrchr(full, '\\');
+    snprintf(dir, sizeof dir, "%.*s", s ? (int)(s - full) : 1, s ? full : ".");
+    msgs_set("Build", dir, full);       /* the paths in it are from its folder */
+    msgs_shown_columns();
+}
+
 void ed_open_args(int argc, char **argv)
 {
     int i, line = 0, col = 0, opened = 0, last = 0;
     const char *log = NULL;
+    Buffer *at = NULL;                  /* the file opened at a line */
     for (i = 1; i < argc; i++)
         if (opt_value(argv[i], "LOG"))
             log = opt_value(argv[i], "LOG");
@@ -44,29 +67,34 @@ void ed_open_args(int argc, char **argv)
         if (argv[i][0] == '+') {
             line_col(argv[i], &line, &col);
             if (opened && i == last) {      /* FILE +LINE */
-                ed_goto(line, col);
+                go(line, col);
+                at = files[cur];
                 line = col = 0;
             }
             continue;
         }
         if (ed_open(argv[i], 0) == 0) {
             opened = 1;
-            if (line > 0)
-                ed_goto(line, col);         /* +LINE FILE */
+            if (line > 0) {
+                go(line, col);              /* +LINE FILE */
+                at = files[cur];
+            }
         }
         line = col = 0;
     }
-    if (log) {
-        char full[DE_PATH], *s;
-        plat_fullpath(log, full);
-        s = strrchr(full, '/');
-        if (strrchr(full, '\\') > s)
-            s = strrchr(full, '\\');
-        {
-            char dir[DE_PATH];
-            snprintf(dir, sizeof dir, "%.*s", s ? (int)(s - full) : 1, s ? full : ".");
-            msgs_set("Build", dir, full);   /* the paths in it are from its folder */
-        }
+    if (log)
+        read_log(log);
+    else if (at && at->path[0]) {
+        /* Started at a line (DOSDev, Enter on an error): the project's
+         * BUILD.LOG, which DOSDev writes, if it is newer than the file. A
+         * file changed since its build has a log that may point anywhere. */
+        Project p;
+        char bl[DE_PATH];
+        long tl, tf;
+        proj_find(at, &p);
+        path_join(p.dir, "BUILD.LOG", bl);
+        if (plat_mtime(bl, &tl) == 0 && plat_mtime(at->path, &tf) == 0 && tl >= tf)
+            read_log(bl);
     }
 }
 

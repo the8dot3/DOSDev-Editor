@@ -18,10 +18,12 @@ Start DE with the files to edit:
                       new file, made when you first save it
   DE *.C              Every .C file in the folder, one window each
   DE +12 HELLO.C      A file, at line 12 (HELLO.C +12 works too)
-  DE +12:5 HELLO.C    ... at line 12, column 5
-  DE /LOG:BUILD.LOG HELLO.C
-                      Reads a build log as the build's messages (F7):
-                      the error on the cursor's line shows at once
+  DE +12:5 HELLO.C    ... at line 12, column 5 (a tab counts to the
+                      next 8, as GCC counts). Started at a line, DE
+                      reads the project's BUILD.LOG, DOSDev's build's,
+                      if it is newer than the file: the error there
+                      shows at once, and F7 and F8 list the rest
+  DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
                       "DE 0.10 ok" in FILE; for a build to test DE.EXE

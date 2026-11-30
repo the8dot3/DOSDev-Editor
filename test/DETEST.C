@@ -3991,6 +3991,32 @@ static void test_command_line(void)
     ed_open_args(4, a);
     CHECK("a column past the end: the line's end; a log that isn't there: no messages, no fuss",
           files[cur]->cy == 2 && files[cur]->cx == files[cur]->ln[2].len && msgs_count(M_ERROR) == 0 && nfiles == 1);
+    /* DOSDev passes no /LOG: started at a line, DE reads the project's
+     * BUILD.LOG itself, if it is newer than the file (not stale). */
+    mkdir(path("AUTO"), 0777);
+    write_file("AUTO/project.ini", "[project]\nbuild_on = linux\nbuild = make\n", -1);
+    write_file("AUTO/T.C", "int main(void)\n{\n\tint x = 1\n\treturn x;\n}\n", -1);
+    write_file("AUTO/BUILD.LOG", "T.C: In function 'main':\nT.C:4:9: error: expected ',' or ';' before 'return'\n", -1);
+    set_mtime("AUTO/T.C", 1000000000L);
+    set_mtime("AUTO/BUILD.LOG", 1000000100L);
+    fresh();
+    ed_message(0, "%s", "");
+    a[1] = "+4:9";
+    a[2] = path("AUTO/T.C");
+    ed_open_args(3, a);
+    run();
+    CHECK("+4:9 with no /LOG: the project's BUILD.LOG, newer than the file, is read", msgs_count(M_ERROR) == 1
+          && strstr(row_text(24), "expected ',' or ';'") != NULL);
+    CHECK("...column 9 as GCC counts it (a tab to the next 8): the r of return, after the tab", files[cur]->cy == 3 && files[cur]->cx == 1);
+    msgs_clear(NULL);
+    set_mtime("AUTO/BUILD.LOG", 999999000L);
+    fresh();
+    ed_open_args(3, a);
+    CHECK("...a BUILD.LOG older than the file is stale: not read", msgs_count(M_ERROR) == 0 && files[cur]->cy == 3);
+    fresh();
+    a[1] = path("AUTO/T.C");
+    ed_open_args(2, a);
+    CHECK("...nor when DE is not started at a line", msgs_count(M_ERROR) == 0);
     msgs_clear(NULL);
 }
 

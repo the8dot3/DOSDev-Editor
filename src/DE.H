@@ -268,6 +268,7 @@ typedef struct {
     char *path;                /* the file it points at, absolute; NULL: nowhere */
     int line, col;             /* 0-based line (moved as lines come and go); col 1-based, 0: none */
     int kind;
+    int shown;                 /* col counts as GCC 11 and later do (a tab to the next 8), not bytes */
     Buffer *b;                 /* the open file it's in, if it is */
 } Msg;
 typedef struct {
@@ -285,6 +286,7 @@ void proj_debug(void);                 /* Project > Debug: builds if needed, the
 void proj_commands(void);              /* Project > Commands */
 int  msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int *col, const char **text);
 void msgs_set(const char *title, const char *dir, const char *log);   /* a build log; NULL title: add to them */
+void msgs_shown_columns(void);         /* ... DOSDev's: its columns count tabs to the next 8 (GCC 11+) */
 void msgs_add(const char *text, const char *path, int line, int col, int kind);
 void msgs_clear(const char *title);
 int  msgs_count(int kind);
@@ -391,6 +393,7 @@ void ed_message(int error, const char *fmt, ...);
 void ed_goto_line(int line);
 void ed_put_word(int start, const char *w);    /* replace the word before the cursor */
 void ed_goto(int line, int col);               /* 1-based; col 0: where the line's text starts */
+void ed_goto_shown(int line, int col);         /* ... col as GCC 11+ counts: a tab to the next 8 */
 int  ed_jump(const char *path, int line, int col);   /* open it there, and remember where we were */
 void ed_mark(void);                            /* remember where the cursor is, for Back */
 void ed_back(void);                            /* Alt+Left */
