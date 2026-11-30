@@ -13,6 +13,7 @@
  * all. So what can be read from the BIOS's own memory is read there (is a
  * key waiting, the Shift keys, the clock), and the screen is written only
  * where it changed. */
+#include <crt0.h>
 #include <dpmi.h>
 #include <fcntl.h>
 #include <go32.h>
@@ -29,6 +30,11 @@
 #include "DE.H"
 
 Mouse mouse;
+
+/* File names as they are on the disk (MAIN.C), not in small letters as
+ * DJGPP gives an 8.3 name otherwise: the Open box, the window titles and
+ * the paths DE writes then agree. */
+int _crt0_startup_flags = _CRT0_FLAG_PRESERVE_FILENAME_CASE;
 
 #define MAXCELLS (132 * 60)
 static unsigned short user[MAXCELLS];  /* the DOS screen: as DE found it, or as the last program left it */

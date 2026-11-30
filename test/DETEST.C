@@ -4241,6 +4241,50 @@ static void test_recovery(void)
     opt_recover = 1;
 }
 
+/* 0.10: a new file follows its project: Ctrl-N in a C file with LF line
+ * ends is C with LF, a new NAME.C in a folder of LF files too; no
+ * suggestions inside a string or a comment, even asked for. */
+static void test_new_files_follow(void)
+{
+    puts("New files follow the project; no suggestions in strings");
+    mkdir(path("LFP"), 0777);
+    mkdir(path("CRP"), 0777);
+    mkdir(path("EMP"), 0777);
+    write_file("LFP/OLD.C", "int a;\nint b;\n", -1);
+    write_file("CRP/OLD.C", "int a;\r\nint b;\r\n", -1);
+    fresh();
+    ed_open(path("LFP/OLD.C"), 0);
+    keys(1, KM_CTRL | 'N');
+    run();
+    CHECK("Ctrl-N from a C file with LF: a new file that is C, with LF", nfiles == 2 && !files[cur]->path[0]
+          && files[cur]->lang == L_C && files[cur]->crlf == 0);
+    type("int main(void)\n{\nreturn 0;");
+    run();
+    CHECK("...so it is coloured and indented as C at once", text_is("int main(void)\n{\n    return 0;"));
+    fresh();
+    ed_open(path("LFP/NEW.C"), 0);
+    CHECK("a new NAME.C among files with LF: LF", files[cur]->crlf == 0 && files[cur]->lang == L_C);
+    fresh();
+    ed_open(path("CRP/NEW.C"), 0);
+    CHECK("...among files with CR LF: CR LF", files[cur]->crlf == 1);
+    fresh();
+    ed_open(path("EMP/NEW.C"), 0);
+    CHECK("...in an empty folder: DOS's CR LF", files[cur]->crlf == 1);
+    fresh();
+    ed_open(path("LFP/OLD.C"), 0);
+    keys(2, KM_CTRL | DK_END, DK_ENTER);
+    type("x = abs(1); y = strlen(\"ab");
+    run();
+    CHECK("typing a word in a string: no suggestion", !sug_ghost(files[cur], NULL));
+    keys(1, KM_CTRL | ' ');
+    run();
+    CHECK("...and Ctrl-Space says why, with no list", !t_snapped && strstr(row_text(24), "string") != NULL);
+    keys(3, DK_END, DK_ENTER, '/');
+    type("* ab");
+    run();
+    CHECK("...nor in a comment", !sug_ghost(files[cur], NULL));
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4302,6 +4346,7 @@ int main(int argc, char **argv)
     test_system_headers();
     test_build_seconds();
     test_recovery();
+    test_new_files_follow();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

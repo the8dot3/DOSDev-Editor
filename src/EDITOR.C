@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include "DE.H"
 
 Buffer *files[MAXFILES];
@@ -519,6 +520,48 @@ int ed_same_path(const char *a, const char *b)
     return *a == *b;
 }
 
+/* A new file's line ends: those of the files beside it (open ones first,
+ * then the first on disk of the same kind), else DOS's CR LF. */
+static int folder_crlf(const Buffer *b)
+{
+    char dir[DE_PATH], other[DE_PATH], p[DE_PATH], t[4096];
+    const char *base;
+    int i;
+    DIR *d;
+    struct dirent *e;
+    plat_fullpath(b->path, dir);
+    base = base_name(dir);
+    dir[base - dir] = 0;
+    for (i = 0; i < nfiles; i++)
+        if (files[i] != b && files[i]->path[0] && !files[i]->isnew) {
+            plat_fullpath(files[i]->path, other);
+            other[base_name(other) - other] = 0;
+            if (ed_same_path(other, dir))
+                return files[i]->crlf;
+        }
+    if (!(d = opendir(dir[0] ? dir : ".")))
+        return 1;
+    while ((e = readdir(d)) != NULL) {
+        FILE *f;
+        size_t n;
+        char *nl;
+        if (e->d_name[0] == '.' || lang_family(lang_of(e->d_name)) != lang_family(b->lang) || ed_same_path(e->d_name, base))
+            continue;
+        snprintf(p, sizeof p, "%.200s%.58s", dir, e->d_name);
+        if (!(f = fopen(p, "rb")))
+            continue;
+        n = fread(t, 1, sizeof t - 1, f);
+        fclose(f);
+        t[n] = 0;
+        if ((nl = memchr(t, '\n', n)) != NULL) {
+            closedir(d);
+            return nl > t && nl[-1] == '\r';
+        }
+    }
+    closedir(d);
+    return 1;
+}
+
 int ed_open(const char *path, int line)
 {
     Buffer *b;
@@ -563,8 +606,10 @@ int ed_open(const char *path, int line)
         words_build(b);          /* now, while a wait is expected, not at the first word typed */
     msgs_attach(b);
     marks_attach(b);
-    if (r == 1)
+    if (r == 1) {
+        b->crlf = folder_crlf(b);
         ed_message(0, "%s is a new file; F2 saves it.", base_name(path));
+    }
     offer_recovery(b);
     if (line > 0)
         ed_goto_line(line);
@@ -1561,7 +1606,15 @@ void ed_command(int cmd)
     char t[DE_PATH];
     switch (cmd) {
     case C_NONE: return;
-    case C_NEW: ed_new(); break;
+    case C_NEW: {
+        Buffer *was = b;
+        ed_new();
+        if (was->path[0] && B != was) {
+            B->lang = was->lang;            /* a new file in a C project is C, with its line ends */
+            B->crlf = was->crlf;
+        }
+        break;
+    }
     case C_OPEN:
         if (open_box(t))
             ed_open(t, 0);

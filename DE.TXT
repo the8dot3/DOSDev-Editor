@@ -473,7 +473,10 @@ them off.
 
 DE keeps each file's line endings (DOS CRLF or Unix LF), whether its
 last line ends with a line break, and a DOS end-of-file mark (Ctrl-Z)
-if it had one. New files get DOS line endings. A save writes NAME.$$$
+if it had one. A new file gets the line endings of the files beside
+it (or of the file you were in, for Ctrl-N, which also takes its
+language: a new file in a C project is C at once); with none to go by,
+DOS line endings. A save writes NAME.$$$
 first, then renames it, so a save that fails never leaves half a
 file; if the rename itself fails, DE says so, and the text is safe in
 the .$$$ file.

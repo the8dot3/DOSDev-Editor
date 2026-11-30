@@ -533,6 +533,8 @@ int open_box(char *path)
     for (i = 0; dir[i]; i++)
         if (dir[i] == '\\')
             dir[i] = '/';
+    if (dir[0] && dir[1] == ':')
+        dir[0] = (char)toupper((unsigned char)dir[0]);   /* D:/HELLO, as the titles have it */
     n = list_dir(dir, &e);
     for (;;) {
         int bx = c + w / 2 - 11;

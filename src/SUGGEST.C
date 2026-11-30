@@ -522,6 +522,10 @@ void sug_popup(Buffer *b)
             ed_message(1, "Type the start of a word, then Ctrl-Space lists the ways to finish it.");
             return;
         }
+        if (plen && in_text(b, s)) {
+            ed_message(1, "No suggestions in a string or a comment.");
+            return;
+        }
         n = sug_collect(b, L->s + s, plen, v, 200);
         if (n == 0) {
             ed_message(1, "No words begin with %.*s.", plen, L->s + s);
