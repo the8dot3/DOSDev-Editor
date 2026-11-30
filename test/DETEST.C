@@ -4304,6 +4304,30 @@ static void test_fast_drag(void)
     CHECK("...a click is still a click: nothing selected", !(files[cur]->sel && (files[cur]->sy != files[cur]->cy || files[cur]->sx != files[cur]->cx)) && files[cur]->cy == 1 && files[cur]->cx == 2);
 }
 
+/* 0.10: the focused button is marked as TK's are (DS, DX): an arrow each
+ * side of it; OK and Cancel apart. */
+static void test_focus_marks(void)
+{
+    puts("The focused button is marked");
+    fresh();
+    type("x");
+    keys(1, KM_ALT | 'X');
+    run();
+    CHECK("Save? Yes, the default, between arrows", t_snapped && snap_has("\x10 Yes \x11") && snap_has(" No ") && !snap_has("\x10 No"));
+    running = 1;
+    fresh();
+    type("x");
+    keys(2, KM_ALT | 'X', DK_RIGHT);
+    run();
+    CHECK("...Right: the arrows go to No", t_snapped && snap_has("\x10 No \x11") && !snap_has("\x10 Yes"));
+    running = 1;
+    fresh();
+    keys(1, KM_CTRL | 'G');
+    run();
+    CHECK("an input box: OK marked, OK and Cancel two cells apart", t_snapped && snap_has("\x10    OK    \x11") && snap_has("\x11    Cancel ") == 0
+          && strstr(snap_row((t_rows - 8) / 2 + 5), "\x11  ") != NULL);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4367,6 +4391,7 @@ int main(int argc, char **argv)
     test_recovery();
     test_new_files_follow();
     test_fast_drag();
+    test_focus_marks();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

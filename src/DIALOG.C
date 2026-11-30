@@ -270,13 +270,20 @@ void frame(int r, int c, int h, int w, const char *title)
     shadow(r, c, h, w);
 }
 
-/* A button; returns its width. */
+/* A button; returns its width. The focused one has an arrow each side,
+ * as TK's buttons have (DS, DX): one look for the family. */
 static int button(int r, int c, const char *label, int focus)
 {
     char t[40];
+    int n;
     sprintf(t, " %.30s ", label);
     hot(r, c, t, attr[focus ? A_BUTTONSEL : A_BUTTON], attr[focus ? A_BUTTONSEL : A_BUTTON]);
-    return hotlen(t);
+    n = hotlen(t);
+    if (focus && n > 2) {
+        put(r, c, 0x10, attr[A_BUTTONSEL]);
+        put(r, c + n - 1, 0x11, attr[A_BUTTONSEL]);
+    }
+    return n;
 }
 
 /* ---- a line of text to type ------------------------------------------------------ */
