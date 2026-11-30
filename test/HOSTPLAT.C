@@ -21,6 +21,11 @@ long t_ms;
 char t_last_exec[512];
 int t_execs, t_user_screens;
 
+/* Where DE asked for the build's seconds, and what the screen showed
+ * there when the build ran. */
+int t_tick_row = -1, t_tick_col;
+char t_tick_seen[16];
+
 /* Commands run in the Linux shell here: the tests give shell commands. */
 int plat_exec(const char *cmd, const char *log)
 {
@@ -28,9 +33,23 @@ int plat_exec(const char *cmd, const char *log)
     int st;
     snprintf(t_last_exec, sizeof t_last_exec, "%s", cmd);
     t_execs++;
+    t_tick_seen[0] = 0;
+    if (log && t_tick_row >= 0) {
+        int i;
+        for (i = 0; i < 6; i++)
+            t_tick_seen[i] = (char)(t_screen[t_tick_row * t_cols + t_tick_col + i] & 0xFF);
+        t_tick_seen[6] = 0;
+    }
+    t_tick_row = -1;
     snprintf(c, sizeof c, "( %s ) > '%s' 2>&1 < /dev/null", cmd, log ? log : "/dev/null");
     st = system(c);
     return st == -1 ? -1 : WEXITSTATUS(st);
+}
+
+void plat_ticker(int row, int col)
+{
+    t_tick_row = row;
+    t_tick_col = col;
 }
 
 void plat_user_screen(void)

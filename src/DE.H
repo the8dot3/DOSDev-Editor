@@ -56,6 +56,9 @@ void plat_repeat(int fast);    /* how fast a key held down repeats */
  * its exit status, or -1 if it couldn't be started. The screen may come back
  * another size: see plat_rows(). */
 int  plat_exec(const char *cmd, const char *log);
+/* The next plat_exec with a log (a build) shows its seconds as they pass,
+ * in the four cells from (row, col), right-aligned, while it runs. */
+void plat_ticker(int row, int col);
 void plat_user_screen(void);   /* the screen the last program left, until a key */
 void plat_fullpath(const char *in, char *out);  /* an absolute path, DE_PATH long */
 /* Give the 16 text colours these R, G, B values (8-bit, colour 0 first);
@@ -427,6 +430,7 @@ typedef struct {
 } Pick;
 int  pick_run(const Pick *p, int sel);    /* the line picked, or -1 */
 void busy_box(const char *title, const char *line1, const char *line2);   /* shown, not waited on */
+void busy_seconds(void);                  /* ... with the next build's seconds counting in it */
 void size_box(void);                      /* Options > Screen size */
 void frame(int r, int c, int h, int w, const char *title);
 int  wrap(const char *s, int w, char lines[][72], int max);

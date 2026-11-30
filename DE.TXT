@@ -243,6 +243,8 @@ error the compiler finds.
              A note about a file outside the project is skipped: F7
              lists it, and Enter on it goes there.
 
+While a build runs, its box counts the seconds it has taken.
+
 F8 keeps to the project so that g++'s notes about the C++ library's
 headers don't open them. The project is the folder with project.ini
 and the folders in it. With no project.ini it is only the file's own

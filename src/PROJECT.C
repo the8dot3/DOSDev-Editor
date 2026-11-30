@@ -389,6 +389,7 @@ void proj_build(int then_run)
     }
     snprintf(t, sizeof t, "%.70s", p.build);
     busy_box("Building", t, p.name[0] ? p.name : base_name(p.dir));
+    busy_seconds();
     log_path(&p, log);
     if (!getcwd(old, sizeof old))
         old[0] = 0;

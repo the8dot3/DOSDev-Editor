@@ -164,11 +164,15 @@ unsigned long _farpeekl(unsigned short sel, unsigned long off) { (void)sel; (voi
 int __dpmi_get_and_disable_virtual_interrupt_state(void) { return 1; }
 int __dpmi_get_and_set_virtual_interrupt_state(int s) { return s; }
 void __dpmi_yield(void) {}
-int __dpmi_allocate_dos_memory(int paras, int *sel) { (void)paras; *sel = 1; return 0x2800; }
+static int m_allocs;                   /* the first block DOS gives is at 2800h, the next 2900h */
+int __dpmi_allocate_dos_memory(int paras, int *sel) { (void)paras; *sel = 1; return 0x2800 + 0x100 * m_allocs++; }
+static __dpmi_raddr m_vec1c = { 0xFF53, 0xF000 };   /* INT 1Ch: the BIOS's */
 int __dpmi_get_real_mode_interrupt_vector(int v, __dpmi_raddr *a)
 {
     if (v == 0x24)
         *a = m_vec24;
+    if (v == 0x1C)
+        *a = m_vec1c;
     return 0;
 }
 int __dpmi_set_real_mode_interrupt_vector(int v, __dpmi_raddr *a)
@@ -178,6 +182,10 @@ int __dpmi_set_real_mode_interrupt_vector(int v, __dpmi_raddr *a)
         m_vec24 = *a;
         if (a->segment == 0x2800)
             memcpy(m_stub, mem + 0x28000, sizeof m_stub);
+    }
+    if (v == 0x1C) {
+        note(a->segment == 0xF000 ? "tick-" : "tick+");
+        m_vec1c = *a;
     }
     return 0;
 }
@@ -520,10 +528,50 @@ static void test_crash(void)
           "a second crash while putting the screen back: DE ends by it, no loop");
 }
 
+/* The build's seconds: DE's INT 1Ch handler counts them on the screen
+ * while a build runs into a log, and is gone after. */
+static int during_tick_seg;
+static void build_sees_ticker(void) { during_tick_seg = m_vec1c.segment; }
+
+static void test_ticker(void)
+{
+    unsigned long base;
+    int run;
+    puts("DOS.C: the build's seconds");
+    fresh();
+    plat_init();
+    plat_ticker(10, 30);
+    during_run = build_sees_ticker;
+    clear_log();
+    run_quietly("make", "dosmock.log");
+    remove("dosmock.log");
+    run = at("run", 0);
+    CHECK(at("tick+", 0) >= 0 && at("tick+", 0) < run && at("tick-", run) > run && m_vec1c.segment == 0xF000,
+          "a build into a log: DE's INT 1Ch handler in for it, the BIOS's back after");
+    CHECK(during_tick_seg != 0xF000 && m_vec1c.offset16 == 0xFF53, "...while it ran, INT 1Ch was DE's");
+    base = (unsigned long)during_tick_seg * 16;
+    CHECK(mem[base + 12] == 0x50 && mem[base + 4] == 0x00 && mem[base + 5] == 0xB8 && mem[base + 8] == 0x53 && mem[base + 9] == 0xFF
+          && mem[base + 10] == 0x00 && mem[base + 11] == 0xF0,
+          "...its code, the text screen's segment, and the handler before it, to go on to");
+    CHECK((mem[base + 6] | mem[base + 7] << 8) == (10 * 80 + 30 + 3) * 2 && mem[base] == 0 && mem[base + 2] == 0,
+          "...the counter's last digit is the 4th cell from (10, 30); it starts at 0");
+    clear_log();
+    run_quietly("make", "dosmock.log");
+    remove("dosmock.log");
+    CHECK(at("tick+", 0) < 0, "the next build: no counter unless asked for again");
+    during_run = NULL;
+    clear_log();
+    plat_ticker(10, 30);
+    run_quietly("PROG.EXE", NULL);
+    CHECK(at("tick+", 0) < 0, "a program on DOS's screen: no counter over it");
+    plat_done();
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     test_handler();
+    test_ticker();
     test_screen();
     test_keys();
     test_crash();

@@ -4061,6 +4061,22 @@ static void test_system_headers(void)
     free(inc);
 }
 
+/* 0.10: the Building box counts the build's seconds (the platform writes
+ * them while it runs). */
+static void test_build_seconds(void)
+{
+    extern char t_tick_seen[];
+    puts("The Building box counts seconds");
+    mkdir(path("SECS"), 0777);
+    write_file("SECS/project.ini", "[project]\nname = Secs\nbuild_on = dos\nbuild = true\n", -1);
+    write_file("SECS/MAIN.C", "int main(void) { return 0; }\n", -1);
+    fresh();
+    ed_open(path("SECS/MAIN.C"), 0);
+    keys(1, DK_F9);
+    run();
+    CHECK("F9: the box shows 0 s where the seconds will count", !strcmp(t_tick_seen, "   0 s"));
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4120,6 +4136,7 @@ int main(int argc, char **argv)
     test_replace_round_and_words();
     test_command_line();
     test_system_headers();
+    test_build_seconds();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

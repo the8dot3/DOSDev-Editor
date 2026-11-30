@@ -855,6 +855,7 @@ void size_box(void)
 }
 
 /* Something is happening that takes a while: say so, and go on. */
+static int busy_r, busy_c, busy_w;
 void busy_box(const char *title, const char *line1, const char *line2)
 {
     int w = SC - 16 > 64 ? 64 : SC - 16, h = 6, r = (SR - h) / 2, c = (SC - w) / 2;
@@ -862,5 +863,18 @@ void busy_box(const char *title, const char *line1, const char *line2)
     frame(r, c, h, w, title);
     text(r + 2, c + 3, line1, attr[A_DIALOG], w - 6);
     text(r + 3, c + 3, line2 ? line2 : "", attr[A_DIALOG], w - 6);
+    busy_r = r;
+    busy_c = c;
+    busy_w = w;
     show(0, 0, 0);
+}
+
+/* ... and the seconds it has taken, counted by the platform while the
+ * next command runs (a build): "   0 s", at the box's right. */
+void busy_seconds(void)
+{
+    int col = busy_c + busy_w - 10;
+    text(busy_r + 3, col, "   0 s", attr[A_DIALOG], -1);
+    show(0, 0, 0);
+    plat_ticker(busy_r + 3, col);
 }

@@ -894,6 +894,64 @@ int plat_key(void)
 
 /* ---- running programs ----------------------------------------------------------- */
 
+/* The build's seconds. A build runs with DE's screen showing, and DE does
+ * nothing until it ends: so a small real-mode handler of INT 1Ch, which
+ * the BIOS calls 18.2 times a second whatever runs (a DJGPP program's
+ * timer interrupts reach it too), counts the seconds in the box. Every
+ * 18 ticks it adds one and writes the number's digits straight into the
+ * text screen, right to left, then goes on to the handler before it. Its
+ * source is TICKER.ASM: data first (ticks, seconds, the screen's segment,
+ * the last digit's offset, the old vector), the code from byte 12. */
+static const unsigned char tick_code[83] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x53, 0x52, 0x57,
+    0x1E, 0x06, 0x0E, 0x1F, 0xFF, 0x06, 0x00, 0x00, 0x83, 0x3E, 0x00, 0x00, 0x12, 0x72, 0x29, 0xC7,
+    0x06, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x06, 0x02, 0x00, 0xA1, 0x02, 0x00, 0x8E, 0x06, 0x04, 0x00,
+    0x8B, 0x3E, 0x06, 0x00, 0xBB, 0x0A, 0x00, 0x31, 0xD2, 0xF7, 0xF3, 0x80, 0xC2, 0x30, 0x26, 0x88,
+    0x15, 0x83, 0xEF, 0x02, 0x85, 0xC0, 0x75, 0xEF, 0x07, 0x1F, 0x5F, 0x5A, 0x5B, 0x58, 0x2E, 0xFF,
+    0x2E, 0x08, 0x00,
+};
+static int tick_seg = -1, tick_row = -1, tick_col;
+static __dpmi_raddr tick_old;
+
+void plat_ticker(int row, int col)
+{
+    tick_row = row;
+    tick_col = col;
+}
+
+/* In for one build: 1 if it is. */
+static int tick_install(void)
+{
+    unsigned char t[sizeof tick_code];
+    unsigned at;
+    __dpmi_raddr a;
+    int sel;
+    if (tick_row < 0 || tick_row >= rows || tick_col < 0 || tick_col + 4 > cols)
+        return 0;
+    if (tick_seg < 0) {
+        int seg = __dpmi_allocate_dos_memory((int)(sizeof tick_code + 15) / 16, &sel);
+        if (seg == -1)
+            return 0;
+        tick_seg = seg;
+    }
+    if (__dpmi_get_real_mode_interrupt_vector(0x1C, &tick_old))
+        return 0;
+    memcpy(t, tick_code, sizeof t);
+    at = (unsigned)(tick_row * cols + tick_col + 3) * 2;
+    t[4] = (unsigned char)(ScreenPrimary >> 4);
+    t[5] = (unsigned char)(ScreenPrimary >> 12);
+    t[6] = (unsigned char)at;
+    t[7] = (unsigned char)(at >> 8);
+    t[8] = (unsigned char)tick_old.offset16;
+    t[9] = (unsigned char)(tick_old.offset16 >> 8);
+    t[10] = (unsigned char)tick_old.segment;
+    t[11] = (unsigned char)(tick_old.segment >> 8);
+    dosmemput(t, sizeof t, (unsigned long)tick_seg * 16);
+    a.segment = (unsigned short)tick_seg;
+    a.offset16 = 12;
+    return !__dpmi_set_real_mode_interrupt_vector(0x1C, &a);
+}
+
 /* A key, after the ones typed while the program ran (they were for it). */
 static void wait_key(void)
 {
@@ -935,7 +993,7 @@ static void come_back(void)
 
 int plat_exec(const char *cmd, const char *log)
 {
-    int st, fast = repeat_set;
+    int st, fast = repeat_set, ticking;
     if (log) {
         /* what it says, both ways it says it, into the log; the screen stays DE's */
         int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR), o1, o2;
@@ -948,7 +1006,11 @@ int plat_exec(const char *cmd, const char *log)
         dup2(fd, 1);
         dup2(fd, 2);
         close(fd);
+        ticking = tick_install();
         st = system(cmd);
+        if (ticking)
+            __dpmi_set_real_mode_interrupt_vector(0x1C, &tick_old);
+        tick_row = -1;
         fflush(stdout);
         fflush(stderr);
         dup2(o1, 1);
@@ -960,6 +1022,7 @@ int plat_exec(const char *cmd, const char *log)
         return st;
     }
     /* the program gets the screen, as DOS had it */
+    tick_row = -1;
     leave_screen();
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
