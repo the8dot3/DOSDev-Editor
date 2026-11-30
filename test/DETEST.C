@@ -2,6 +2,7 @@
  *   detest [WORKDIR]          the scenarios and the random-edit test
  *   detest --shot FILE OUT    open FILE, write the screen to OUT (for pictures)
  */
+#include <dirent.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -4841,11 +4842,35 @@ static void fz_answer(int k)
 }
 static void fz_unanswer(void) { t_nkeys = t_kpos = t_extra = 0; }
 
+/* Is text, whole, in some recovery copy here (a file's, or a nameless one's)? */
+static int fz_whole_copy(const char *text, int named)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int found = 0;
+    size_t n = strlen(text);
+    if (!d)
+        return 0;
+    while (!found && (e = readdir(d)) != NULL) {
+        size_t l = strlen(e->d_name);
+        char owner[DE_PATH], *t = NULL;
+        long tn;
+        if (!l || (e->d_name[l - 1] != '~' && e->d_name[l - 1] != '$'))
+            continue;
+        if (rec_check(path(e->d_name), owner, sizeof owner, &t, &tn) == 1 && (size_t)tn == n && !memcmp(t, text, n)
+            && (named ? strncmp(owner, "UNTITLED", 8) != 0 : !strncmp(owner, "UNTITLED", 8)))
+            found = 1;
+        free(t);
+    }
+    closedir(d);
+    return found;
+}
+
 static void test_recovery_fuzz(void)
 {
     static const int answers[4] = { 'o', 'k', 's', DK_ESC };
     char cwd[600], fz[600];
-    int seed, step, i, bad_disk = 0, bad_copy = 0, steps = 0, kills = 0, offers = 0;
+    int seed, step, i, bad_disk = 0, bad_copy = 0, steps = 0, kills = 0, offers = 0, lost = 0;
     puts("Recovery copies: random use (the fuzz test)");
     if (!getcwd(cwd, sizeof cwd))
         return;
@@ -4919,17 +4944,73 @@ static void test_recovery_fuzz(void)
                     cur = w;
                     buf_undo(files[w]);
                 } else if (op == 9) {                        /* killed: no clean end; started again */
-                    int k;
+                    int k, nkept = 0, hit = -1;
+                    char *kept[MAXFILES], *alt = NULL;
+                    int kept_named[MAXFILES];
                     kills++;
-                    fresh();                                 /* the buffers are gone; their copies stay */
+                    t_ms += 40000;                           /* an idle time: every copy as its text */
+                    ed_idle();
+                    for (k = 0; k < nfiles; k++)
+                        if (buf_modified(files[k])) {
+                            kept[nkept] = text_of(files[k]);
+                            kept_named[nkept++] = files[k]->path[0] || files[k]->rec_of[0];   /* (Show both: a file's copy) */
+                            if (hit < 0 && fz_rand(2))
+                                hit = k;
+                        }
+                    if (hit >= 0) {                          /* one more change, and a kill in its copy's write: */
+                        int j, m = 0;                        /* after the temporary copy, or the old one's removal */
+                        buf_insert(files[hit], 0, 0, "late ", 5);
+                        alt = text_of(files[hit]);
+                        for (j = 0; j < hit; j++)
+                            m += buf_modified(files[j]);
+                        hit = m;                             /* (its place among the kept) */
+                        t_ms += 40000;
+                        rec_test_kill = 1 + fz_rand(2);
+                        ed_idle();
+                    }
+                    rec_test_kill = 0;
+                    fresh();                                 /* the process is gone: its buffers and */
+                    rec_restart();                           /* RECOVER.C's state, as a new DE finds it */
                     recover_later = 1;
                     for (k = 0; k < 3; k++)
                         ed_open(path(fz_names[fz_rand(4)]), 0);
-                    fz_unanswer();
-                    for (k = 0; k < 6; k++)
-                        key(answers[fz_rand(4)]);
+                    fz_unanswer();                           /* every offer: Esc */
                     ed_recover_start();
                     fz_unanswer();
+                    for (k = 0; k < nkept; k++) {
+                        if (!fz_whole_copy(kept[k], kept_named[k]) && !(k == hit && fz_whole_copy(alt, kept_named[k]))) {
+                            lost++;
+                            printf("        seed %d step %d: a changed buffer's text is in no whole copy after the kill\n", seed, step);
+                            if (getenv("FZDBG")) {
+                                DIR *dd = opendir(dir);
+                                struct dirent *de;
+                                printf("        k=%d hit=%d named=%d text=[%.60s]\n", k, hit, kept_named[k], kept[k]);
+                                while (dd && (de = readdir(dd)) != NULL) {
+                                    char ow[DE_PATH], *tx = NULL;
+                                    long tn;
+                                    int rr = rec_check(path(de->d_name), ow, sizeof ow, &tx, &tn);
+                                    if (rr) printf("          %s %d owner=%.40s [%.50s]\n", de->d_name, rr, ow, tx ? tx : "");
+                                    free(tx);
+                                }
+                                if (dd) closedir(dd);
+                            }
+                        }
+                        free(kept[k]);
+                    }
+                    free(alt);
+                    if (fz_rand(2)) {                        /* now and then: every old copy answered Keep / Delete */
+                        fresh();
+                        rec_restart();
+                        for (k = 0; k < 40; k++)
+                            keys(2, 'k', 'd');
+                        recover_later = 1;
+                        for (k = 0; k < 4; k++)
+                            ed_open(path(fz_names[k]), 0);
+                        ed_recover_start();
+                        fz_unanswer();
+                        fresh();
+                        rec_restart();
+                    }
                 }
                 if (split && !view_other_buffer())
                     view_split();
@@ -4952,7 +5033,73 @@ static void test_recovery_fuzz(void)
     printf("        %d steps, %d kills, %d offers answered\n", steps, kills, offers);
     CHECK("random use: no file of the user's ever holds text it was not saved with", bad_disk == 0);
     CHECK("...and after each idle time, every changed buffer has a whole copy of its own, with its text", bad_copy == 0);
-    CHECK("...the run did kill DE and answer offers", kills > 10 && offers > 5);
+    CHECK("...killed (in the middle of writes too), every changed buffer's text is in a whole copy, kept through Esc", lost == 0);
+    CHECK("...the run did kill DE and answer offers", kills > 10 && offers > 2);
+}
+
+/* The re-check: a kill between the old copy's removal and the rename
+ * leaves only NAME.EX$: it is offered; no room for a copy is said. */
+static void test_recovery_dollar(void)
+{
+    char full[DE_PATH], nm[32];
+    int k;
+    puts("Recovery: a copy left under its temporary name; no room");
+    opt_recover = 1;
+    write_file("D.C", "orig\n", -1);
+    plat_fullpath(path("D.C"), full);
+    remove(path("D.C~"));
+    make_copy("D.C$", full, "only in the dollar one");
+    set_mtime("D.C", 1000000000L);
+    set_mtime("D.C$", 1000000100L);
+    fresh();
+    key('o');
+    ed_open(path("D.C"), 0);
+    run();
+    CHECK("only D.C$ is there, whole: it is offered, and Open it gives its text", text_is("only in the dollar one"));
+    CHECK("...it is D.C~ now", starts_rec("D.C~", "only in the dollar one") && !exists_f("D.C$"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    write_file("D.C~", "DE recovery copy of ", -1);   /* a damaged D.C~ */
+    make_copy("D.C$", full, "whole dollar");
+    set_mtime("D.C$", 1000000100L);
+    fresh();
+    key('o');
+    ed_open(path("D.C"), 0);
+    run();
+    CHECK("a damaged D.C~ and a whole D.C$: the whole one is offered", text_is("whole dollar"));
+    CHECK("...the damaged one left as it was", file_is("D.C~", "DE recovery copy of ", -1));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("D.C~"));
+    /* every name taken: said once */
+    write_file("N.C", "n\n", -1);
+    write_file("N.C~", "mine\n", -1);
+    for (k = 0; k < 10; k++) {
+        snprintf(nm, sizeof nm, "N.C%d~", k);
+        write_file(nm, "mine\n", -1);
+    }
+    fresh();
+    ed_open(path("N.C"), 0);
+    type("x");
+    run();
+    ed_message(0, "%s", "");
+    idle_after(40000);
+    run();
+    CHECK("every copy name taken: said on the status line", strstr(row_text(24), "No room for a recovery copy of N.C") != NULL);
+    ed_message(0, "%s", "");
+    type("y");
+    run();
+    ed_message(0, "%s", "");
+    idle_after(40000);
+    run();
+    CHECK("...once", strstr(row_text(24), "No room") == NULL);
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("N.C~"));
+    for (k = 0; k < 10; k++) {
+        snprintf(nm, sizeof nm, "N.C%d~", k);
+        remove(path(nm));
+    }
 }
 
 int main(int argc, char **argv)
@@ -5019,6 +5166,7 @@ int main(int argc, char **argv)
     test_recovery_review();
     test_recovery_whole();
     test_recovery_keeps();
+    test_recovery_dollar();
     test_recovery_fuzz();
     test_new_files_follow();
     test_fast_drag();

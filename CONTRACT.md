@@ -78,7 +78,9 @@ dot: DOSDev should leave `*~` and `*.??$`/`*.?$`/`*.$` of DE's out of
 copies, archives and a project's `.gitignore` (simplest: `*~` and
 `*$`). The first line is `DE recovery copy of ` and the owner (the file's
 full path, or `UNTITLED run.n`); the last is `DE recovery end LENGTH
-CHECKSUM`. DE removes a copy on a save, a close and when it ends; one
+CHECKSUM`. A `$` copy whose `~` name is free or damaged is a whole copy
+whose rename was cut off: the next DE moves it to a free `~` name and
+offers it. DE removes a copy on a save, a close and when it ends; one
 left behind means DE ended without that: the next DE offers it.
 
 ## project.ini

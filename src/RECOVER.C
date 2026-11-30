@@ -23,7 +23,10 @@
  *    temporary name (the last ~ made $) and then renamed over the old one;
  *    its last line gives the text's length and checksum, checked before
  *    it is offered. A copy that fails is said once ("damaged"), never
- *    offered, never deleted. A write that fails leaves the old copy.
+ *    offered, never deleted. A write that fails leaves the old copy. A
+ *    kill between the old copy's removal and the rename leaves the new
+ *    one whole under the $ name: it is moved to a free ~ name and
+ *    offered (rescue); a name is free only if its $ name is too.
  * I5 An emptied file has a copy, and is recovered empty. A text larger
  *    than DE_MAX_FILE gets none (DE could not open it again).
  * I6 Undoing back to the file deletes nothing: a buffer that adopted a
@@ -57,6 +60,15 @@ static Buffer *pending[MAXFILES];
 static int npending, want = -1;        /* at the start: the file to bring forward when asking */
 
 void ed_awake(void) { last_key_ms = plat_ms(); }
+
+void rec_restart(void)
+{
+    run_id = next_id = 0;
+    ntold = npending = 0;
+    want = -1;
+    rec_dir[0] = 0;
+    last_key_ms = 0;
+}
 
 void ed_recover_set_dir(const char *dir) { plat_fullpath(dir, rec_dir); }
 
@@ -141,9 +153,13 @@ int rec_check(const char *name, char *owner, int osize, char **text, long *n)
     }
     fclose(f);
     b[size] = 0;
-    if ((size_t)size < hn || memcmp(b, REC_HEAD, hn) || !(nl = memchr(b, '\n', size))) {
+    if ((size_t)size < hn || memcmp(b, REC_HEAD, hn)) {
         free(b);
         return 0;
+    }
+    if (!(nl = memchr(b, '\n', size))) {
+        free(b);
+        return -1;                             /* DE's first line, cut short */
     }
     if (owner)
         snprintf(owner, osize, "%.*s", (int)(nl - b - hn), b + hn);
@@ -187,16 +203,22 @@ static long text_size(const Buffer *b)
 }
 
 /* Under the temporary name, then renamed over name. 0 if it is there. */
+int rec_test_kill;
+
+static int head_owner(const char *name, char *owner, int size);
+
 static int write_copy(const Buffer *b, const char *name, const char *owner)
 {
-    char tmp[DE_PATH];
+    char tmp[DE_PATH], q[DE_PATH];
     FILE *f;
     unsigned long sum = 0;
     long bytes = 0;
     int i, ok = 1;
+    if (rec_test_kill == 3)
+        return -1;                             /* (the tests: the process is dead) */
     snprintf(tmp, sizeof tmp, "%s", name);
     tmp[strlen(tmp) - 1] = '$';
-    if (exists(tmp) && rec_check(tmp, NULL, 0, NULL, NULL) == 0)
+    if (exists(tmp) && !head_owner(tmp, q, sizeof q))
         return -1;                             /* someone's own file by that name */
     if (!(f = fopen(tmp, "wb")))
         return -1;
@@ -221,7 +243,15 @@ static int write_copy(const Buffer *b, const char *name, const char *owner)
         remove(tmp);
         return -1;
     }
+    if (rec_test_kill == 1) {
+        rec_test_kill = 3;
+        return -1;                             /* (the tests: killed here) */
+    }
     remove(name);                              /* (DOS won't rename over a file; ours, checked by the caller) */
+    if (rec_test_kill == 2) {
+        rec_test_kill = 3;
+        return -1;                             /* (... or here: only the $ copy left, which rescue finds) */
+    }
     return rename(tmp, name) ? -1 : 0;
 }
 
@@ -242,11 +272,28 @@ static void owner_of(Buffer *b, char *out)
 
 /* Is the copy at b's name b's own: written or adopted by it in this run,
  * and still saying the owner it was written for? (I1) */
+static int head_owner(const char *name, char *owner, int size)
+{
+    FILE *f = fopen(name, "rb");
+    char line[DE_PATH + 40];
+    size_t hn = strlen(REC_HEAD);
+    if (!f)
+        return 0;
+    if (!fgets(line, sizeof line, f))
+        line[0] = 0;
+    fclose(f);
+    if (strncmp(line, REC_HEAD, hn))
+        return 0;
+    line[strcspn(line, "\r\n")] = 0;
+    snprintf(owner, size, "%s", line + hn);
+    return 1;
+}
+
 static int ours(const Buffer *b)
 {
     char owner[DE_PATH];
-    if (!b->rec_mine || !b->rec_name[0] || rec_check(b->rec_name, owner, sizeof owner, NULL, NULL) == 0)
-        return 0;
+    if (!b->rec_mine || !b->rec_name[0] || !head_owner(b->rec_name, owner, sizeof owner))
+        return 0;                              /* (its first line only: no reading, no memory, for a check) */
     return !strcmp(owner, b->rec_owner);
 }
 
@@ -260,19 +307,37 @@ static int someones(const char *name)
     return 0;
 }
 
-/* The name b writes its copy under: its own, else the first free one. */
+/* Is name free for b: no file by it or by its temporary name (a dead
+ * DE's half-done write may be the only copy there), and no other open
+ * buffer has it, written or only chosen? */
+static int free_for(const Buffer *b, const char *name)
+{
+    char tmp[DE_PATH];
+    int i;
+    snprintf(tmp, sizeof tmp, "%s", name);
+    tmp[strlen(tmp) - 1] = '$';
+    if (exists(name) || exists(tmp))
+        return 0;
+    for (i = 0; i < nfiles; i++)
+        if (files[i] != b && files[i]->rec_name[0] && ed_same_path(files[i]->rec_name, name))
+            return 0;
+    return 1;
+}
+
+/* The name b writes its copy under: its own (written, or chosen before
+ * and still free), else the first free one. */
 static int choose_name(Buffer *b, char *out)
 {
     char full[DE_PATH];
     int k;
-    if (b->rec_name[0] && ((b->rec_mine && ours(b)) || (!b->path[0] && !b->rec_of[0] && !exists(b->rec_name)))) {
+    if (b->rec_name[0] && ((b->rec_mine && ours(b)) || (!b->rec_mine && free_for(b, b->rec_name)))) {
         snprintf(out, DE_PATH, "%s", b->rec_name);
-        return 1;                              /* its own, or a nameless buffer's for life */
+        return 1;
     }
     if (!b->path[0] && !b->rec_of[0]) {
         for (k = 1; k < 100; k++) {
             untitled_name(k, out);
-            if (!exists(out) && !someones(out))
+            if (free_for(b, out))
                 return 1;
         }
         return 0;
@@ -280,7 +345,7 @@ static int choose_name(Buffer *b, char *out)
     plat_fullpath(b->rec_of[0] ? b->rec_of : b->path, full);
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, out);
-        if (!exists(out) && !someones(out))
+        if (free_for(b, out))
             return 1;
     }
     return 0;
@@ -307,7 +372,15 @@ void ed_idle(void)
         if (text_size(b) > DE_MAX_FILE)
             continue;                          /* I5: too large to open again */
         owner_of(b, owner);
-        if (!choose_name(b, name) || write_copy(b, name, owner))
+        if (!choose_name(b, name)) {
+            if (!b->rec_noroom)
+                ed_message(1, "No room for a recovery copy of %s: answer or remove the old ones (NAME.EX~ to NAME.E9~).",
+                           b->path[0] ? base_name(b->path) : "the new file");
+            b->rec_noroom = 1;
+            continue;
+        }
+        snprintf(b->rec_name, sizeof b->rec_name, "%s", name);   /* (chosen: no other buffer takes it) */
+        if (write_copy(b, name, owner))
             continue;
         snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
         snprintf(b->rec_owner, sizeof b->rec_owner, "%s", owner);
@@ -417,6 +490,38 @@ static void damaged(const char *name)
     ed_message(1, "A damaged recovery copy, %s, was found and left alone.", base_name(name));
 }
 
+/* A kill between the old copy's removal and the rename leaves the only
+ * whole copy under its temporary name ($). If the ~ name is free, it
+ * goes there; if a damaged copy holds it, to the first free name. Then
+ * it is offered as any other. (want: its owner; NULL: a nameless one.) */
+static void rescue(const char *name, const char *want, const char *full)
+{
+    char tmp[DE_PATH], owner[DE_PATH], to[DE_PATH];
+    int k, r;
+    snprintf(tmp, sizeof tmp, "%s", name);
+    tmp[strlen(tmp) - 1] = '$';
+    if (!exists(tmp) || someones(tmp) || rec_check(tmp, owner, sizeof owner, NULL, NULL) != 1)
+        return;
+    if (want ? !ed_same_path(owner, want) : strncmp(owner, "UNTITLED", 8) != 0)
+        return;
+    r = rec_check(name, NULL, 0, NULL, NULL);
+    if (!exists(name))
+        rename(tmp, name);
+    else if (r != 0) {                         /* a damaged copy there, left as it is; or a whole one,
+                                                * older: the $ was written after it, and goes beside it */
+        for (k = full ? 0 : 1; k < (full ? 11 : 100); k++) {
+            if (full)
+                file_copy_name(full, k, to);
+            else
+                untitled_name(k, to);
+            if (!exists(to)) {
+                rename(tmp, to);
+                return;
+            }
+        }
+    }
+}
+
 /* The copies of b's file this run has not made its own, offered in turn. */
 static void offer_now(Buffer *b)
 {
@@ -426,6 +531,10 @@ static void offer_now(Buffer *b)
     long n, tf, tr;
     int k, a, r;
     plat_fullpath(b->path, full);
+    for (k = 0; k <= 10; k++) {
+        file_copy_name(full, k, name);
+        rescue(name, full, full);
+    }
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
         if (!exists(name) || someones(name))
@@ -499,6 +608,10 @@ void ed_recover_untitled(void)
     int k, a, r;
     if (!opt_recover)
         return;
+    for (k = 1; k < 100; k++) {
+        untitled_name(k, name);
+        rescue(name, NULL, NULL);
+    }
     for (k = 1; k < 100; k++) {
         untitled_name(k, name);
         if (!exists(name) || someones(name))

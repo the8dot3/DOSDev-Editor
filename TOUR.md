@@ -2307,7 +2307,10 @@ the file keeps six rules, stated at its top and tested one by one:
   "Open it" says so and keeps the copy.
 - I4, whole or not there: `write_copy` writes NAME.EX$ and renames it;
   its last line has the text's length and checksum, which `rec_check`
-  checks before any offer. A damaged copy is said once and left.
+  checks before any offer. A damaged copy is said once and left. A
+  kill between removing the old copy and the rename leaves the new one
+  under the $ name, whole: `rescue` moves it to a free ~ name before
+  the offers. `ours` reads only a copy's first line.
 - I5, an emptied file is recovered empty; a text over 16 MB gets none.
 - I6, undo deletes nothing; a copy older than its file is offered,
   saying so; `apply_text` changes only the lines that differ, so marks

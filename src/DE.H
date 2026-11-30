@@ -172,6 +172,7 @@ typedef struct {
     char rec_owner[DE_PATH];       /* ... the owner written in it */
     char rec_of[DE_PATH];          /* the owner it writes for, if not its own (an adopted copy) */
     int rec_mine, rec_kept;        /* written or adopted by it in this run; adopted: kept until saved or let go */
+    int rec_noroom;                /* every copy name taken: said once */
     unsigned rec_id;               /* a nameless buffer's number in this run */
 } Buffer;
 
@@ -378,6 +379,8 @@ void ed_recover_start(void);   /* the start's session is back: the offers, then 
 void ed_recover_untitled(void);   /* copies of nameless buffers (UNTITLnn.~) offered */
 void ed_recover_set_dir(const char *dir);   /* where nameless buffers' copies go */
 int  rec_check(const char *name, char *owner, int osize, char **text, long *n);   /* 1 whole, -1 damaged, 0 not DE's */
+void rec_restart(void);        /* for the tests: RECOVER.C as a new DE finds it */
+extern int rec_test_kill;      /* for the tests: a write stops (1) after the temporary copy, (2) after the old one's removal */
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);
