@@ -5707,10 +5707,17 @@ static void test_fix2_copies(void)
     keys(2, KM_CTRL | 'W', 'n');
     run();
     fresh();
-    key('o');
+    key('k');
     ed_open(lo, 0);
     run();
-    CHECK("...offered to notes.txt, its owner", text_is("lower unsaved"));
+    CHECK("T-2: nor to notes.txt, its owner, while the twin is there (DOS may show the twin's text): no question",
+          strstr(files[cur]->ln[0].s, "lower") == files[cur]->ln[0].s + 1 && starts_rec("C2/notes.tx~", "lower unsaved"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    fresh();
+    ed_open(lo, 0);
+    run();
+    CHECK("...the twin warning says the copy was left alone", strstr(row_text(24), "twin") && strstr(row_text(24), "recovery copy notes.tx~ left alone"));
     keys(2, KM_CTRL | 'W', 'n');
     run();
     remove(path("C2/notes.tx~"));
@@ -5806,6 +5813,12 @@ static void test_fix2_open(void)
     run();
     CHECK("...No to the twin question: the status line says not saved, and why", strstr(row_text(24), "Not saved") && strstr(row_text(24), "twin"));
     CHECK("...nothing written", file_is("O2/notes.txt", "lower\n", -1) && file_is("O2/NOTES.TXT", "UPPER\n", -1));
+    fresh();
+    ed_open("notes.txt", 0);
+    type("z");
+    key(DK_F2);
+    run();
+    CHECK("T-1: the twin question says one of the two may be replaced or lost, No first", t_snapped && snap_has("replaced or lost"));
     snprintf(p, sizeof p, "afile/new.c");
     ed_name_case(p);
     CHECK("N5: a folder that can't be read (here: a file): the name as typed", !strcmp(p, "afile/new.c"));

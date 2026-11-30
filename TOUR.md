@@ -211,14 +211,14 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 |------|------:|-----:|----------------------------|
 | `src/DE.H` | 480 | 28 KB | Every type, constant and function that more than one file shares. It is the program's table of contents. |
 | `src/MAIN.C` | 321 | 10 KB | Starting and stopping: the command line, `DE /CHECK`, `DE /SPEED`, the options file `DE.CFG`, and the main loop. |
-| `src/EDITOR.C` | 2,590 | 83 KB | The editor itself: the open files, what every key does, the clipboard, find and replace, and drawing the editor window. |
+| `src/EDITOR.C` | 2,592 | 83 KB | The editor itself: the open files, what every key does, the clipboard, find and replace, and drawing the editor window. |
 | `src/BUFFER.C` | 788 | 20 KB | One file in memory: its array of lines, the two basic changes (insert and delete), undo and redo, loading and saving, and running out of memory. |
 | `src/SYNTAX.C` | 1,169 | 41 KB | Syntax colours: which language a file is in (a `.H` by its text too), and a colour role for every byte of a line, with a state carried from one line to the next, C++'s raw strings included. |
 | `src/SCREEN.C` | 360 | 11 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
 | `src/VIEW.C` | 214 | 6 KB | Two views side by side: where each view is, which one keys go to, the other view's place, and keeping it on its text when the file changes. |
 | `src/HINT.C` | 518 | 17 KB | Function hints: the call the cursor is in, which argument, and the function's signature from the open files, included headers or the reference. |
 | `src/SESSION.C` | 288 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
-| `src/RECOVER.C` | 686 | 23 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
+| `src/RECOVER.C` | 702 | 24 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
 | `src/MARKS.C` | 523 | 16 KB | Breakpoints and bookmarks: kept as files and lines, moved with their lines, listed, and written into `DE.GDB` for GDB. |
 | `src/DOS.C` | 1,129 | 38 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
 | `src/DIALOG.C` | 935 | 34 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
@@ -235,7 +235,7 @@ Around the source:
 
 | File | What it is |
 |------|------------|
-| `test/DETEST.C` (6,011 lines) | The tests: scripted keys played into the real editor code, on Linux. |
+| `test/DETEST.C` (6,024 lines) | The tests: scripted keys played into the real editor code, on Linux. |
 | `test/HOSTPLAT.C` (230 lines) | A stand-in for `DOS.C` that the tests use: keys come from a script, the screen goes into an array. |
 | `test/DOSMOCK.C` (624 lines) | `DOS.C` itself, run against a pretend DOS that logs what it changes and puts back, in order (after TK's). |
 | `test/run.sh` (25 lines) | Compiles and runs the tests (`make test`). |
@@ -2810,7 +2810,7 @@ to its buffer when the file is open, or when it opens later.
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(779 checks in DE 0.10.1, all passing, and 40 in `DOSMOCK.C`; DE 0.9.1 had
+(781 checks in DE 0.10.1, all passing, and 40 in `DOSMOCK.C`; DE 0.9.1 had
 563, DE 0.7 357, DE 0.6 253).
 
 ### How a test drives the editor

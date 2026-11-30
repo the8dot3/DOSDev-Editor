@@ -787,7 +787,7 @@ static int save_file(int i, int as)
         static const char *const ny[] = { "~N~o", "~Y~es" };
         char q[DE_PATH + 160];
         snprintf(q, sizeof q, "Another file here has the name %s in another case. DOS can't tell them apart: "
-                 "it may write the other one. Save anyway?", base_name(p));
+                 "one of the two may be replaced or lost. Save anyway?", base_name(p));
         if (msg_box("Save", q, ny, 2, 0) != 1) {
             ed_message(1, "Not saved: %s has a twin in another case here. Rename one, then save.", base_name(p));
             return 0;

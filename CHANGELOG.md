@@ -42,8 +42,9 @@ an experienced programmer.
   file, also a name the folder doesn't list as typed (a short alias,
   LONGFI~1.C; `notes.` beside NOTES; a long name cut to 8.3 where long
   names are off), as DE 0.10 did. A recovery copy goes to its file only
-  when that is sure (with twins, the exact name); otherwise it stays on
-  disk, untouched. Copies are looked up, never put in capitals, so
+  when that is sure; with a twin there it is not offered at all, and
+  stays on disk, untouched (the status line names it). The twin Save
+  question says one of the two files may be replaced or lost. Copies are looked up, never put in capitals, so
   `low.c`'s `low.c$` is found. A name opened again in another case is
   the same buffer (unless the folder holds both). The lit message's
   2,000 characters all show at 80 columns. A deleted line's mark comes

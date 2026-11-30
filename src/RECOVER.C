@@ -10,7 +10,10 @@
  *    wrote or adopted it in this run (rec_mine). Two files never share a
  *    name: NAME.EX~ is tried first (the extension's first two letters and
  *    ~), then NAME.E0~ to NAME.E9~; a nameless buffer takes the first
- *    UNTITLnn.~ not there. A buffer keeps the name it was given.
+ *    UNTITLnn.~ not there. A buffer keeps the name it was given. A file
+ *    with a twin in another case (DOS reaches only one of them, and the
+ *    buffer may hold the other's text) is offered nothing: its copy is
+ *    left on disk untouched, and the status line says so.
  * I2 A copy nobody has answered about (Esc, or found while this run has
  *    its own changes to the file) is never overwritten or deleted: this
  *    run's copy takes another name, and the old one is offered next time.
@@ -543,6 +546,19 @@ static void offer_now(Buffer *b)
     long n, tf, tr;
     int k, a, r;
     plat_fullpath(b->path, full);
+    if (ed_case_twins(full)) {                 /* I1: not sure whose text the buffer holds */
+        for (k = 0; k <= 10; k++) {
+            file_copy_name(full, k, name);
+            ed_name_lookup(name);
+            if (exists(name) && rec_check(name, owner, sizeof owner, NULL, NULL) != 0
+                && ed_same_path(owner, full) && !strcmp(base_name(owner), base_name(full))) {
+                ed_message(1, "%s has a twin in another case: recovery copy %s left alone.",
+                           base_name(full), base_name(name));
+                return;
+            }
+        }
+        return;
+    }
     for (k = 0; k <= 10; k++) {
         file_copy_name(full, k, name);
         ed_name_lookup(name);           /* (an older DE's stats.c~ beside STATS.C: found; never capitals) */
