@@ -35,6 +35,9 @@ an experienced programmer.
   SYMIFY runs in the project's folder on its program. A message's mark
   comes back on Ctrl-Z, survives trimming, moves down with Enter at the
   line's start; F8 passes a message seen to.
+- Where a folder holds two names that differ only in case (made on
+  Linux), DOS reaches only one of them (seen in DOSBox-X): DE says so on
+  opening such a file and asks before saving it, No first.
 
 ## 0.10
 
