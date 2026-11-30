@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.10
+
+Ironing out, after a tester's working day in DOSDev 0.20.1 with DE 0.9.1:
+no feature taken away, nothing big added.
+
+- Two ways out when DOSDev starts DE (`DOSDEV_BACK=1`): File > Exit to
+  DOSDev (Alt-X) ends with exit code 100, which closes DOSDev's DOS
+  session; File > Exit to DOS ends with 0 at the prompt. Typed at a
+  prompt, one Exit, as before.
+- Replace goes round from the cursor to where it began, as Find does,
+  and says how many it replaced after going round. Find and Replace have
+  Whole words (Alt-W in the box), kept for the session.
+- `DE +LINE:COL FILE` goes to the column; `/LOG:BUILD.LOG` reads DOSDev's
+  build log as the build's messages, so an error opened from DOSDev's
+  list is marked and shown at once.
+- F12 on `<stdio.h>` opens the project's compiler's header (DJGPP's for
+  gcc or GDB, Open Watcom's for wcl or WD), as C from a C file.
+- The Building box counts the seconds a build takes (a small INT 1Ch
+  handler while it runs).
+- Recovery copies: a file with changes not saved is kept as NAME.EX~
+  beside it at calm moments, removed on save, close and exit, and
+  offered by the next DE if DOSBox-X was closed under it (Open it, Keep
+  the file, or Show both side by side). Options > Keep recovery copies.
+- A new file follows its project: Ctrl-N in a C file with LF is C with
+  LF; a new NAME.C takes the line ends of the files beside it. File
+  names show as they are on the disk (MAIN.C, not main.c). Ctrl-Space
+  in a string or a comment lists nothing.
+- The mouse: a drag too fast for its moves to be seen selects up to the
+  release; a click between two looks at the mouse counts (the driver's
+  press count). The wheel reaches DE in DOSBox-X only with
+  `mouse_wheel_key=0`; otherwise DOSBox-X sends Up and Down keys.
+- The focused button is marked with an arrow each side, as in DS and DX;
+  OK and Cancel stand apart.
+- Every command a key gives is in a menu (a test holds it); Edit >
+  Overtype is Ins's.
+
 ## 0.9.1
 
 Fixes only, from TK (the DOSDev Toolkit), whose TKDOS.C began from DE's

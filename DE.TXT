@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.9.1. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.10. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -24,7 +24,7 @@ Start DE with the files to edit:
                       the error on the cursor's line shows at once
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.9.1 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.10 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -633,7 +633,7 @@ the time each takes. A key held down repeats every 33 ms; anything
 under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.9.1 ok" and a line break in
+does at a start, puts it back, writes "DE 0.10 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 
