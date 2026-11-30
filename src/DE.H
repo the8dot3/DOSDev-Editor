@@ -382,6 +382,10 @@ const char *ed_word(Buffer *b, char *out, int size);   /* the word at the cursor
 int  ed_cursor(int *row, int *col);            /* where the cursor is on the screen */
 const char *base_name(const char *path);
 int  de_check(const char *file);               /* DE /CHECK FILE: start, stop, write "DE n ok" there */
+/* The command line's files: FILE, +LINE FILE, FILE +LINE, with +LINE:COL
+ * for a column too; /LOG:NAME reads a build log (DOSDev's BUILD.LOG) as
+ * F9's messages, so the error at that place shows. */
+void ed_open_args(int argc, char **argv);
 int  config_load(void);
 int  config_save(void);
 

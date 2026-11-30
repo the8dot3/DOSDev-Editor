@@ -7,6 +7,69 @@
 
 char cfg_path[DE_PATH];
 
+/* /NAME: or -NAME:, in any case: what follows the colon, or NULL. */
+static const char *opt_value(const char *a, const char *name)
+{
+    if (a[0] != '/' && a[0] != '-')
+        return NULL;
+    for (a++; *name; a++, name++)
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*name))
+            return NULL;
+    return *a == ':' ? a + 1 : NULL;
+}
+
+/* +LINE or +LINE:COL. A column that isn't a number is no column. */
+static void line_col(const char *a, int *line, int *col)
+{
+    char *end;
+    *line = atoi(a + 1);
+    *col = 0;
+    end = strchr(a, ':');
+    if (end && end[1] >= '0' && end[1] <= '9')
+        *col = atoi(end + 1);
+}
+
+void ed_open_args(int argc, char **argv)
+{
+    int i, line = 0, col = 0, opened = 0, last = 0;
+    const char *log = NULL;
+    for (i = 1; i < argc; i++)
+        if (opt_value(argv[i], "LOG"))
+            log = opt_value(argv[i], "LOG");
+        else
+            last = i;                      /* the last that is a file or a +LINE */
+    for (i = 1; i < argc; i++) {
+        if (opt_value(argv[i], "LOG"))
+            continue;
+        if (argv[i][0] == '+') {
+            line_col(argv[i], &line, &col);
+            if (opened && i == last) {      /* FILE +LINE */
+                ed_goto(line, col);
+                line = col = 0;
+            }
+            continue;
+        }
+        if (ed_open(argv[i], 0) == 0) {
+            opened = 1;
+            if (line > 0)
+                ed_goto(line, col);         /* +LINE FILE */
+        }
+        line = col = 0;
+    }
+    if (log) {
+        char full[DE_PATH], *s;
+        plat_fullpath(log, full);
+        s = strrchr(full, '/');
+        if (strrchr(full, '\\') > s)
+            s = strrchr(full, '\\');
+        {
+            char dir[DE_PATH];
+            snprintf(dir, sizeof dir, "%.*s", s ? (int)(s - full) : 1, s ? full : ".");
+            msgs_set("Build", dir, full);   /* the paths in it are from its folder */
+        }
+    }
+}
+
 #ifndef DE_NO_MAIN
 /* DE.CFG lives next to DE.EXE. */
 static void find_config(const char *argv0)
@@ -115,6 +178,8 @@ static void usage(void)
          "\n"
          "  DE [FILE ...]        Open files; a name that doesn't exist yet starts a new file\n"
          "  DE +LINE FILE        Open FILE at a line (FILE +LINE works too)\n"
+         "  DE +LINE:COL FILE    ... at a line and column\n"
+         "  DE /LOG:NAME FILE    Read a build log as the build's messages (F7, F8)\n"
          "  DE /SPEED FILE       Time DE on FILE: how long each kind of key takes here\n"
          "  DE /CHECK FILE       Start and stop without a keyboard; write \"DE n ok\" in FILE\n"
          "\n"
@@ -158,7 +223,7 @@ static int speed(const char *file)
 
 int main(int argc, char **argv)
 {
-    int i, line = 0, opened = 0;
+    int i;
     for (i = 1; i < argc; i++)
         if (is_opt(argv[i], "?") || is_opt(argv[i], "h") || !strcmp(argv[i], "--help")) {
             usage();
@@ -191,21 +256,11 @@ int main(int argc, char **argv)
     {
         const char *named = NULL;          /* the first file named, if any: its project's session */
         for (i = 1; i < argc && !named; i++)
-            if (argv[i][0] != '+')
+            if (argv[i][0] != '+' && !opt_value(argv[i], "LOG"))
                 named = argv[i];
         session_start(named);
     }
-    for (i = 1; i < argc; i++) {
-        if (argv[i][0] == '+') {
-            line = atoi(argv[i] + 1);
-            if (opened && i == argc - 1)
-                ed_goto_line(line);          /* FILE +LINE */
-            continue;
-        }
-        if (ed_open(argv[i], line) == 0)
-            opened = 1;
-        line = 0;
-    }
+    ed_open_args(argc, argv);
     if (nfiles == 0)
         ed_new();
     while (running)

@@ -8,9 +8,18 @@ these ways. DOSDev's side of each is in DOSDev's documentation.
     DE [FILE ...]
     DE +LINE FILE
     DE FILE +LINE
+    DE +LINE:COL FILE /LOG:BUILD.LOG
 
 DOSDev opens a file at a line with `DE +LINE FILE`, for F4 and for the
-errors a build lists. `DE /SPEED FILE` times the editor and is not used by
+errors a build lists. Since DE 0.10, `+LINE:COL` also goes to the column
+(1 is the first; a tab counts as one, as compilers count), and
+`/LOG:NAME` (any case, anywhere on the line) reads NAME, a build log, as
+the messages of a build in DE: the file's line is marked in the gutter,
+the message for the cursor's line is on the status line, and F7 and F8
+list and step through them. The log's file names are taken from the
+log's own folder. For an error from DOSDev's list:
+`DE +25:5 MAIN.C /LOG:BUILD.LOG`, in the project's folder. A log that is
+not there gives no messages; the older forms work as before. `DE /SPEED FILE` times the editor and is not used by
 DOSDev.
 
     DE /CHECK FILE

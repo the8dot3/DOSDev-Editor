@@ -3936,6 +3936,64 @@ static void test_replace_round_and_words(void)
     CHECK("a replacement that holds the text: each once, round to the start, no loop", text_is("abab abab abab"));
 }
 
+/* 0.10: DOSDev opens an error at its line and column, and DE shows the
+ * message: DE +LINE:COL FILE /LOG:BUILD.LOG. The old forms still work. */
+static void test_command_line(void)
+{
+    char *a[6];
+    int gut;
+    puts("The command line: +LINE:COL and /LOG:");
+    fresh();
+    write_file("CL.C", "int main(void)\n{\n    int x = 1\n    return x;\n}\n", -1);
+    write_file("BUILD.LOG", "make: Entering\nCL.C: In function 'main':\nCL.C:3:14: error: expected ',' or ';' before 'return'\n", -1);
+    a[0] = "DE";
+    a[1] = "+3:14";
+    a[2] = path("CL.C");
+    a[3] = "/LOG:";
+    a[4] = NULL;
+    {
+        static char opt[700];
+        snprintf(opt, sizeof opt, "/LOG:%s", path("BUILD.LOG"));
+        a[3] = opt;
+    }
+    ed_message(0, "%s", "");           /* (as at DE's start: nothing said yet) */
+    ed_open_args(4, a);
+    run();
+    CHECK("DE +3:14 FILE: line 3, column 14", nfiles == 1 && files[cur]->cy == 2 && files[cur]->cx == 13);
+    CHECK("/LOG:BUILD.LOG: the build's message is shown on the status line", strstr(row_text(24), "expected ',' or ';'") != NULL);
+    gut = 2 + files[cur]->cy - files[cur]->top;
+    CHECK("...and the line is marked in the gutter as an error", gut >= 0 && attr_at(gut, 1) == attr[A_MARKERR]);
+    CHECK("...and F7's messages are the log's", msgs_count(M_ERROR) == 1);
+    fresh();
+    a[1] = path("CL.C");
+    a[2] = "+4";
+    ed_open_args(3, a);
+    CHECK("the old FILE +LINE still works", files[cur]->cy == 3);
+    fresh();
+    a[1] = "+2";
+    a[2] = path("CL.C");
+    ed_open_args(3, a);
+    CHECK("...and +LINE FILE", files[cur]->cy == 1);
+    fresh();
+    a[1] = path("CL.C");
+    a[2] = "+4:5";
+    ed_open_args(3, a);
+    CHECK("...and FILE +LINE:COL", files[cur]->cy == 3 && files[cur]->cx == 4);
+    fresh();
+    a[1] = "+3:x";
+    a[2] = path("CL.C");
+    ed_open_args(3, a);
+    CHECK("a column that isn't a number: the line, where its text starts", files[cur]->cy == 2 && files[cur]->cx == 4);
+    fresh();
+    a[1] = "+3:99";
+    a[2] = path("CL.C");
+    a[3] = "/log:NOT-THERE.LOG";
+    ed_open_args(4, a);
+    CHECK("a column past the end: the line's end; a log that isn't there: no messages, no fuss",
+          files[cur]->cy == 2 && files[cur]->cx == files[cur]->ln[2].len && msgs_count(M_ERROR) == 0 && nfiles == 1);
+    msgs_clear(NULL);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -3993,6 +4051,7 @@ int main(int argc, char **argv)
     test_check_switch();
     test_two_exits();
     test_replace_round_and_words();
+    test_command_line();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);
