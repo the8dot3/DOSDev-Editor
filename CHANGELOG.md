@@ -26,6 +26,15 @@ an experienced programmer.
 - Find in files leaves out BUILD.LOG, DE.SES, DE.GDB, DE-BP.GDB and
   recovery copies. Started at an error, the first F8 goes to the next.
 - Replace with nothing found says "Not found".
+- After the review: when two names differ only in case, the exact one
+  wins, and with two in other cases and none exact DE keeps the name as
+  typed; Save as names the file it would replace. A failed build leaves
+  the next Ctrl-F9 building, each project its own. F7's lit message is
+  read whole up to 2,000 characters (Right and Left scroll it), clicks
+  go by drawn rows, and a log line over 511 characters is one message.
+  SYMIFY runs in the project's folder on its program. A message's mark
+  comes back on Ctrl-Z, survives trimming, moves down with Enter at the
+  line's start; F8 passes a message seen to.
 
 ## 0.10
 

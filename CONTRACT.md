@@ -68,10 +68,13 @@ wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 ## File names
 
 Since DE 0.10.1, a name typed in Open or Save as, or given on the command
-line or in DE.SES, that its folder already has in another case is taken
-as the folder's own name, so DE never renames a file on disk by its
-case. A new name that is 8.3 is made in capitals (`NOTES.C`), except
-`Makefile`; a longer one as typed. File > Exit to DOS, from DOSDev,
+line or in DE.SES, is found in its folder by these rules: the name as it
+is if the folder has it exactly; else the one name there that differs
+only in case; with two or more such, the name as typed; with none, a new
+8.3 name in capitals (`NOTES.C`), except one whose name part is
+`makefile` in any case; a longer name as typed. DE never renames a file
+on disk by its case, and Save as writes only the buffer's own file or
+the one its question named. File > Exit to DOS, from DOSDev,
 writes `This is a DOS prompt: type EXIT to go back to DOSDev.` before
 the prompt.
 
