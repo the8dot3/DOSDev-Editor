@@ -69,13 +69,17 @@ wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 
 Since DE 0.10, while a file has changes not saved, DE keeps a copy of it
 beside it: the name with the extension cut to its first two letters and
-`~` added (`MAIN.C~`, `GAME.CP~`, `README.~` for no extension), and
-`UNTITLnn.~` in DE's current folder for a file with no name. Every name
-ends in `~` (glob `*~`), and the file's first line is `DE recovery copy
-of ` and the file's full path (or `UNTITLED`). DE removes it on a save, a
-close and when it ends; one left behind means DE ended without that (the
-window was closed): the next DE offers it. DOSDev should leave `*~` out
-of copies, archives and `.gitignore`d sets of a project.
+`~` added (`MAIN.C~`, `GAME.CP~`, `README.~` with no extension), or, when
+that is taken, the first letter and a digit (`MAIN.C0~` to `MAIN.C9~`).
+A file with no name gets `UNTITLnn.~` in the project's folder (or the
+folder DE was started in). While one is written it is `...$` (the last
+`~` made `$`), renamed when whole. Every name ends in `~` or `$` after the
+dot: DOSDev should leave `*~` and `*.??$`/`*.?$`/`*.$` of DE's out of
+copies, archives and a project's `.gitignore` (simplest: `*~` and
+`*$`). The first line is `DE recovery copy of ` and the owner (the file's
+full path, or `UNTITLED run.n`); the last is `DE recovery end LENGTH
+CHECKSUM`. DE removes a copy on a save, a close and when it ends; one
+left behind means DE ended without that: the next DE offers it.
 
 ## project.ini
 

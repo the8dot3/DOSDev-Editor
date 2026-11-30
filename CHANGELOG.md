@@ -23,6 +23,13 @@ no feature taken away, nothing big added.
   beside it at calm moments, removed on save, close and exit, and
   offered by the next DE if DOSBox-X was closed under it (Open it, Keep
   the file, or Show both side by side). Options > Keep recovery copies.
+  After the review, rebuilt around six rules (RECOVER.C, tested one by
+  one, and by 1,200 random steps with DE killed 104 times): a copy is
+  its owner's alone (no two files or nameless buffers share one); an
+  unanswered copy is never overwritten; an adopted one stays until saved
+  or let go; copies are written whole (a temporary name, then a rename,
+  with a length and checksum checked before any offer); an emptied file
+  is recovered; undo deletes nothing, and Open it keeps marks and place.
 - A new file follows its project: Ctrl-N in a C file with LF is C with
   LF; a new NAME.C takes the line ends of the files beside it. File
   names show as they are on the disk (MAIN.C, not main.c). Ctrl-Space
@@ -31,6 +38,8 @@ no feature taken away, nothing big added.
   release; a click between two looks at the mouse counts (the driver's
   press count). The wheel reaches DE in DOSBox-X only with
   `mouse_wheel_key=0`; otherwise DOSBox-X sends Up and Down keys.
+- Whole words tests only an edge of the text that is a letter, digit or
+  _ (so -> is found in p->q). Clicks made while a build runs are let go.
 - The focused button is marked with an arrow each side, as in DS and DX;
   OK and Cancel stand apart.
 - Every command a key gives is in a menu (a test holds it); Edit >
