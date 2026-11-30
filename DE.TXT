@@ -466,10 +466,10 @@ is written when you have not pressed a key for 3 seconds, at most
 every 30 seconds, so typing is never slowed. Saving, closing or leaving
 DE removes it. If DE never got to (the DOSBox-X window was closed, the
 power went), the next DE asks when it opens the file, if the copy is
-newer: Open the recovered copy (your changes, not saved yet; Ctrl-Z
-gives back the file as it was), Keep the file as it is (the copy
-goes), or Show both side by side (the file left, the recovered text
-right). Its first line says whose copy it is; a file of that name that
+newer (at DE's start, once its files are open again): Open it (your
+changes, not saved yet; Ctrl-Z gives back the file as it was), Keep
+the file (as it is; the copy goes), or Show both (side by side: the
+file left, the recovered text right). Its first line says whose copy it is; a file of that name that
 is not DE's is never written over. Options > Keep recovery copies turns
 them off.
 

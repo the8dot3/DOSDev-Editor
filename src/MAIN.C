@@ -287,12 +287,13 @@ int main(int argc, char **argv)
         for (i = 1; i < argc && !named; i++)
             if (argv[i][0] != '+' && !opt_value(argv[i], "LOG"))
                 named = argv[i];
+        recover_later = 1;             /* recovery copies: asked once the session is back */
         session_start(named);
     }
     ed_open_args(argc, argv);
     if (nfiles == 0)
         ed_new();
-    ed_recover_untitled();             /* new files a DE that went had not saved */
+    ed_recover_start();                /* changes a DE that went had not saved */
     while (running)
         ed_step();
     session_save();

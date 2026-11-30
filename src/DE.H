@@ -374,6 +374,8 @@ extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's
 extern int opt_recover;                   /* Options > Keep recovery copies */
 void ed_idle(void);            /* no key for a while: the platform calls it; writes recovery copies */
 void ed_recover_untitled(void);   /* at the start: offer the new files a lost DE had (UNTITLnn.~ here) */
+extern int recover_later;      /* DE is starting: a recovery copy is asked about after the session */
+void ed_recover_start(void);   /* ... which is now: those, then ed_recover_untitled */
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);

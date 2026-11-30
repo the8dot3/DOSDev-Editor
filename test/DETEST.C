@@ -4200,6 +4200,25 @@ static void test_recovery(void)
     keys(2, KM_CTRL | 'W', 'n');
     run();
     CHECK("...closing the recovered one without saving: its copy goes", stat(path("REC.C~"), &st) != 0);
+    /* at DE's start the question waits until the session has opened its
+     * files and split: then Show both is the last word */
+    write_file("REC.C~", hdr, -1);
+    set_mtime("REC.C", 1000000000L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    recover_later = 1;
+    t_snapped = 0;
+    ed_open(path("REC.C"), 0);
+    asked = t_snapped;
+    view_split();                      /* as a session puts its split back */
+    key('s');
+    ed_recover_start();
+    run();
+    CHECK("at the start, asked after the session: Show both still shows the file and the recovered text",
+          !asked && split && !files[cur]->path[0] && view_other_buffer() && strstr(view_other_buffer()->path, "REC.C")
+          && !strncmp(files[cur]->ln[0].s, "recovered", 9));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
     write_file("REC.C~", hdr, -1);
     set_mtime("REC.C", 1000000200L);
     set_mtime("REC.C~", 1000000100L);

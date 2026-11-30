@@ -447,20 +447,31 @@ static void replace_all(Buffer *b, const char *t, int n)
     b->cy = b->cx = b->top = 0;
 }
 
-/* A file just opened: a recovery copy of it, newer than it, is offered. */
+int recover_later;
+static Buffer *rec_pending[MAXFILES];
+static int npending;
+
+/* A file just opened: a recovery copy of it, newer than it, is offered
+ * (at DE's start, once the session has opened its files and views). */
 static void offer_recovery(Buffer *b)
 {
-    static const char *const how[] = { "~O~pen the recovered copy", "~K~eep the file as it is", "~S~how both side by side" };
+    static const char *const how[] = { "~O~pen it", "~K~eep the file", "~S~how both" };
     char full[DE_PATH], name[DE_PATH], of[DE_PATH], q[DE_PATH + 120], *t;
     long tf, tr;
     int a, n;
+    if (recover_later) {
+        if (npending < MAXFILES)
+            rec_pending[npending++] = b;
+        return;
+    }
     plat_fullpath(b->path, full);
     rec_name_of(full, 0, name);
     if (!opt_recover || !rec_owner(name, of, sizeof of) || !ed_same_path(of, full) || plat_mtime(name, &tr))
         return;
     if (plat_mtime(full, &tf) == 0 && tr < tf)
         return;                            /* the file changed since: the copy is older */
-    snprintf(q, sizeof q, "DE was closed with unsaved changes to %s. They are in %s.", base_name(full), base_name(name));
+    snprintf(q, sizeof q, "DE was closed with unsaved changes to %s. They are in %s: open the recovered copy, "
+             "keep the file as it is, or show both side by side?", base_name(full), base_name(name));
     a = msg_box("Unsaved changes", q, how, 3, 0);
     if (a == 1) {
         remove(name);
@@ -472,8 +483,10 @@ static void offer_recovery(Buffer *b)
         replace_all(b, t, n);
         snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
         ed_message(0, "The recovered text of %s: F2 saves it, Ctrl-Z gives back the file.", base_name(full));
-    } else if (!split && nfiles < MAXFILES) {
+    } else if (nfiles < MAXFILES) {
         Buffer *r;
+        if (split)
+            view_split();                  /* (one view, then the two below) */
         view_split();
         view_other();                      /* the file on the left, the copy on the right */
         ed_new();
@@ -487,9 +500,26 @@ static void offer_recovery(Buffer *b)
     free(t);
 }
 
+void ed_recover_start(void)
+{
+    int i, k;
+    recover_later = 0;
+    for (k = 0; k < npending; k++)
+        for (i = 0; i < nfiles; i++)
+            if (files[i] == rec_pending[k]) {
+                if (split && view_other_buffer() == files[i])
+                    view_other();
+                cur = i;
+                offer_recovery(files[i]);
+                break;
+            }
+    npending = 0;
+    ed_recover_untitled();
+}
+
 void ed_recover_untitled(void)
 {
-    static const char *const how[] = { "~O~pen the recovered copy", "~D~elete it" };
+    static const char *const how[] = { "~O~pen it", "~D~elete it" };
     char name[16], of[DE_PATH], q[200], *t;
     int i, a, n;
     for (i = 0; i < 100; i++) {
