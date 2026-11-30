@@ -4350,6 +4350,24 @@ static void test_keys_in_menus(void)
     CHECK("...and off", overwrite == 0);
 }
 
+/* A press on the other view's scroll bar arrow scrolls it at once (it
+ * becomes the active view as well). */
+static void test_other_scrollbar(void)
+{
+    int i;
+    puts("The other view's scroll bar");
+    fresh();
+    for (i = 0; i < 60; i++)
+        type("line\n");
+    keys(1, KM_CTRL | DK_HOME);
+    keys(1, KM_CTRL | '\\');
+    run();
+    mouse_ev(M_PRESS, 2 + 20, 79);     /* the right view's down arrow (its last row of text) */
+    mouse_ev(M_RELEASE, 2 + 20, 79);
+    run();
+    CHECK("one press: the right view is active and its cursor went down a line", active == 1 && files[cur]->cy == 1);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4415,6 +4433,7 @@ int main(int argc, char **argv)
     test_fast_drag();
     test_focus_marks();
     test_keys_in_menus();
+    test_other_scrollbar();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);
