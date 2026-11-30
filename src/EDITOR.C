@@ -395,8 +395,8 @@ void ed_idle(void)
             continue;                      /* written as it is */
         if (b->rec_ms > now)
             b->rec_ms = 0;
-        if (b->rec_ms && now - b->rec_ms < (text_size(b) > 1024L * 1024 ? 4 * REC_EVERY : REC_EVERY))
-            continue;
+        if (b->rec_ms && (now - b->rec_ms < REC_EVERY || (now - b->rec_ms < 4 * REC_EVERY && text_size(b) > 1024L * 1024)))
+            continue;                      /* (the size is counted only when it matters) */
         b->rec_ms = now;                   /* (tried: not again at once, if it can't be written) */
         full[0] = 0;
         if (b->path[0])
