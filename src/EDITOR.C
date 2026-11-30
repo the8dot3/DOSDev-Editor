@@ -10,6 +10,8 @@ Buffer *files[MAXFILES];
 int nfiles, cur, running = 1, overwrite, exit_code;
 int opt_numbers = 1, opt_spaces = 1, opt_indent = 4, opt_tab = 8, opt_auto = 1, opt_fastkeys = 1, opt_trim;
 int opt_uses = 1, opt_guide, opt_ws;   /* the word's other uses; the guide's column (0: none); tabs and spaces shown */
+int opt_recover = 1;                   /* recovery copies of files with changes not saved */
+static long last_key_ms;               /* when the last key came (plat_ms) */
 
 static char msg[160];
 static int msg_err;
@@ -343,6 +345,143 @@ void ed_new(void)
     cur = nfiles++;
 }
 
+/* ---- recovery copies ------------------------------------------------------------
+ * A file with changes not saved is written beside itself as NAME.EX~ (the
+ * extension's first two letters and ~: MAIN.C~, MAIN.CP~), a new file with
+ * no name as UNTITLnn.~ in DE's folder, with a first line saying whose copy
+ * it is (REC_HEAD). Written at a calm moment: after REC_QUIET ms without a
+ * key, and again at most every REC_EVERY ms (a big file less often), only
+ * if the text changed. A save, a close or leaving DE removes it. If DOS or
+ * DOSBox-X goes before that, the next DE offers it when the file is
+ * opened, if the copy is newer than the file. A file by that name that is
+ * not DE's copy is never written over or removed. */
+#define REC_QUIET 3000L
+#define REC_EVERY 30000L
+
+static void rec_drop(Buffer *b)
+{
+    if (b->rec_name[0] && rec_owner(b->rec_name, NULL, 0))
+        remove(b->rec_name);
+    b->rec_name[0] = 0;
+    b->rec_of[0] = 0;
+}
+
+static long text_size(const Buffer *b)
+{
+    long n = 0;
+    int i;
+    for (i = 0; i < b->n; i++)
+        n += b->ln[i].len + 1;
+    return n;
+}
+
+void ed_idle(void)
+{
+    long now = plat_ms();
+    int i;
+    if (!opt_recover || now - last_key_ms < REC_QUIET)
+        return;
+    for (i = 0; i < nfiles; i++) {
+        Buffer *b = files[i];
+        char name[DE_PATH], full[DE_PATH];
+        if (!buf_modified(b)) {
+            if (b->rec_name[0] && !b->rec_of[0])
+                rec_drop(b);               /* undone back to the file: nothing to keep */
+            continue;
+        }
+        if (b->rec_name[0] && b->edits == b->rec_edits)
+            continue;                      /* written as it is */
+        if (b->rec_ms && now - b->rec_ms < (text_size(b) > 1024L * 1024 ? 4 * REC_EVERY : REC_EVERY))
+            continue;
+        b->rec_ms = now;                   /* (tried: not again at once, if it can't be written) */
+        full[0] = 0;
+        if (b->path[0])
+            plat_fullpath(b->path, full);
+        if (b->rec_name[0])
+            snprintf(name, sizeof name, "%s", b->rec_name);
+        else
+            rec_name_of(full, i, name);
+        if (buf_rec_write(b, name, b->rec_of[0] ? b->rec_of : full) == 0) {
+            snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
+            b->rec_edits = b->edits;
+        }
+    }
+}
+
+/* The whole text of b becomes t, as one change (Ctrl-Z gives back the file). */
+static void replace_all(Buffer *b, const char *t, int n)
+{
+    buf_group(b);
+    b->sel = 0;
+    buf_delete(b, 0, 0, b->n - 1, b->ln[b->n - 1].len);
+    buf_insert(b, 0, 0, t, n);
+    b->cy = b->cx = b->top = 0;
+}
+
+/* A file just opened: a recovery copy of it, newer than it, is offered. */
+static void offer_recovery(Buffer *b)
+{
+    static const char *const how[] = { "~O~pen the recovered copy", "~K~eep the file as it is", "~S~how both side by side" };
+    char full[DE_PATH], name[DE_PATH], of[DE_PATH], q[DE_PATH + 120], *t;
+    long tf, tr;
+    int a, n;
+    plat_fullpath(b->path, full);
+    rec_name_of(full, 0, name);
+    if (!opt_recover || !rec_owner(name, of, sizeof of) || !ed_same_path(of, full) || plat_mtime(name, &tr))
+        return;
+    if (plat_mtime(full, &tf) == 0 && tr < tf)
+        return;                            /* the file changed since: the copy is older */
+    snprintf(q, sizeof q, "DE was closed with unsaved changes to %s. They are in %s.", base_name(full), base_name(name));
+    a = msg_box("Unsaved changes", q, how, 3, 0);
+    if (a == 1) {
+        remove(name);
+        return;
+    }
+    if (a < 0 || !(t = rec_text(name, &n)))
+        return;                            /* Esc: asked again next time */
+    if (a == 0) {
+        replace_all(b, t, n);
+        snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
+        ed_message(0, "The recovered text of %s: F2 saves it, Ctrl-Z gives back the file.", base_name(full));
+    } else if (!split && nfiles < MAXFILES) {
+        Buffer *r;
+        view_split();
+        view_other();                      /* the file on the left, the copy on the right */
+        ed_new();
+        r = files[cur];
+        buf_insert(r, 0, 0, t, n);
+        r->cy = r->cx = 0;
+        snprintf(r->rec_name, sizeof r->rec_name, "%s", name);
+        snprintf(r->rec_of, sizeof r->rec_of, "%s", full);
+        ed_message(0, "Left, %s as it is; right, the recovered text, not saved yet.", base_name(full));
+    }
+    free(t);
+}
+
+void ed_recover_untitled(void)
+{
+    static const char *const how[] = { "~O~pen the recovered copy", "~D~elete it" };
+    char name[16], of[DE_PATH], q[200], *t;
+    int i, a, n;
+    for (i = 0; i < 100; i++) {
+        rec_name_of("", i, name);
+        if (!opt_recover || !rec_owner(name, of, sizeof of) || strcmp(of, "UNTITLED"))
+            continue;
+        snprintf(q, sizeof q, "DE was closed with a new file that has no name and was not saved. It is in %s.", name);
+        a = msg_box("Unsaved changes", q, how, 2, 0);
+        if (a == 1)
+            remove(name);
+        if (a != 0 || !(t = rec_text(name, &n)))
+            continue;
+        if (!(nfiles == 1 && !files[0]->path[0] && !buf_modified(files[0]) && files[0]->n == 1 && !files[0]->ln[0].len))
+            ed_new();
+        buf_insert(files[cur], 0, 0, t, n);
+        files[cur]->cy = files[cur]->cx = 0;
+        snprintf(files[cur]->rec_name, sizeof files[cur]->rec_name, "%s", name);
+        free(t);
+    }
+}
+
 /* Out of memory, and DE ending: write every changed file out as NAME.SAV. */
 void ed_emergency_save(void)
 {
@@ -422,6 +561,7 @@ int ed_open(const char *path, int line)
     marks_attach(b);
     if (r == 1)
         ed_message(0, "%s is a new file; F2 saves it.", base_name(path));
+    offer_recovery(b);
     if (line > 0)
         ed_goto_line(line);
     return 0;
@@ -541,6 +681,7 @@ static int save_file(int i, int as)
     r = buf_save(b, p);
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
+        rec_drop(b);                /* saved: its recovery copy goes */
         marks_attach(b);            /* (its marks follow a new name) */
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
@@ -586,6 +727,7 @@ static void close_file(int i)
 {
     if (!ask_save(i))
         return;
+    rec_drop(files[i]);
     buf_free(files[i]);
     memmove(&files[i], &files[i + 1], (nfiles - i - 1) * sizeof files[0]);
     nfiles--;
@@ -1434,6 +1576,8 @@ void ed_command(int cmd)
         for (i = 0; i < nfiles; i++)
             if (!ask_save(i))
                 return;
+        for (i = 0; i < nfiles; i++)
+            rec_drop(files[i]);         /* saved, or let go: no copy is needed now */
         running = 0;
         exit_code = cmd == C_EXIT && ed_from_dosdev() ? 100 : 0;
         return;
@@ -1525,6 +1669,8 @@ void ed_command(int cmd)
     case C_HINTS: opt_hints = !opt_hints; break;
     case C_SESSION: opt_session = !opt_session; break;
     case C_TRIM: opt_trim = !opt_trim; break;
+    case C_RECOVER: opt_recover = !opt_recover; break;
+    case C_OVERTYPE: overwrite = !overwrite; break;
     case C_USES: opt_uses = !opt_uses; break;
     case C_GUIDE: opt_guide = opt_guide == 0 ? 72 : opt_guide == 72 ? 80 : opt_guide == 80 ? 100 : opt_guide == 100 ? 120 : 0; break;
     case C_WS: opt_ws = !opt_ws; break;
@@ -2173,9 +2319,12 @@ int ed_cursor(int *row, int *col)
  * waiting: keys that come faster than it can be drawn are all done first. */
 void ed_step(void)
 {
+    int k;
     if (!plat_pending())
         ed_draw();
-    ed_key(plat_key());
+    k = plat_key();
+    last_key_ms = plat_ms();
+    ed_key(k);
 }
 
 void ed_draw(void)

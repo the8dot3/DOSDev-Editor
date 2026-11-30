@@ -888,6 +888,7 @@ int plat_key(void)
                 return DK_MOUSE;
             }
         }
+        ed_idle();                     /* (it looks at the clock: recovery copies, at a calm moment) */
         __dpmi_yield();                /* let DOSBox-X rest while nothing happens */
     }
 }

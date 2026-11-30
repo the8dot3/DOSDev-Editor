@@ -165,6 +165,11 @@ typedef struct {
     unsigned char *hs; int hcap, hvalid;   /* syntax state per line: right up to hvalid */
     int hknown, hdirty;            /* ... and may still be up to hknown, past the lines changed (to hdirty) */
     Words *words;                  /* for suggestions; made when first wanted */
+    unsigned edits;                /* every change to the text adds one */
+    unsigned rec_edits;            /* ... as it was when its recovery copy was written */
+    long rec_ms;                   /* when that was (plat_ms) */
+    char rec_name[DE_PATH];        /* its recovery copy, while there is one DE wrote; "" none */
+    char rec_of[DE_PATH];          /* the file the copy is for, if not this buffer's own (Show both) */
 } Buffer;
 
 Buffer *buf_new(void);
@@ -175,6 +180,15 @@ int   buf_modified(const Buffer *b);
 int   buf_changed_on_disk(const Buffer *b);    /* has the file changed since it was loaded or saved? */
 void  buf_disk_seen(Buffer *b);                /* ... take the file as it is now as known */
 int   buf_emergency(const Buffer *b, int index, char *name);   /* write it as NAME.SAV (name: DE_PATH long); 0 written */
+/* Recovery copies: NAME.EX~ beside the file (the extension's first two
+ * letters and ~; NAME.~ with none), UNTITLnn.~ for a new file with no
+ * name. The first line says whose copy it is: REC_HEAD and the file's
+ * full path ("UNTITLED" for none). */
+#define REC_HEAD "DE recovery copy of "
+void  rec_name_of(const char *path, int index, char *out);   /* index: a nameless file's place, from 0 */
+int   rec_owner(const char *name, char *of, int size);     /* 1: DE's copy (of: whose); 0: not, or not there */
+int   buf_rec_write(const Buffer *b, const char *name, const char *of);   /* 0 written; never over a user's file */
+char *rec_text(const char *name, int *n);                  /* the copy's text, its first line left out; NULL */
 void  buf_insert(Buffer *b, int l, int c, const char *t, int n);  /* cursor to its end */
 void  buf_delete(Buffer *b, int l1, int c1, int l2, int c2);      /* cursor to its start */
 char *buf_text(const Buffer *b, int l1, int c1, int l2, int c2, int *n);
@@ -355,6 +369,9 @@ extern int exit_code;
 int  ed_from_dosdev(void);     /* DOSDEV_BACK set: two ways out (to DOSDev, to DOS) */
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
+extern int opt_recover;                   /* Options > Keep recovery copies */
+void ed_idle(void);            /* no key for a while: the platform calls it; writes recovery copies */
+void ed_recover_untitled(void);   /* at the start: offer the new files a lost DE had (UNTITLnn.~ here) */
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);
@@ -404,6 +421,7 @@ enum {
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */
+    C_RECOVER, C_OVERTYPE,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };
 

@@ -290,6 +290,7 @@ int system(const char *cmd)
 /* SCREEN.C's, which DOS.C calls for DE's own mouse pointer. */
 void scr_pointer(int row, int col) { (void)row; (void)col; }
 void scr_pointer_lost(void) {}
+void ed_idle(void) {}
 
 static void key_in(unsigned short k) { if (ktail < 32) keyq[ktail++] = k; }
 

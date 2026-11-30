@@ -457,6 +457,20 @@ its number in the Window menu), says so, and ends with exit code 3.
 A NAME.SAV that is already there is never written over: DE uses
 NAME.SA0, NAME.SA1 and so on, and says which.
 
+Recovery copies: while a file has changes not saved, DE keeps a copy of
+it beside it, NAME.EX~ (the extension's first two letters and a ~:
+MAIN.C~, GAME.CP~; a file with no name, UNTITL01.~ in DE's folder). It
+is written when you have not pressed a key for 3 seconds, at most
+every 30 seconds, so typing is never slowed. Saving, closing or leaving
+DE removes it. If DE never got to (the DOSBox-X window was closed, the
+power went), the next DE asks when it opens the file, if the copy is
+newer: Open the recovered copy (your changes, not saved yet; Ctrl-Z
+gives back the file as it was), Keep the file as it is (the copy
+goes), or Show both side by side (the file left, the recovered text
+right). Its first line says whose copy it is; a file of that name that
+is not DE's is never written over. Options > Keep recovery copies turns
+them off.
+
 DE keeps each file's line endings (DOS CRLF or Unix LF), whether its
 last line ends with a line break, and a DOS end-of-file mark (Ctrl-Z)
 if it had one. New files get DOS line endings. A save writes NAME.$$$
@@ -498,6 +512,8 @@ The Options menu has:
   Trim line ends on save     Spaces and tabs at the ends of lines go
                              when you save; one Ctrl-Z brings them back.
                              Off at first.
+  Keep recovery copies       NAME.EX~ while a file has changes not
+                             saved (see above). On at first.
   Save options               Keeps them for next time.
 
 Options are kept in DE.CFG, next to DE.EXE.

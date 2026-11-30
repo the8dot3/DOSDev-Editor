@@ -4077,6 +4077,170 @@ static void test_build_seconds(void)
     CHECK("F9: the box shows 0 s where the seconds will count", !strcmp(t_tick_seen, "   0 s"));
 }
 
+/* 0.10: recovery copies. A file with changes not saved is written beside
+ * itself as NAME.EX~ (the extension's first two letters and ~), after 3 s
+ * without a key and at most every 30 s; a save, a close or leaving DE
+ * removes it; the next DE offers it when the file is opened. */
+extern long t_ms;
+static int starts_rec(const char *name, const char *rest)
+{
+    FILE *f = fopen(path(name), "rb");
+    char b[4096];
+    size_t n;
+    if (!f)
+        return 0;
+    n = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    b[n] = 0;
+    return !strncmp(b, "DE recovery copy of ", 20) && (!rest || strstr(b, rest));
+}
+
+static void idle_after(long ms)
+{
+    t_ms += ms;
+    ed_idle();
+}
+
+static void test_recovery(void)
+{
+    char full[DE_PATH], hdr[DE_PATH + 80], cwd[600];
+    struct stat st;
+    int asked;
+    puts("Recovery copies");
+    opt_recover = 1;
+    write_file("REC.C", "one\n", -1);
+    remove(path("REC.C~"));
+    fresh();
+    ed_open(path("REC.C"), 0);
+    type("two");
+    run();
+    idle_after(1000);
+    CHECK("1 s after a key: no copy yet (never while typing)", stat(path("REC.C~"), &st) != 0);
+    idle_after(3000);
+    CHECK("3 s without a key: REC.C~ beside it, DE's first line, then the text", starts_rec("REC.C~", "\ntwoone\n"));
+    type("X");
+    run();
+    idle_after(4000);
+    CHECK("...changed again within 30 s: not written again yet", starts_rec("REC.C~", "\ntwoone\n"));
+    idle_after(30000);
+    CHECK("...30 s on: written again", starts_rec("REC.C~", "\ntwoXone\n"));
+    keys(1, DK_F2);
+    run();
+    CHECK("F2 saves, and the copy goes", stat(path("REC.C~"), &st) != 0 && file_is("REC.C", "twoXone\n", -1));
+    type("y");
+    run();
+    idle_after(40000);
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    CHECK("closing it without saving: the copy goes too", stat(path("REC.C~"), &st) != 0);
+
+    /* the next DE: offered, if newer than the file */
+    write_file("REC.C", "orig\n", -1);
+    plat_fullpath(path("REC.C"), full);
+    snprintf(hdr, sizeof hdr, "DE recovery copy of %s\nrecovered\n", full);
+    write_file("REC.C~", hdr, -1);
+    set_mtime("REC.C", 1000000000L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    key('o');
+    ed_open(path("REC.C"), 0);
+    run();
+    CHECK("opening a file with a newer copy asks; Open the recovered copy", text_is("recovered") && buf_modified(files[cur]));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...as a change: Ctrl-Z gives the file as it was on disk", text_is("orig"));
+    keys(2, KM_CTRL | 'Y', DK_F2);
+    run();
+    CHECK("...saved, the copy goes", stat(path("REC.C~"), &st) != 0 && file_is("REC.C", "recovered\n", -1));
+    write_file("REC.C", "orig\n", -1);
+    write_file("REC.C~", hdr, -1);
+    set_mtime("REC.C", 1000000000L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    key('k');
+    ed_open(path("REC.C"), 0);
+    run();
+    CHECK("Keep the file as it is: the file's text, and the copy goes", text_is("orig") && stat(path("REC.C~"), &st) != 0);
+    write_file("REC.C~", hdr, -1);
+    set_mtime("REC.C", 1000000000L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    key('s');
+    ed_open(path("REC.C"), 0);
+    run();
+    CHECK("Show both side by side: the file, and the recovered copy in the other view",
+          split && nfiles == 2 && view_other_buffer() && strstr(files[0]->path, "REC.C") && !files[1]->path[0]);
+    CHECK("...the recovered text, as a new file not saved", buf_modified(files[1]) && files[1]->n >= 1 && !strncmp(files[1]->ln[0].s, "recovered", 9));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    CHECK("...closing the recovered one without saving: its copy goes", stat(path("REC.C~"), &st) != 0);
+    write_file("REC.C~", hdr, -1);
+    set_mtime("REC.C", 1000000200L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    t_snapped = 0;
+    ed_open(path("REC.C"), 0);
+    asked = t_snapped;
+    run();
+    CHECK("the file changed since the copy was made: nothing asked, the copy left alone",
+          !asked && text_is("orig") && starts_rec("REC.C~", NULL));
+    write_file("REC.C~", "my own backup\n", -1);
+    fresh();
+    ed_open(path("REC.C"), 0);
+    type("z");
+    run();
+    idle_after(40000);
+    CHECK("a REC.C~ of the user's own (no DE first line) is never written over", file_is("REC.C~", "my own backup\n", -1));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    CHECK("...nor removed", file_is("REC.C~", "my own backup\n", -1));
+    remove(path("REC.C~"));
+    fresh();
+    ed_open(path("NOWHERE/NEW.C"), 0);
+    type("lost");
+    run();
+    idle_after(40000);
+    CHECK("a folder DE can't write in: no copy, and nothing said", stat(path("NOWHERE/NEW.~"), &st) != 0 && !strstr(row_text(24), "ecover"));
+    write_file("ASM.ASM", "nop\n", -1);
+    fresh();
+    ed_open(path("ASM.ASM"), 0);
+    type("x");
+    run();
+    idle_after(40000);
+    CHECK("ASM.ASM's copy is ASM.AS~", starts_rec("ASM.AS~", "\nxnop\n"));
+    opt_recover = 0;
+    type("y");
+    run();
+    idle_after(40000);
+    CHECK("Options > Keep recovery copies off: none written (the old one left)", starts_rec("ASM.AS~", "\nxnop\n"));
+    opt_recover = 1;
+    keys(2, KM_ALT | 'X', 'n');
+    run();
+    CHECK("leaving DE without saving: the copy goes", stat(path("ASM.AS~"), &st) != 0);
+    running = 1;
+    /* a new file without a name: UNTITL01.~ in DE's folder, offered at the next start */
+    if (getcwd(cwd, sizeof cwd) && chdir(dir) == 0) {
+        remove("UNTITL01.~");
+        fresh();
+        type("no name yet");
+        run();
+        idle_after(40000);
+        CHECK("a new file with no name: UNTITL01.~ in DE's folder", starts_rec("UNTITL01.~", "\nno name yet"));
+        fresh();
+        key('o');
+        ed_recover_untitled();
+        run();
+        CHECK("...the next DE offers it: Open makes a new file with its text", nfiles >= 1 && !files[cur]->path[0]
+              && !strncmp(files[cur]->ln[0].s, "no name yet", 11) && buf_modified(files[cur]));
+        CHECK("...its copy is kept meanwhile", starts_rec("UNTITL01.~", NULL));
+        keys(2, KM_CTRL | 'W', 'n');
+        run();
+        CHECK("...closing it without saving removes it", stat("UNTITL01.~", &st) != 0);
+        if (chdir(cwd)) {}
+    }
+    opt_recover = 1;
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4137,6 +4301,7 @@ int main(int argc, char **argv)
     test_command_line();
     test_system_headers();
     test_build_seconds();
+    test_recovery();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

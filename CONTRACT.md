@@ -59,6 +59,18 @@ names gcc, is DJGPP's (`DJDIR`'s include folder); one with WD, or wcl,
 wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 `DJDIR` is set.
 
+## Recovery copies
+
+Since DE 0.10, while a file has changes not saved, DE keeps a copy of it
+beside it: the name with the extension cut to its first two letters and
+`~` added (`MAIN.C~`, `GAME.CP~`, `README.~` for no extension), and
+`UNTITLnn.~` in DE's current folder for a file with no name. Every name
+ends in `~` (glob `*~`), and the file's first line is `DE recovery copy
+of ` and the file's full path (or `UNTITLED`). DE removes it on a save, a
+close and when it ends; one left behind means DE ended without that (the
+window was closed): the next DE offers it. DOSDev should leave `*~` out
+of copies, archives and `.gitignore`d sets of a project.
+
 ## project.ini
 
 DE finds the project as the folder with `project.ini`, looking from the

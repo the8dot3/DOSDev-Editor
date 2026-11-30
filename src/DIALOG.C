@@ -27,7 +27,8 @@ static const Item m_edit[] = {
     { "Cut ~l~ine", "Ctrl-K", C_CUTLINE }, { "~D~uplicate line", "Ctrl-D", C_DUPLINE },
     { "~M~ove line up", "Alt-Up", C_LINEUP }, { "Move line d~o~wn", "Alt-Down", C_LINEDOWN },
     { "Comm~e~nt/uncomment", "Alt-;", C_COMMENT }, { "~I~ndent", "Tab", C_INDENT },
-    { "U~n~indent", "Shift-Tab", C_UNINDENT }, SEP, { "Suggest ~w~ords", "Ctrl-Space", C_COMPLETE }, END
+    { "U~n~indent", "Shift-Tab", C_UNINDENT }, SEP, { "Suggest ~w~ords", "Ctrl-Space", C_COMPLETE },
+    { "", "Ins", C_OVERTYPE }, END
 };
 static const Item m_search[] = {
     { "~F~ind...", "Ctrl-F", C_FIND }, { "Find ~n~ext", "F3", C_FINDNEXT },
@@ -52,7 +53,7 @@ static const Item m_window[] = {
 };
 static const Item m_options[] = {
     { "", "", C_NUMBERS }, { "", "", C_SPACES }, { "", "", C_INDENTSIZE }, { "", "", C_TABSIZE },
-    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_HINTS }, { "", "", C_USES }, { "", "", C_GUIDE }, { "", "", C_WS }, { "", "", C_THEME }, { "", "", C_SCREENSIZE }, { "", "", C_FASTKEYS }, { "", "", C_SESSION }, { "", "", C_TRIM }, SEP,
+    { "", "", C_AUTO }, { "", "", C_SUGGEST }, { "", "", C_HINTS }, { "", "", C_USES }, { "", "", C_GUIDE }, { "", "", C_WS }, { "", "", C_THEME }, { "", "", C_SCREENSIZE }, { "", "", C_FASTKEYS }, { "", "", C_SESSION }, { "", "", C_TRIM }, { "", "", C_RECOVER }, SEP,
     { "Sa~v~e options", "", C_SAVEOPTS }, END
 };
 static const Item m_help[] = {
@@ -89,6 +90,8 @@ static int build(int m, Item *out)
             case C_SUGGEST: sprintf(dyn[n], "[%c] Su~g~gestions as you type", opt_suggest ? 'x' : ' '); break;
             case C_THEME: sprintf(dyn[n], "~C~olours: %s", theme_name[theme]); break;
             case C_TRIM: sprintf(dyn[n], "[%c] Tri~m~ line ends on save", opt_trim ? 'x' : ' '); break;
+            case C_RECOVER: sprintf(dyn[n], "[%c] Keep recovery c~o~pies", opt_recover ? 'x' : ' '); break;
+            case C_OVERTYPE: sprintf(dyn[n], "[%c] Overt~y~pe (type over)", overwrite ? 'x' : ' '); break;
             case C_SESSION: sprintf(dyn[n], "[%c] ~R~eopen files", opt_session ? 'x' : ' '); break;
             case C_USES: sprintf(dyn[n], "[%c] Mark the ~w~ord's other uses", opt_uses ? 'x' : ' '); break;
             case C_GUIDE:

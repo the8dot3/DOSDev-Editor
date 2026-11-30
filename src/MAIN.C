@@ -140,6 +140,7 @@ int config_load(void)
         else if (!strcmp(line, "uses")) opt_uses = v != 0;
         else if (!strcmp(line, "guide") && (v == 0 || v == 72 || v == 80 || v == 100 || v == 120)) opt_guide = v;
         else if (!strcmp(line, "whitespace")) opt_ws = v != 0;
+        else if (!strcmp(line, "recover")) opt_recover = v != 0;
         else if (!strcmp(line, "screen") && sscanf(eq + 1, "%dx%d", &cols, &rows) == 2) {
             opt_cols = cols;                /* kept, and saved again, even when not offered here */
             opt_rows = rows;
@@ -164,8 +165,8 @@ int config_save(void)
         return -1;
     fprintf(f, "numbers=%d\nspaces=%d\nindent=%d\ntab=%d\nautoindent=%d\ncolours=%s\nsuggest=%d\nfastkeys=%d\n",
             opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, theme_id[theme], opt_suggest, opt_fastkeys);
-    fprintf(f, "hints=%d\nsession=%d\ntrim=%d\nuses=%d\nguide=%d\nwhitespace=%d\n", opt_hints, opt_session, opt_trim,
-            opt_uses, opt_guide, opt_ws);
+    fprintf(f, "hints=%d\nsession=%d\ntrim=%d\nuses=%d\nguide=%d\nwhitespace=%d\nrecover=%d\n", opt_hints, opt_session, opt_trim,
+            opt_uses, opt_guide, opt_ws, opt_recover);
     if (opt_cols)
         fprintf(f, "screen=%dx%d\n", opt_cols, opt_rows);
     return fclose(f) ? -1 : 0;
@@ -263,6 +264,7 @@ int main(int argc, char **argv)
     ed_open_args(argc, argv);
     if (nfiles == 0)
         ed_new();
+    ed_recover_untitled();             /* new files a DE that went had not saved */
     while (running)
         ed_step();
     session_save();
