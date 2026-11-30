@@ -453,23 +453,32 @@ static int npending;
 
 /* A file just opened: a recovery copy of it, newer than it, is offered
  * (at DE's start, once the session has opened its files and views). */
+/* Has b a recovery copy newer than it (name: the copy, full: b's path)? */
+static int recovery_for(const Buffer *b, char *name, char *full)
+{
+    char of[DE_PATH];
+    long tf, tr;
+    if (!opt_recover || !b->path[0])
+        return 0;
+    plat_fullpath(b->path, full);
+    rec_name_of(full, 0, name);
+    if (!rec_owner(name, of, sizeof of) || !ed_same_path(of, full) || plat_mtime(name, &tr))
+        return 0;
+    return !(plat_mtime(full, &tf) == 0 && tr < tf);   /* the file changed since: the copy is older */
+}
+
 static void offer_recovery(Buffer *b)
 {
     static const char *const how[] = { "~O~pen it", "~K~eep the file", "~S~how both" };
-    char full[DE_PATH], name[DE_PATH], of[DE_PATH], q[DE_PATH + 120], *t;
-    long tf, tr;
+    char full[DE_PATH], name[DE_PATH], q[DE_PATH + 240], *t;
     int a, n;
+    if (!recovery_for(b, name, full))
+        return;
     if (recover_later) {
         if (npending < MAXFILES)
             rec_pending[npending++] = b;
         return;
     }
-    plat_fullpath(b->path, full);
-    rec_name_of(full, 0, name);
-    if (!opt_recover || !rec_owner(name, of, sizeof of) || !ed_same_path(of, full) || plat_mtime(name, &tr))
-        return;
-    if (plat_mtime(full, &tf) == 0 && tr < tf)
-        return;                            /* the file changed since: the copy is older */
     snprintf(q, sizeof q, "DE was closed with unsaved changes to %s. They are in %s: open the recovered copy, "
              "keep the file as it is, or show both side by side?", base_name(full), base_name(name));
     a = msg_box("Unsaved changes", q, how, 3, 0);
@@ -507,6 +516,9 @@ void ed_recover_start(void)
     for (k = 0; k < npending; k++)
         for (i = 0; i < nfiles; i++)
             if (files[i] == rec_pending[k]) {
+                char name[DE_PATH], full[DE_PATH];
+                if (!recovery_for(files[i], name, full))
+                    break;
                 if (split && view_other_buffer() == files[i])
                     view_other();
                 cur = i;

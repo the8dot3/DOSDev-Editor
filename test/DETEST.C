@@ -4220,6 +4220,26 @@ static void test_recovery(void)
     keys(2, KM_CTRL | 'W', 'n');
     run();
     write_file("REC.C~", hdr, -1);
+    write_file("REC2.C", "two\n", -1);
+    set_mtime("REC.C", 1000000000L);
+    set_mtime("REC.C~", 1000000100L);
+    fresh();
+    recover_later = 1;
+    ed_open(path("REC.C"), 0);
+    ed_open(path("REC2.C"), 0);
+    {
+        Place pl;
+        memset(&pl, 0, sizeof pl);
+        view_restore(files[0], &pl, 1);  /* the session: REC.C left, REC2.C right and active */
+    }
+    key('s');
+    ed_recover_start();
+    run();
+    CHECK("...with the session's split of another file: the file left, the recovered text right, active",
+          split && active == 1 && !files[cur]->path[0] && view_other_buffer() == files[0] && !strncmp(files[cur]->ln[0].s, "recovered", 9));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    write_file("REC.C~", hdr, -1);
     set_mtime("REC.C", 1000000200L);
     set_mtime("REC.C~", 1000000100L);
     fresh();
