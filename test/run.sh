@@ -20,6 +20,6 @@ else
     echo "TICKER.ASM: not checked (no nasm)"
 fi
 gcc -x c -std=gnu99 -g -O1 -Wall -Wextra -fsanitize=address,undefined -DDE_NO_MAIN -DDE_TEST -I"$D" -o "$W/detest" \
-    "$D/BUFFER.C" "$D/SYNTAX.C" "$D/SCREEN.C" "$D/VIEW.C" "$D/HINT.C" "$D/SESSION.C" "$D/MARKS.C" "$D/EDITOR.C" "$D/SUGGEST.C" "$D/HELP.C" "$D/REF.C" "$D/DIALOG.C" "$D/PROJECT.C" "$D/SYMBOLS.C" "$D/MAIN.C" "$T/HOSTPLAT.C" "$T/DETEST.C" -lm
+    "$D/BUFFER.C" "$D/SYNTAX.C" "$D/SCREEN.C" "$D/VIEW.C" "$D/HINT.C" "$D/SESSION.C" "$D/MARKS.C" "$D/RECOVER.C" "$D/EDITOR.C" "$D/SUGGEST.C" "$D/HELP.C" "$D/REF.C" "$D/DIALOG.C" "$D/PROJECT.C" "$D/SYMBOLS.C" "$D/MAIN.C" "$T/HOSTPLAT.C" "$T/DETEST.C" -lm
 "$W/detest" "$W/files" "$T"
 rm -rf "$W"

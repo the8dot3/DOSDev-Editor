@@ -168,8 +168,11 @@ typedef struct {
     unsigned edits;                /* every change to the text adds one */
     unsigned rec_edits;            /* ... as it was when its recovery copy was written */
     long rec_ms;                   /* when that was (plat_ms) */
-    char rec_name[DE_PATH];        /* its recovery copy, while there is one DE wrote; "" none */
-    char rec_of[DE_PATH];          /* the file the copy is for, if not this buffer's own (Show both) */
+    char rec_name[DE_PATH];        /* its recovery copy's name (RECOVER.C); "" none yet */
+    char rec_owner[DE_PATH];       /* ... the owner written in it */
+    char rec_of[DE_PATH];          /* the owner it writes for, if not its own (an adopted copy) */
+    int rec_mine, rec_kept;        /* written or adopted by it in this run; adopted: kept until saved or let go */
+    unsigned rec_id;               /* a nameless buffer's number in this run */
 } Buffer;
 
 Buffer *buf_new(void);
@@ -180,15 +183,6 @@ int   buf_modified(const Buffer *b);
 int   buf_changed_on_disk(const Buffer *b);    /* has the file changed since it was loaded or saved? */
 void  buf_disk_seen(Buffer *b);                /* ... take the file as it is now as known */
 int   buf_emergency(const Buffer *b, int index, char *name);   /* write it as NAME.SAV (name: DE_PATH long); 0 written */
-/* Recovery copies: NAME.EX~ beside the file (the extension's first two
- * letters and ~; NAME.~ with none), UNTITLnn.~ for a new file with no
- * name. The first line says whose copy it is: REC_HEAD and the file's
- * full path ("UNTITLED" for none). */
-#define REC_HEAD "DE recovery copy of "
-void  rec_name_of(const char *path, int index, char *out);   /* index: a nameless file's place, from 0 */
-int   rec_owner(const char *name, char *of, int size);     /* 1: DE's copy (of: whose); 0: not, or not there */
-int   buf_rec_write(const Buffer *b, const char *name, const char *of);   /* 0 written; never over a user's file */
-char *rec_text(const char *name, int *n);                  /* the copy's text, its first line left out; NULL */
 void  buf_insert(Buffer *b, int l, int c, const char *t, int n);  /* cursor to its end */
 void  buf_delete(Buffer *b, int l1, int c1, int l2, int c2);      /* cursor to its start */
 char *buf_text(const Buffer *b, int l1, int c1, int l2, int c2, int *n);
@@ -371,11 +365,19 @@ extern int exit_code;
 int  ed_from_dosdev(void);     /* DOSDEV_BACK set: two ways out (to DOSDev, to DOS) */
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
+/* ---- recovery copies: RECOVER.C (its rules, I1 to I6, at its top) ---------- */
+#define REC_HEAD "DE recovery copy of "
 extern int opt_recover;                   /* Options > Keep recovery copies */
-void ed_idle(void);            /* no key for a while: the platform calls it; writes recovery copies */
-void ed_recover_untitled(void);   /* at the start: offer the new files a lost DE had (UNTITLnn.~ here) */
 extern int recover_later;      /* DE is starting: a recovery copy is asked about after the session */
-void ed_recover_start(void);   /* ... which is now: those, then ed_recover_untitled */
+void ed_idle(void);            /* the platform, waiting for a key: writes copies at a calm moment */
+void ed_awake(void);           /* the platform: a key or a press came (dialogs' too) */
+void rec_offer(Buffer *b);     /* b just opened: its copies offered (or later, at the start) */
+void rec_saved(Buffer *b);     /* b saved: its copy goes */
+void rec_closing(Buffer *b, int discarded);   /* b closing, or DE ending; discarded: its changes let go */
+void ed_recover_start(void);   /* the start's session is back: the offers, then ed_recover_untitled */
+void ed_recover_untitled(void);   /* copies of nameless buffers (UNTITLnn.~) offered */
+void ed_recover_set_dir(const char *dir);   /* where nameless buffers' copies go */
+int  rec_check(const char *name, char *owner, int osize, char **text, long *n);   /* 1 whole, -1 damaged, 0 not DE's */
 extern char cfg_path[DE_PATH];
 void ed_init(void);
 int  ed_open(const char *path, int line);

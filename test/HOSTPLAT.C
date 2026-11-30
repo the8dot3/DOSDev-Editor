@@ -184,6 +184,7 @@ int plat_key(void)
     }
     if (t_kpos < t_nkeys) {
         int k = t_keys[t_kpos++];
+        ed_awake();                    /* (a key, in a dialog too: no copy is written just after it) */
         if (k == DK_MOUSE) {
             mouse.event = t_keys[t_kpos++];
             mouse.wheel = mouse.event == M_WHEEL ? t_wheel : 0;

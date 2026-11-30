@@ -878,8 +878,10 @@ int plat_key(void)
             r.h.ah = 0x10;             /* read it, extended keys too */
             bios(0x16, &r);
             k = translate(r.x.ax);
-            if (k != DK_NONE)
+            if (k != DK_NONE) {
+                ed_awake();            /* (a key: no recovery copy is written just after it) */
                 return k;
+            }
             continue;
         }
         if (has_mouse) {
@@ -889,14 +891,14 @@ int plat_key(void)
                 mrow = mouse.row = row;
                 mcol = mouse.col = col;
                 mouse.event = M_RELEASE;
-                return DK_MOUSE;
+                return ed_awake(), DK_MOUSE;
             }
             if (n && !(b & 1) && !(buttons & 1)) {
                 release_due = 1;       /* pressed and let go between two looks */
                 mrow = mouse.row = pr;
                 mcol = mouse.col = pc;
                 mouse.event = M_PRESS;
-                return DK_MOUSE;
+                return ed_awake(), DK_MOUSE;
             }
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
@@ -905,7 +907,7 @@ int plat_key(void)
                 mouse.row = row;
                 mouse.col = col;
                 mouse.event = (b & 1) ? M_PRESS : M_RELEASE;
-                return DK_MOUSE;
+                return ed_awake(), DK_MOUSE;
             }
             if ((b & 1) && (row != mrow || col != mcol)) {
                 mrow = row;
@@ -913,7 +915,7 @@ int plat_key(void)
                 mouse.row = row;
                 mouse.col = col;
                 mouse.event = M_DRAG;
-                return DK_MOUSE;
+                return ed_awake(), DK_MOUSE;
             }
             if (wheel_left) {
                 mouse.row = row;
@@ -921,7 +923,7 @@ int plat_key(void)
                 mouse.event = M_WHEEL;
                 mouse.wheel = wheel_left;      /* all the steps so far, at once */
                 wheel_left = 0;
-                return DK_MOUSE;
+                return ed_awake(), DK_MOUSE;
             }
         }
         ed_idle();                     /* (it looks at the clock: recovery copies, at a calm moment) */
@@ -1048,6 +1050,11 @@ int plat_exec(const char *cmd, const char *log)
         if (ticking)
             __dpmi_set_real_mode_interrupt_vector(0x1C, &tick_old);
         tick_row = -1;
+        if (has_mouse) {               /* presses while it ran were not for DE */
+            int pr, pc;
+            presses(&pr, &pc);
+            release_due = 0;
+        }
         fflush(stdout);
         fflush(stderr);
         dup2(o1, 1);

@@ -1,0 +1,559 @@
+/* DE - recovery copies: a file's changes not saved survive losing the DOS
+ * session (the DOSBox-X window closed, the power gone).
+ *
+ * The rules this file keeps, and test/DETEST.C checks one by one:
+ *
+ * I1 A copy belongs to exactly one thing: one file (its full path), or one
+ *    nameless buffer of one DE run ("UNTITLED run.n"). Its first line
+ *    says which (REC_HEAD and the owner). DE writes, overwrites or deletes
+ *    a copy only when that owner is the buffer's own, and the buffer
+ *    wrote or adopted it in this run (rec_mine). Two files never share a
+ *    name: NAME.EX~ is tried first (the extension's first two letters and
+ *    ~), then NAME.E0~ to NAME.E9~; a nameless buffer takes the first
+ *    UNTITLnn.~ not there. A buffer keeps the name it was given.
+ * I2 A copy nobody has answered about (Esc, or found while this run has
+ *    its own changes to the file) is never overwritten or deleted: this
+ *    run's copy takes another name, and the old one is offered next time.
+ *    Only "Keep the file" deletes it, and the question says so.
+ * I3 "Open it" and "Show both" give a buffer the recovered text; that
+ *    buffer adopts the copy, which stays as it is until the buffer is
+ *    saved or its changes are let go. Nothing else touches it. With no
+ *    room for a buffer (16 files open), DE says so and keeps the copy.
+ * I4 A copy on disk is whole or not there: it is written under a
+ *    temporary name (the last ~ made $) and then renamed over the old one;
+ *    its last line gives the text's length and checksum, checked before
+ *    it is offered. A copy that fails is said once ("damaged"), never
+ *    offered, never deleted. A write that fails leaves the old copy.
+ * I5 An emptied file has a copy, and is recovered empty. A text larger
+ *    than DE_MAX_FILE gets none (DE could not open it again).
+ * I6 Undoing back to the file deletes nothing: a buffer that adopted a
+ *    copy keeps it, unchanged, until it is saved or let go. A copy older
+ *    than its file is still offered, saying so. "Open it" changes only
+ *    the lines that differ, so marks and the place asked for stay. Keys
+ *    in dialogs count as keys: nothing is written within REC_QUIET of one.
+ *
+ * The copy: REC_HEAD owner '\n', the text (lines joined by '\n'), then
+ * '\n' REC_TAIL bytes checksum '\n', the checksum being s = s * 31 + byte
+ * over the text, 32 bits. */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "DE.H"
+
+#define REC_TAIL  "DE recovery end "
+#define REC_QUIET 3000L                /* ms without a key before a copy is written */
+#define REC_EVERY 30000L               /* ... and at most this often (four times less over 1 MB) */
+
+int opt_recover = 1;
+int recover_later;                     /* DE is starting: offers wait for the session */
+static long last_key_ms;
+static char rec_dir[DE_PATH];          /* where nameless buffers' copies go */
+static unsigned run_id, next_id;
+static char told[16][DE_PATH];         /* damaged copies said already */
+static int ntold;
+static Buffer *pending[MAXFILES];
+static int npending, want = -1;        /* at the start: the file to bring forward when asking */
+
+void ed_awake(void) { last_key_ms = plat_ms(); }
+
+void ed_recover_set_dir(const char *dir) { plat_fullpath(dir, rec_dir); }
+
+static int exists(const char *name)
+{
+    FILE *f = fopen(name, "rb");
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
+
+/* A file's k-th copy name: NAME.EX~, then NAME.E0~ ... NAME.E9~ (NAME.~,
+ * NAME.0~ ... with no extension). */
+static void file_copy_name(const char *full, int k, char *out)
+{
+    const char *dot = strrchr(full, '.'), *sep = strrchr(full, '/'), *sep2 = strrchr(full, '\\');
+    size_t n;
+    if (sep2 > sep)
+        sep = sep2;
+    if (dot && sep && dot < sep)
+        dot = NULL;
+    n = dot ? (size_t)(dot - full) : strlen(full);
+    if (n > DE_PATH - 6)
+        n = DE_PATH - 6;
+    memcpy(out, full, n);
+    out[n++] = '.';
+    if (k == 0) {
+        if (dot && dot[1])
+            out[n++] = dot[1];
+        if (dot && dot[1] && dot[2])
+            out[n++] = dot[2];
+    } else {
+        if (dot && dot[1])
+            out[n++] = dot[1];
+        out[n++] = (char)('0' + k - 1);
+    }
+    out[n++] = '~';
+    out[n] = 0;
+}
+
+static void untitled_name(int nn, char *out)
+{
+    char d[DE_PATH];
+    if (rec_dir[0])
+        snprintf(d, sizeof d, "%s", rec_dir);
+    else
+        plat_fullpath(".", d);
+    snprintf(out, DE_PATH, "%.240s/UNTITL%02d.~", d, nn);
+}
+
+static unsigned long sum_of(const char *p, long n, unsigned long s)
+{
+    long i;
+    for (i = 0; i < n; i++)
+        s = (s * 31 + (unsigned char)p[i]) & 0xFFFFFFFFUL;
+    return s;
+}
+
+/* What is at name: 1 a whole copy (its owner; its text, malloc'd, if
+ * text is given), -1 DE's first line but not whole, 0 not DE's or not
+ * there. */
+int rec_check(const char *name, char *owner, int osize, char **text, long *n)
+{
+    FILE *f = fopen(name, "rb");
+    long size, hl, body, len;
+    unsigned long sum;
+    char *b, *nl, *tail = NULL, *p;
+    size_t hn = strlen(REC_HEAD), tn = strlen(REC_TAIL);
+    if (text)
+        *text = NULL;
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < 0 || size > DE_MAX_FILE + DE_PATH + 64 || fseek(f, 0, SEEK_SET)) {
+        fclose(f);
+        return 0;
+    }
+    b = malloc(size + 1);
+    if (!b || (long)fread(b, 1, size, f) != size) {
+        free(b);
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    b[size] = 0;
+    if ((size_t)size < hn || memcmp(b, REC_HEAD, hn) || !(nl = memchr(b, '\n', size))) {
+        free(b);
+        return 0;
+    }
+    if (owner)
+        snprintf(owner, osize, "%.*s", (int)(nl - b - hn), b + hn);
+    hl = nl + 1 - b;
+    for (p = b + size - 1; p >= nl; p--)       /* the last "\n" REC_TAIL */
+        if (*p == '\n' && (size_t)(b + size - p - 1) >= tn && !memcmp(p + 1, REC_TAIL, tn)) {
+            tail = p;
+            break;
+        }
+    if (!tail || tail < b + hl - 1 || sscanf(tail + 1 + tn, "%ld %lx", &len, &sum) != 2 || b[size - 1] != '\n'
+        || strchr(tail + 1, '\n') != b + size - 1) {
+        free(b);
+        return -1;
+    }
+    body = tail - (b + hl);
+    if (body < 0)
+        body = 0;                              /* (an empty text: the tail's \n is the header's) */
+    if (body != len || sum_of(b + hl, body, 0) != (sum & 0xFFFFFFFFUL)) {
+        free(b);
+        return -1;
+    }
+    if (text) {
+        *text = malloc(body + 1);
+        if (*text) {
+            memcpy(*text, b + hl, body);
+            (*text)[body] = 0;
+        }
+        *n = body;
+    }
+    free(b);
+    return 1;
+}
+
+static long text_size(const Buffer *b)
+{
+    long n = 0;
+    int i;
+    for (i = 0; i < b->n; i++)
+        n += b->ln[i].len + 1;
+    return n;
+}
+
+/* Under the temporary name, then renamed over name. 0 if it is there. */
+static int write_copy(const Buffer *b, const char *name, const char *owner)
+{
+    char tmp[DE_PATH];
+    FILE *f;
+    unsigned long sum = 0;
+    long bytes = 0;
+    int i, ok = 1;
+    snprintf(tmp, sizeof tmp, "%s", name);
+    tmp[strlen(tmp) - 1] = '$';
+    if (exists(tmp) && rec_check(tmp, NULL, 0, NULL, NULL) == 0)
+        return -1;                             /* someone's own file by that name */
+    if (!(f = fopen(tmp, "wb")))
+        return -1;
+    fprintf(f, "%s%s\n", REC_HEAD, owner);
+    for (i = 0; i < b->n && ok; i++) {
+        int len = b->ln[i].s ? b->ln[i].len : 0;
+        if (i > 0) {
+            ok = fputc('\n', f) != EOF;
+            sum = sum_of("\n", 1, sum);
+            bytes++;
+        }
+        if (len && fwrite(b->ln[i].s, 1, len, f) != (size_t)len)
+            ok = 0;
+        sum = sum_of(b->ln[i].s, len, sum);
+        bytes += len;
+    }
+    if (fprintf(f, "\n%s%ld %08lx\n", REC_TAIL, bytes, sum) < 0)
+        ok = 0;
+    if (fflush(f) || ferror(f))
+        ok = 0;
+    if (fclose(f) || !ok) {
+        remove(tmp);
+        return -1;
+    }
+    remove(name);                              /* (DOS won't rename over a file; ours, checked by the caller) */
+    return rename(tmp, name) ? -1 : 0;
+}
+
+static void owner_of(Buffer *b, char *out)
+{
+    if (b->rec_of[0])
+        snprintf(out, DE_PATH, "%s", b->rec_of);
+    else if (b->path[0])
+        plat_fullpath(b->path, out);
+    else {
+        if (!run_id)
+            run_id = ((unsigned)time(NULL) ^ (unsigned)plat_ms()) | 1;
+        if (!b->rec_id)
+            b->rec_id = ++next_id;
+        snprintf(out, DE_PATH, "UNTITLED %u.%u", run_id, (unsigned)b->rec_id);
+    }
+}
+
+/* Is the copy at b's name b's own: written or adopted by it in this run,
+ * and still saying the owner it was written for? (I1) */
+static int ours(const Buffer *b)
+{
+    char owner[DE_PATH];
+    if (!b->rec_mine || !b->rec_name[0] || rec_check(b->rec_name, owner, sizeof owner, NULL, NULL) == 0)
+        return 0;
+    return !strcmp(owner, b->rec_owner);
+}
+
+/* Is name a copy some open buffer has made its own in this run? */
+static int someones(const char *name)
+{
+    int i;
+    for (i = 0; i < nfiles; i++)
+        if (files[i]->rec_mine && ed_same_path(files[i]->rec_name, name))
+            return 1;
+    return 0;
+}
+
+/* The name b writes its copy under: its own, else the first free one. */
+static int choose_name(Buffer *b, char *out)
+{
+    char full[DE_PATH];
+    int k;
+    if (b->rec_name[0] && ((b->rec_mine && ours(b)) || (!b->path[0] && !b->rec_of[0] && !exists(b->rec_name)))) {
+        snprintf(out, DE_PATH, "%s", b->rec_name);
+        return 1;                              /* its own, or a nameless buffer's for life */
+    }
+    if (!b->path[0] && !b->rec_of[0]) {
+        for (k = 1; k < 100; k++) {
+            untitled_name(k, out);
+            if (!exists(out) && !someones(out))
+                return 1;
+        }
+        return 0;
+    }
+    plat_fullpath(b->rec_of[0] ? b->rec_of : b->path, full);
+    for (k = 0; k <= 10; k++) {
+        file_copy_name(full, k, out);
+        if (!exists(out) && !someones(out))
+            return 1;
+    }
+    return 0;
+}
+
+void ed_idle(void)
+{
+    long now = plat_ms();
+    int i;
+    if (last_key_ms > now)
+        last_key_ms = now;                     /* past midnight, the BIOS's clock starts again */
+    if (!opt_recover || now - last_key_ms < REC_QUIET)
+        return;
+    for (i = 0; i < nfiles; i++) {
+        Buffer *b = files[i];
+        char name[DE_PATH], owner[DE_PATH];
+        if (!buf_modified(b) || (b->rec_mine && b->edits == b->rec_edits))
+            continue;                          /* nothing to keep, or kept as it is */
+        if (b->rec_ms > now)
+            b->rec_ms = 0;
+        if (b->rec_ms && (now - b->rec_ms < REC_EVERY || (now - b->rec_ms < 4 * REC_EVERY && text_size(b) > 1024L * 1024)))
+            continue;
+        b->rec_ms = now;                       /* (tried: not again at once, if it fails) */
+        if (text_size(b) > DE_MAX_FILE)
+            continue;                          /* I5: too large to open again */
+        owner_of(b, owner);
+        if (!choose_name(b, name) || write_copy(b, name, owner))
+            continue;
+        snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
+        snprintf(b->rec_owner, sizeof b->rec_owner, "%s", owner);
+        b->rec_mine = 1;
+        b->rec_edits = b->edits;
+    }
+}
+
+/* b's own copy goes (saved, or its changes let go). */
+static void drop(Buffer *b)
+{
+    if (ours(b))
+        remove(b->rec_name);
+    if (b->path[0] || b->rec_of[0])
+        b->rec_name[0] = 0;                    /* a nameless buffer keeps its name */
+    b->rec_mine = b->rec_kept = 0;
+    b->rec_of[0] = 0;
+}
+
+void rec_saved(Buffer *b) { drop(b); }
+
+void rec_closing(Buffer *b, int discarded)
+{
+    if (discarded || !b->rec_kept)
+        drop(b);                               /* I6: an adopted copy, unchanged, stays */
+}
+
+/* b's text becomes t: only the lines that differ change, as one step for
+ * Ctrl-Z, so marks and the place on the others stay. */
+static void apply_text(Buffer *b, const char *t, long n)
+{
+    const char **nl;
+    int *nlen, m = 1, p = 0, s = 0, i, e;
+    long k;
+    for (k = 0; k < n; k++)
+        if (t[k] == '\n')
+            m++;
+    nl = xrealloc(NULL, m * sizeof *nl);
+    nlen = xrealloc(NULL, m * sizeof *nlen);
+    nl[0] = t;
+    for (k = 0, i = 0; k <= n; k++)
+        if (k == n || t[k] == '\n') {
+            nlen[i] = (int)(t + k - nl[i]);
+            if (++i < m)
+                nl[i] = t + k + 1;
+        }
+    while (p < b->n && p < m && b->ln[p].len == nlen[p] && !memcmp(b->ln[p].s, nl[p], nlen[p]))
+        p++;
+    while (s < b->n - p && s < m - p && b->ln[b->n - 1 - s].len == nlen[m - 1 - s]
+           && !memcmp(b->ln[b->n - 1 - s].s, nl[m - 1 - s], nlen[m - 1 - s]))
+        s++;
+    buf_group(b);
+    b->sel = 0;
+    e = b->n - s;                              /* the old lines p .. e-1 become the new p .. m-s-1 */
+    if (p < e || p < m - s) {
+        const char *from = nl[p < m - s ? p : 0];
+        long len = p < m - s ? (long)(nl[m - s - 1] + nlen[m - s - 1] - nl[p]) : 0;
+        if (p < e && p < m - s) {
+            buf_delete(b, p, 0, e - 1, b->ln[e - 1].len);
+            buf_insert(b, p, 0, from, (int)len);
+        } else if (p < e) {                    /* lines go */
+            if (e < b->n)
+                buf_delete(b, p, 0, e, 0);
+            else if (p > 0)
+                buf_delete(b, p - 1, b->ln[p - 1].len, e - 1, b->ln[e - 1].len);
+            else
+                buf_delete(b, 0, 0, e - 1, b->ln[e - 1].len);
+        } else {                               /* lines come */
+            char *x = xrealloc(NULL, len + 2);
+            if (p < b->n) {
+                memcpy(x, from, len);
+                x[len] = '\n';
+                buf_insert(b, p, 0, x, (int)len + 1);
+            } else {
+                x[0] = '\n';
+                memcpy(x + 1, from, len);
+                buf_insert(b, b->n - 1, b->ln[b->n - 1].len, x, (int)len + 1);
+            }
+            free(x);
+        }
+    }
+    free(nl);
+    free(nlen);
+    if (b->cy > b->n - 1)
+        b->cy = b->n - 1;
+    if (b->cx > b->ln[b->cy].len)
+        b->cx = b->ln[b->cy].len;
+}
+
+static void adopt(Buffer *b, const char *name, const char *owner)
+{
+    snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
+    snprintf(b->rec_owner, sizeof b->rec_owner, "%s", owner);
+    snprintf(b->rec_of, sizeof b->rec_of, "%s", owner);
+    b->rec_mine = b->rec_kept = 1;
+    b->rec_edits = b->edits;                   /* written as it is */
+}
+
+static void damaged(const char *name)
+{
+    int i;
+    for (i = 0; i < ntold; i++)
+        if (ed_same_path(told[i], name))
+            return;
+    if (ntold < 16)
+        snprintf(told[ntold++], DE_PATH, "%s", name);
+    ed_message(1, "A damaged recovery copy, %s, was found and left alone.", base_name(name));
+}
+
+/* The copies of b's file this run has not made its own, offered in turn. */
+static void offer_now(Buffer *b)
+{
+    static const char *const how[] = { "~O~pen it", "~K~eep the file", "~S~how both" };
+    char full[DE_PATH], name[DE_PATH], owner[DE_PATH], q[DE_PATH + 300];
+    char *t;
+    long n, tf, tr;
+    int k, a, r;
+    plat_fullpath(b->path, full);
+    for (k = 0; k <= 10; k++) {
+        file_copy_name(full, k, name);
+        if (!exists(name) || someones(name))
+            continue;
+        r = rec_check(name, owner, sizeof owner, &t, &n);
+        if (r == 0 || !ed_same_path(owner, full)) {
+            free(t);
+            continue;
+        }
+        if (r < 0) {
+            damaged(name);
+            continue;
+        }
+        snprintf(q, sizeof q, "DE was closed with unsaved changes to %s. They are in %s.%s Open it, keep the file "
+                 "as it is (the copy is deleted), or show both side by side?", base_name(full), base_name(name),
+                 plat_mtime(full, &tf) == 0 && plat_mtime(name, &tr) == 0 && tf > tr
+                 ? " The file was changed after this copy was made." : "");
+        if (want >= 0) {                       /* (the file asked about in front) */
+            if (split && view_other_buffer() == b)
+                view_other();
+            cur = want;
+            want = -1;
+        }
+        a = msg_box("Unsaved changes", q, how, 3, 0);
+        if (a == 1)
+            remove(name);
+        if (a == 0) {
+            apply_text(b, t, n);
+            adopt(b, name, full);
+            ed_message(0, "The recovered text of %s: F2 saves it, Ctrl-Z gives back the file.", base_name(full));
+        } else if (a == 2) {
+            if (nfiles >= MAXFILES)
+                ed_message(1, "%d files are open: close one, and DE offers the copy again next time.", MAXFILES);
+            else {
+                Buffer *rb;
+                if (split)
+                    view_split();
+                view_split();
+                view_other();                  /* the file on the left, the copy on the right */
+                ed_new();
+                rb = files[cur];
+                apply_text(rb, t, n);
+                rb->cy = rb->cx = 0;
+                adopt(rb, name, full);
+                ed_message(0, "Left, %s as it is; right, the recovered text, not saved yet.", base_name(full));
+            }
+        }
+        free(t);
+        if (a != 1)
+            return;                            /* Esc, or one taken: the rest wait */
+    }
+}
+
+void rec_offer(Buffer *b)
+{
+    if (!opt_recover || !b->path[0])
+        return;
+    if (recover_later) {
+        if (npending < MAXFILES)
+            pending[npending++] = b;
+        return;
+    }
+    offer_now(b);
+}
+
+void ed_recover_untitled(void)
+{
+    static const char *const how[] = { "~O~pen it", "~D~elete it" };
+    char name[DE_PATH], owner[DE_PATH], q[DE_PATH + 160], *t;
+    long n;
+    int k, a, r;
+    if (!opt_recover)
+        return;
+    for (k = 1; k < 100; k++) {
+        untitled_name(k, name);
+        if (!exists(name) || someones(name))
+            continue;
+        r = rec_check(name, owner, sizeof owner, &t, &n);
+        if (r == 0 || strncmp(owner, "UNTITLED", 8)) {
+            free(t);
+            continue;
+        }
+        if (r < 0) {
+            damaged(name);
+            continue;
+        }
+        snprintf(q, sizeof q, "DE was closed with a new file that has no name and was not saved. It is in %s. "
+                 "Open it, or delete the copy?", base_name(name));
+        a = msg_box("Unsaved changes", q, how, 2, 0);
+        if (a == 1)
+            remove(name);
+        if (a == 0) {
+            Buffer *rb = NULL;
+            if (nfiles == 1 && !files[0]->path[0] && !buf_modified(files[0]) && files[0]->n == 1 && !files[0]->ln[0].len)
+                rb = files[cur = 0];           /* the empty new file makes way */
+            else if (nfiles < MAXFILES) {
+                ed_new();
+                rb = files[cur];
+            }
+            if (!rb)
+                ed_message(1, "%d files are open: close one, and DE offers the copy again next time.", MAXFILES);
+            else {
+                apply_text(rb, t, n);
+                rb->cy = rb->cx = 0;
+                adopt(rb, name, owner);
+            }
+        }
+        free(t);
+    }
+}
+
+void ed_recover_start(void)
+{
+    int i, k;
+    recover_later = 0;
+    if (!rec_dir[0]) {
+        Project p;
+        proj_find(nfiles && files[cur]->path[0] ? files[cur] : NULL, &p);
+        snprintf(rec_dir, sizeof rec_dir, "%s", p.dir);    /* the project's folder, or DE's own */
+    }
+    for (k = 0; k < npending; k++)
+        for (i = 0; i < nfiles; i++)
+            if (files[i] == pending[k]) {
+                want = i;
+                offer_now(files[i]);
+                want = -1;
+                break;
+            }
+    npending = 0;
+    ed_recover_untitled();
+}

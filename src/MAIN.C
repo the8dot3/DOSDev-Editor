@@ -18,15 +18,28 @@ static const char *opt_value(const char *a, const char *name)
     return *a == ':' ? a + 1 : NULL;
 }
 
+/* A number from s, kept between 0 and 10,000,000 (no overflow). */
+static int clamped(const char *s)
+{
+    long v = 0;
+    int neg = *s == '-';
+    if (*s == '-' || *s == '+')
+        s++;
+    for (; *s >= '0' && *s <= '9'; s++)
+        if (v < 10000000L)
+            v = v * 10 + (*s - '0');
+    return neg ? 0 : v > 10000000L ? 10000000 : (int)v;
+}
+
 /* +LINE or +LINE:COL. A column that isn't a number is no column. */
 static void line_col(const char *a, int *line, int *col)
 {
     char *end;
-    *line = atoi(a + 1);
+    *line = clamped(a + 1);
     *col = 0;
     end = strchr(a, ':');
     if (end && end[1] >= '0' && end[1] <= '9')
-        *col = atoi(end + 1);
+        *col = clamped(end + 1);
 }
 
 /* Go to a +LINE:COL: the column as DOSDev's GCC counts it. */

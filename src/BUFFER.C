@@ -663,11 +663,10 @@ static void temp_name(const char *path, char *out)
 }
 
 /* Writes the lines to a file: 1 if all of it went. Lines that were left
- * without text (memory ran out) write as empty. (append: after what is
- * there, a recovery copy's first line.) */
-static int put_lines(const Buffer *b, const char *name, const char *how)
+ * without text (memory ran out) write as empty. */
+static int write_lines(const Buffer *b, const char *name)
 {
-    FILE *f = fopen(name, how);
+    FILE *f = fopen(name, "wb");
     int i, ok = 1;
     const char *eol = b->crlf ? "\r\n" : "\n";
 
@@ -694,8 +693,6 @@ static int put_lines(const Buffer *b, const char *name, const char *how)
     return ok;
 }
 
-static int write_lines(const Buffer *b, const char *name) { return put_lines(b, name, "wb"); }
-static int append_lines(const Buffer *b, const char *name) { return put_lines(b, name, "ab"); }
 
 /* The language of the text by this name: lang_of_text on the first 4 KB
  * of the lines, as buf_load reads them from the file. */
@@ -755,76 +752,6 @@ static int exists(const char *name)
     if (f)
         fclose(f);
     return f != NULL;
-}
-
-/* ---- recovery copies ----------------------------------------------------------- */
-
-void rec_name_of(const char *path, int index, char *out)
-{
-    const char *dot = strrchr(path, '.'), *sep = strrchr(path, '/'), *sep2 = strrchr(path, '\\');
-    size_t n;
-    if (!path[0]) {
-        sprintf(out, "UNTITL%02d.~", (index + 1) % 100);
-        return;
-    }
-    if (sep2 > sep)
-        sep = sep2;
-    if (!dot || (sep && dot < sep))
-        dot = NULL;
-    n = dot ? (size_t)(dot - path) : strlen(path);
-    if (n > DE_PATH - 5)
-        n = DE_PATH - 5;
-    memcpy(out, path, n);
-    out[n++] = '.';
-    if (dot) {
-        int k;
-        for (k = 1; k <= 2 && dot[k]; k++)
-            out[n++] = dot[k];
-    }
-    out[n++] = '~';
-    out[n] = 0;
-}
-
-int rec_owner(const char *name, char *of, int size)
-{
-    FILE *f = fopen(name, "rb");
-    char line[DE_PATH + 40];
-    size_t n = strlen(REC_HEAD);
-    if (!f)
-        return 0;
-    if (!fgets(line, sizeof line, f))
-        line[0] = 0;
-    fclose(f);
-    if (strncmp(line, REC_HEAD, n))
-        return 0;
-    line[strcspn(line, "\r\n")] = 0;
-    if (of)
-        snprintf(of, size, "%s", line + n);
-    return 1;
-}
-
-int buf_rec_write(const Buffer *b, const char *name, const char *of)
-{
-    FILE *f;
-    if (exists(name) && !rec_owner(name, NULL, 0))
-        return -1;                     /* someone's own file by that name */
-    f = fopen(name, "wb");
-    if (!f)
-        return -1;
-    fprintf(f, "%s%s%s", REC_HEAD, of[0] ? of : "UNTITLED", b->crlf ? "\r\n" : "\n");
-    if (fclose(f))
-        return -1;
-    return append_lines(b, name) ? 0 : -1;
-}
-
-char *rec_text(const char *name, int *n)
-{
-    Buffer *t = buf_new();
-    char *s = NULL;
-    if (buf_load(t, name) == 0 && t->n > 1)
-        s = buf_text(t, 1, 0, t->n - 1, t->ln[t->n - 1].len, n);
-    buf_free(t);
-    return s;
 }
 
 /* Out of memory: the text goes to NAME.SAV (the file's name with .SAV), or

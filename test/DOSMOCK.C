@@ -302,6 +302,7 @@ int system(const char *cmd)
 void scr_pointer(int row, int col) { (void)row; (void)col; }
 void scr_pointer_lost(void) {}
 void ed_idle(void) {}
+void ed_awake(void) {}
 
 static void key_in(unsigned short k) { if (ktail < 32) keyq[ktail++] = k; }
 
@@ -601,7 +602,10 @@ static void test_quick_click(void)
     e2 = mouse.event;
     CHECK(k1 == DK_MOUSE && e1 == M_PRESS && r1 == 5 && c1 == 12, "the press, where it was");
     CHECK(k2 == DK_MOUSE && e2 == M_RELEASE && mouse.row == 7 && mouse.col == 20, "...then the release, where the mouse is now: a fast drag selects");
-    m_presses = 0;
+    m_presses = 2;                     /* clicks while a build ran into its log */
+    run_quietly("make", "dosmock.log");
+    remove("dosmock.log");
+    CHECK(m_presses == 0, "a build with DE's screen: the presses made while it ran are let go, not taken as clicks after");
     plat_done();
 }
 
