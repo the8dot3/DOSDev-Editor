@@ -4328,6 +4328,28 @@ static void test_focus_marks(void)
           && strstr(snap_row((t_rows - 8) / 2 + 5), "\x11  ") != NULL);
 }
 
+/* 0.10: every command a key gives is in a menu too, so a key DOSBox-X
+ * keeps (Ctrl-F9, Ctrl-F2 there) never leaves it out of reach. */
+static void test_keys_in_menus(void)
+{
+    int i, k, cmd, missing = 0;
+    puts("Every key's command is in a menu");
+    fresh();
+    for (i = 0; (cmd = ed_shortcut(i, &k)) >= 0; i++)
+        if (!menu_has(cmd)) {
+            printf("        key %04X: command %d is in no menu\n", k, cmd);
+            missing++;
+        }
+    CHECK("every key in DE's key table has its command in a menu", i > 40 && missing == 0);
+    CHECK("...Ins (overtype) too: Edit > Overtype", menu_has(C_OVERTYPE));
+    keys(2, KM_ALT | 'E', 'y');
+    run();
+    CHECK("...which turns overtype on", overwrite == 1);
+    keys(2, KM_ALT | 'E', 'y');
+    run();
+    CHECK("...and off", overwrite == 0);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4392,6 +4414,7 @@ int main(int argc, char **argv)
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();
+    test_keys_in_menus();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

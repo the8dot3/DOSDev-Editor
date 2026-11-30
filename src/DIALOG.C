@@ -128,6 +128,17 @@ static int build(int m, Item *out)
     return n;
 }
 
+int menu_has(int cmd)
+{
+    Item items[MAXITEMS];
+    int m, i, n;
+    for (m = 0; m < NMENUS; m++)
+        for (i = 0, n = build(m, items); i < n; i++)
+            if (items[i].label && items[i].cmd == cmd)
+                return 1;
+    return 0;
+}
+
 void menu_bar(void)
 {
     int i, c = 1;

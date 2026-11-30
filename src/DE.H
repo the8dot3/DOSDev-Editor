@@ -430,6 +430,8 @@ void menu_bar(void);                      /* draws row 0 */
 int  menu_run(int which);                 /* returns a command, or C_NONE */
 int  menu_at(int col);                    /* which menu is at a column of row 0 */
 int  menu_for_key(int k);                 /* Alt+letter: which menu, or -1 */
+int  menu_has(int cmd);                   /* is the command in a menu (as the menus are now)? */
+int  ed_shortcut(int i, int *key);        /* the i-th key of the key table, and its command; -1 past the end */
 int  input_box(const char *title, const char *label, char *buf, int size);
 /* ... with a choice under the line, "[x] ~W~hole words": Alt and its letter,
  * or a click, turn it on and off (*on). */

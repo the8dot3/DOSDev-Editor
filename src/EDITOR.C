@@ -1795,6 +1795,14 @@ static const struct { int key, cmd; } shortcuts[] = {
     { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { 0, 0 }
 };
 
+int ed_shortcut(int i, int *key)
+{
+    if (i < 0 || !shortcuts[i].key)
+        return -1;
+    *key = shortcuts[i].key;
+    return shortcuts[i].cmd;
+}
+
 static int shortcut(int k)
 {
     int i;
