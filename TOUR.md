@@ -4,8 +4,8 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `a2259e0`, which
-is DE 0.10 (fixes found by a day's use: two ways out, recovery copies,
+Everything here was checked against the code at commit `411f64b`, which
+is DE 0.10.1 (0.10 with fixes from two walk-throughs; 0.10 had fixes found by a day's use: two ways out, recovery copies,
 Replace going round, columns from DOSDev, and more; see CHANGELOG.md),
 on 0.9.1: 0.9's breakpoints for GDB and bookmarks, the word under the
 cursor's uses marked, a column guide, and DOSDev's screen size, on top
@@ -2808,7 +2808,7 @@ to its buffer when the file is open, or when it opens later.
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(692 checks at `a2259e0`, all passing, and 39 in `DOSMOCK.C`; DE 0.9.1 had
+(724 checks at `411f64b`, all passing, and 40 in `DOSMOCK.C`; DE 0.9.1 had
 563, DE 0.7 357, DE 0.6 253).
 
 ### How a test drives the editor
