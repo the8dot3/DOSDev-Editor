@@ -379,8 +379,12 @@ static int crash_place(const Project *p, const char *program, int st)
     if (!(f = fopen(out, "r")))
         return 0;
     while (!found && fgets(line, sizeof line, f)) {
-        char *s = strstr(line, ", line "), name[80];
-        if (s && sscanf(s, ", line %d of %79s", &lno, name) == 2) {
+        /* SYMIFY's line, as DJGPP's writes it (seen in DOS):
+         *   0x00001714 main+43, file d:/crash/MAIN.C, line 7 */
+        char *s = strstr(line, ", file "), *e2, name[DE_PATH];
+        if (s && (e2 = strstr(s + 7, ", line ")) != NULL && e2 - (s + 7) < (int)sizeof name
+            && sscanf(e2, ", line %d", &lno) == 1) {
+            snprintf(name, sizeof name, "%.*s", (int)(e2 - (s + 7)), s + 7);
             path_join(p->dir, name, full);
             if (mtime_of(full) >= 0 && in_folder(full, p->dir, 1)) {   /* (a library's file outside: not the place) */
                 snprintf(file, sizeof file, "%s", full);

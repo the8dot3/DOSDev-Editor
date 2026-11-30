@@ -5303,7 +5303,7 @@ static void test_crash_place(void)
     /* a stand-in SYMIFY: -i TRACE -o OUT PROGRAM */
     write_file("CR/BIN/symify", "#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) out=$2; shift;; -i) shift;; esac; shift; done\n"
                "[ -f \"$1\" ] || exit 1\n"   /* the program it reads, from the folder it is run in */
-               "printf 'Exiting due to signal SIGSEGV\\nCall frame traceback EIPs:\\n  0x000034f3 _main+51, line 5 of MAIN.C\\n  0x00003b9e ___crt1_startup+178\\n' > \"$out\"\n", -1);
+               "printf 'Exiting due to signal SIGSEGV\\nCall frame traceback EIPs:\\n  0x000034f3 main+51, file %s, line 5\\n  0x00003b9e ___crt1_startup+178\\n' \"$PWD/MAIN.C\" > \"$out\"\n", -1);
     chmod(path("CR/BIN/symify"), 0755);
     snprintf(pathv, sizeof pathv, "%s:%s", path("CR/BIN"), old ? old : "/bin:/usr/bin");
     setenv("PATH", pathv, 1);
@@ -5413,6 +5413,14 @@ static void test_review_names(void)
         CHECK("N1: two names differing in case: the one typed exactly is opened", bad == 0);
     }
     fresh();
+    ed_open("notes.txt", 0);
+    run();
+    CHECK("N7: notes.txt and NOTES.TXT both there: opening one says DOS reaches only one of them", strstr(row_text(24), "in another case") != NULL);
+    type("z");
+    keys(2, DK_F2, 'n');
+    run();
+    CHECK("...and F2 asks first (DOSBox-X may write the other); No writes nothing", file_is("R2/notes.txt", "lower\n", -1) && file_is("R2/NOTES.TXT", "UPPER\n", -1));
+    fresh();
     ed_open("zeta.txt", 0);
     CHECK("N3: two or more in another case, none exact: as typed (a new file, nothing of theirs read)", !strcmp(base_name(files[cur]->path), "zeta.txt") && files[cur]->n == 1 && !files[cur]->ln[0].len);
     fresh();
@@ -5428,9 +5436,9 @@ static void test_review_names(void)
     fresh();
     type("NEW");
     keys(2, KM_ALT | 'F', 'a');
-    type("ALPHA.C\ny");
+    type("ALPHA.C\nyy");
     run();
-    CHECK("...Yes: ALPHA.C written, alpha.c untouched", file_is("R2/ALPHA.C", "NEW\r\n", -1) && file_is("R2/alpha.c", "la\n", -1));
+    CHECK("...Yes, and Yes to N7's question: ALPHA.C written, alpha.c untouched", file_is("R2/ALPHA.C", "NEW\r\n", -1) && file_is("R2/alpha.c", "la\n", -1));
     write_file("R2/ALPHA.C", "UA\n", -1);
     fresh();
     type("NEW");

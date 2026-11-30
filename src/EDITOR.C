@@ -428,7 +428,12 @@ static int is_83(const char *n)
  * N5 a folder DE cannot read: the name as typed;
  * N6 a save writes only the file the buffer came from (that very name) or
  *    the one its question named, as the folder spells it ("ALPHA.C exists.
- *    Replace it?"): never another that differs only in case. */
+ *    Replace it?"): never another that differs only in case;
+ * N7 but where the folder holds names that differ only in case, DOS
+ *    (DOSBox-X's long-name drive) reaches just one of them, its own
+ *    choice: DE says so when such a file is opened, and asks before
+ *    saving it, No first (seen in DOSBox-X: notes.txt opened NOTES.TXT's
+ *    text). */
 void ed_name_case(char *path)
 {
     char *base = (char *)base_name(path), dir[DE_PATH], other[DE_PATH], *s, *dot;
@@ -459,6 +464,28 @@ void ed_name_case(char *path)
     if (is_83(base) && !eq_nocase(other, "makefile"))
         for (s = base; *s; s++)         /* N4 */
             *s = (char)toupper((unsigned char)*s);
+}
+
+/* N7: are there other names in the folder that differ from this one only
+ * in case? DOS (DOSBox-X's drive) reaches only one of such names, its own
+ * choice, whatever DE asks for: so DE says so, and asks before a save. */
+static int case_twins(const char *path)
+{
+    const char *base = base_name(path);
+    char dir[DE_PATH];
+    DIR *d;
+    struct dirent *e;
+    int n = 0;
+    if (!base[0])
+        return 0;
+    snprintf(dir, sizeof dir, "%.*s", base > path ? (int)(base - path) : 1, base > path ? path : ".");
+    if ((d = opendir(dir)) == NULL)
+        return 0;
+    while ((e = readdir(d)) != NULL)
+        if (strlen(e->d_name) == strlen(base) && eq_nocase(e->d_name, base) && strcmp(e->d_name, base))
+            n++;
+    closedir(d);
+    return n;
 }
 
 /* Does the folder hold exactly this name (not only one in another case)? */
@@ -593,6 +620,8 @@ int ed_open(const char *named, int line)
         words_build(b);          /* now, while a wait is expected, not at the first word typed */
     msgs_attach(b);
     marks_attach(b);
+    if (case_twins(path))
+        ed_message(1, "%s has a twin in another case here: DOS reaches only one. Rename one.", base_name(path));
     if (r == 1) {
         b->crlf = folder_crlf(b);
         ed_message(0, "%s is a new file; F2 saves it.", base_name(path));
@@ -700,6 +729,14 @@ static int save_file(int i, int as)
             if (msg_box("Save as", q, yn, 2, 0) != 0)
                 return 0;
         }
+    }
+    if (case_twins(p)) {
+        static const char *const ny[] = { "~N~o", "~Y~es" };
+        char q[DE_PATH + 160];
+        snprintf(q, sizeof q, "Another file here has the name %s in another case. DOS can't tell them apart: "
+                 "it may write the other one. Save anyway?", base_name(p));
+        if (msg_box("Save", q, ny, 2, 0) != 1)
+            return 0;
     }
     if (b->path[0] && same_file_exact(p, b->path) && buf_changed_on_disk(b)) {
         static const char *const rk[] = { "~R~eload", "~K~eep mine" };
