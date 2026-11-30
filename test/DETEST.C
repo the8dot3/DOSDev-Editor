@@ -3994,6 +3994,73 @@ static void test_command_line(void)
     msgs_clear(NULL);
 }
 
+/* 0.10: F12 on <stdio.h> opens the project's compiler's header: DJGPP's
+ * for a project debugged with GDB or built with gcc, Watcom's for WD or
+ * wcl; and a C file's header opens as C. */
+static void test_system_headers(void)
+{
+    char *dj = getenv("DJDIR") ? strdup(getenv("DJDIR")) : NULL, *inc = getenv("INCLUDE") ? strdup(getenv("INCLUDE")) : NULL;
+    puts("F12 on a system header: the project's compiler's");
+    mkdir(path("DJ"), 0777);
+    mkdir(path("DJ/include"), 0777);
+    mkdir(path("WAT"), 0777);
+    mkdir(path("WAT/H"), 0777);
+    write_file("DJ/include/stdio.h", "/* DJGPP's */\n#ifdef __cplusplus\nnamespace std {\n#endif\nint printf(const char *, ...);\n", -1);
+    write_file("WAT/H/stdio.h", "/* Open Watcom's */\n#ifdef __cplusplus\nnamespace std {\n#endif\nint printf(const char *, ...);\n", -1);
+    setenv("DJDIR", path("DJ"), 1);
+    setenv("INCLUDE", path("WAT/H"), 1);               /* as DOSDev's Workbench sets it: Watcom's */
+    mkdir(path("GP"), 0777);
+    write_file("GP/project.ini", "[project]\nbuild_on = linux\nbuild = make\ndebug = GDB MAIN.EXE\n", -1);
+    write_file("GP/MAIN.C", "#include <stdio.h>\nint main(void) { return 0; }\n", -1);
+    fresh();
+    ed_open(path("GP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("a GDB project: DJGPP's stdio.h, not Watcom's from INCLUDE", strstr(files[cur]->path, "DJ/include/stdio.h") != NULL);
+    CHECK("...opened from a C file, it is C", files[cur]->lang == L_C);
+    mkdir(path("WP"), 0777);
+    write_file("WP/project.ini", "[project]\nbuild_on = linux\nbuild = make\ndebug = WD /TR=RSI MAIN.EXE\n", -1);
+    write_file("WP/MAIN.C", "#include <stdio.h>\n", -1);
+    fresh();
+    ed_open(path("WP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("a WD project: Watcom's", strstr(files[cur]->path, "WAT/H/stdio.h") != NULL);
+    mkdir(path("MP"), 0777);
+    write_file("MP/Makefile", "SRC = MAIN.C\nall:\n\twcl386 -q -bt=dos -fe=MAIN.EXE $(SRC)\n", -1);
+    write_file("MP/project.ini", "[project]\nbuild_on = linux\nbuild = make\n", -1);
+    write_file("MP/MAIN.C", "#include <stdio.h>\n", -1);
+    fresh();
+    ed_open(path("MP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("no debug command: the Makefile's wcl386 says Watcom", strstr(files[cur]->path, "WAT/H/stdio.h") != NULL);
+    mkdir(path("BP"), 0777);
+    write_file("BP/BUILD.BAT", "@ECHO OFF\r\ngcc -Wall -g -o MAIN.EXE *.C\r\n", -1);
+    write_file("BP/MAIN.C", "#include <stdio.h>\n", -1);
+    fresh();
+    ed_open(path("BP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("a BUILD.BAT with gcc: DJGPP's", strstr(files[cur]->path, "DJ/include/stdio.h") != NULL);
+    write_file("BP/BUILD.BAT", "@ECHO OFF\r\nREM nothing\r\n", -1);
+    fresh();
+    ed_open(path("BP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("nothing says which: DJGPP's, with DJDIR set", strstr(files[cur]->path, "DJ/include/stdio.h") != NULL);
+    unsetenv("DJDIR");
+    fresh();
+    ed_open(path("GP/MAIN.C"), 0);
+    keys(2, DK_RIGHT, DK_F12);
+    run();
+    CHECK("...and with no DJDIR, INCLUDE's after all", strstr(files[cur]->path, "WAT/H/stdio.h") != NULL);
+    if (dj) setenv("DJDIR", dj, 1); else unsetenv("DJDIR");
+    if (inc) setenv("INCLUDE", inc, 1); else unsetenv("INCLUDE");
+    free(dj);
+    free(inc);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4052,6 +4119,7 @@ int main(int argc, char **argv)
     test_two_exits();
     test_replace_round_and_words();
     test_command_line();
+    test_system_headers();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

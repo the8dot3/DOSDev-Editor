@@ -53,7 +53,11 @@ DOSDev sets these in every DOSBox-X start:
   it. Anything else in it is passed over.
 
 DE also reads `INCLUDE` and `DJDIR` to find headers for F12 on an
-`#include` line.
+`#include` line: the project's compiler's first (since 0.10). A project
+whose `debug` is GDB, or whose `project.ini`, `Makefile` or `BUILD.BAT`
+names gcc, is DJGPP's (`DJDIR`'s include folder); one with WD, or wcl,
+wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
+`DJDIR` is set.
 
 ## project.ini
 

@@ -938,12 +938,82 @@ static const char *def_info(int i)
     return defs[i].path;
 }
 
-/* #include "FILE": where is FILE? */
+/* Is word in s, as a word of its own at its start (wcl386 has wcl)? */
+static int has_word(const char *s, const char *word)
+{
+    const char *p;
+    for (p = s; (p = strstr(p, word)) != NULL; p++)
+        if (p == s || !(isalnum((unsigned char)p[-1]) || p[-1] == '_'))
+            return 1;
+    return 0;
+}
+
+/* What a file says about the compiler, in small letters: 'W' Open Watcom,
+ * 'D' DJGPP (gcc), 0 nothing. */
+static int text_says(const char *t)
+{
+    if (has_word(t, "wcl") || has_word(t, "wcl386") || has_word(t, "wcc") || has_word(t, "wcc386") || has_word(t, "owcc"))
+        return 'W';
+    if (strstr(t, "gcc") || strstr(t, "gpp") || strstr(t, "g++") || strstr(t, "djgpp"))
+        return 'D';
+    return 0;
+}
+
+static int file_says(const char *dir, const char *name)
+{
+    char p[DE_PATH], t[8192];
+    FILE *f;
+    size_t n, i;
+    path_join(dir, name, p);
+    if (!(f = fopen(p, "rb")))
+        return 0;
+    n = fread(t, 1, sizeof t - 1, f);
+    fclose(f);
+    for (i = 0; i < n; i++)
+        t[i] = (char)tolower((unsigned char)t[i]);
+    t[n] = 0;
+    return text_says(t);
+}
+
+/* The project's compiler, for the headers F12 opens: 'W' Open Watcom, 'D'
+ * DJGPP, 0 unknown. Its debugger says first (WD is Watcom's, GDB DJGPP's),
+ * then project.ini, the Makefile and BUILD.BAT. */
+static int compiler_of(const Project *p)
+{
+    char w[32];
+    const char *s = p->debug, *e;
+    int i, c;
+    while (*s == ' ' || *s == '"')
+        s++;
+    for (e = s; *e && *e != ' ' && *e != '"'; e++)
+        ;
+    for (i = 0; s + i < e && i < 31; i++)
+        w[i] = (char)tolower((unsigned char)s[i]);
+    w[i] = 0;
+    if (strrchr(w, '\\') || strrchr(w, '/'))
+        memmove(w, base_name(w), strlen(base_name(w)) + 1);
+    if (strstr(w, ".exe"))
+        *strstr(w, ".exe") = 0;
+    if (!strcmp(w, "wd") || !strcmp(w, "wdw"))
+        return 'W';
+    if (!strcmp(w, "gdb"))
+        return 'D';
+    if ((c = file_says(p->dir, "project.ini")) != 0 || (c = file_says(p->dir, "PROJECT.INI")) != 0)
+        return c;
+    if ((c = file_says(p->dir, "Makefile")) != 0 || (c = file_says(p->dir, "MAKEFILE")) != 0)
+        return c;
+    return file_says(p->dir, "BUILD.BAT");
+}
+
+/* #include "FILE": where is FILE? Here, the project, its libraries, then
+ * the compiler's own headers: the project's compiler's first (DJGPP's in
+ * DJDIR, Open Watcom's on INCLUDE, which DOSDev's Workbench sets to
+ * Watcom's), then the other's. */
 static int find_include(const Buffer *b, const char *name, char *out)
 {
     char dirs[16][DE_PATH], t[DE_PATH], list[512];
     const char *env;
-    int n = 0, i;
+    int n = 0, i, k, watcom;
     Project p;
     DIR *d;
     struct dirent *e;
@@ -966,29 +1036,33 @@ static int find_include(const Buffer *b, const char *name, char *out)
                 snprintf(dirs[n++], DE_PATH, "%.200s/%.20s/INCLUDE", t, e->d_name);
         closedir(d);
     }
-    if ((env = getenv("INCLUDE")) != NULL) {
-        char *s, *x;
-        snprintf(list, sizeof list, "%s", env);
-        for (s = list; *s && n < 15; s = x) {
-            x = strchr(s, ';');
-            if (x)
-                *x++ = 0;
-            else
-                x = s + strlen(s);
-            if (*s)
-                snprintf(dirs[n++], DE_PATH, "%.200s", s);
+    watcom = compiler_of(&p) == 'W' || (!compiler_of(&p) && !getenv("DJDIR"));
+    for (k = 0; k < 2; k++) {
+        if ((k == 0) == watcom && (env = getenv("INCLUDE")) != NULL) {
+            char *s, *x;
+            snprintf(list, sizeof list, "%s", env);
+            for (s = list; *s && n < 15; s = x) {
+                x = strchr(s, ';');
+                if (x)
+                    *x++ = 0;
+                else
+                    x = s + strlen(s);
+                if (*s)
+                    snprintf(dirs[n++], DE_PATH, "%.200s", s);
+            }
         }
-    }
-    if ((env = getenv("DJDIR")) != NULL && n < 16)
-        snprintf(dirs[n++], DE_PATH, "%s/include", env);
-    /* C++'s own headers: DJGPP keeps them in include/cxx/<GCC's version> */
-    if (env && b->lang == L_CPP) {
-        snprintf(t, sizeof t, "%.200s/include/cxx", env);
-        if ((d = opendir(t)) != NULL) {
-            while ((e = readdir(d)) != NULL && n < 16)
-                if (e->d_name[0] != '.')
-                    snprintf(dirs[n++], DE_PATH, "%.200s/%.20s", t, e->d_name);
-            closedir(d);
+        if ((k == 0) != watcom && (env = getenv("DJDIR")) != NULL && n < 16) {
+            snprintf(dirs[n++], DE_PATH, "%s/include", env);
+            /* C++'s own headers: DJGPP keeps them in include/cxx/<GCC's version> */
+            if (b->lang == L_CPP) {
+                snprintf(t, sizeof t, "%.200s/include/cxx", env);
+                if ((d = opendir(t)) != NULL) {
+                    while ((e = readdir(d)) != NULL && n < 16)
+                        if (e->d_name[0] != '.')
+                            snprintf(dirs[n++], DE_PATH, "%.200s/%.20s", t, e->d_name);
+                    closedir(d);
+                }
+            }
         }
     }
     for (i = 0; i < n; i++) {
@@ -1042,9 +1116,17 @@ void sym_definition(void)
     int nocase = lang_nocase(b->lang), i;
     Project p;
     if (include_name(b, inc, sizeof inc)) {
-        if (find_include(b, inc, path))
-            ed_jump(path, 1, 0);
-        else
+        if (find_include(b, inc, path)) {
+            int had = nfiles, lang = b->lang;
+            if (ed_jump(path, 1, 0) == 0 && nfiles > had && lang == L_C && B_CUR->lang == L_CPP) {
+                Buffer *h = B_CUR;     /* a C file's header is C, whatever C++ it has for C++'s sake */
+                h->lang = L_C;
+                h->hvalid = 1;
+                h->hknown = h->hdirty = 0;
+                if (h->words)
+                    words_build(h);
+            }
+        } else
             ed_message(1, "Can't find %s, here, in the project or on INCLUDE.", inc);
         return;
     }

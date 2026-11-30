@@ -207,7 +207,10 @@ Finding your way around
   F12           Go to where the name at the cursor is defined: in this
                 file, the other open files, or the project's files. On
                 an #include line, it opens the file, from the project's
-                LIBS folder too.
+                LIBS folder too; a header like <stdio.h> from the
+                project's own compiler (DJGPP's for a project that
+                builds with gcc or debugs with GDB, Open Watcom's for
+                wcl or WD).
   Alt-Left      Back to where the cursor was before a jump. Each jump
                 is kept, up to 32.
   Ctrl-Shift-F  Find in files: every line in the project with the
