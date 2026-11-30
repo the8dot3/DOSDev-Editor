@@ -1,9 +1,9 @@
-# DE 0.10, built
+# DE 0.10.1, built
 
-These are the built files of DE 0.10, made by `make dist` from this
-repository: the source as of commit 9acc410.
+These are the built files of DE 0.10.1, made by `make dist` from this
+repository: the source as of commit f909213.
 
-- `de-0.10.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
+- `de-0.10.1.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
   package, pick this file. It takes the place of DOSDev's own DE.
 - `SHA256SUMS`: its checksum, to check a download: `sha256sum -c SHA256SUMS`.
 
