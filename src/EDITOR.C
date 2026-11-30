@@ -16,6 +16,7 @@ static int msg_err;
 static char *clip;
 static int clip_n, clip_lines;
 static char find_text[128], repl_text[128];
+static int find_whole;                             /* Whole words, in Find and Replace: kept for the session */
 static int last_kind, prev_kind, last_l, last_c;   /* undo steps for typing */
 static int cut_chain, prev_chain;                  /* Ctrl+K again adds to the cut */
 static int dragging;
@@ -1169,11 +1170,14 @@ int has_upper(const char *s)
     return 0;
 }
 
-static int match_at(const Line *L, int i, const char *nd, int nn, int cs)
+static int match_at(const Buffer *b, const Line *L, int i, const char *nd, int nn, int cs)
 {
     int k;
     if (i + nn > L->len)
         return 0;
+    if (find_whole && ((i > 0 && is_word_char(b->lang, (unsigned char)L->s[i - 1]))
+                       || (i + nn < L->len && is_word_char(b->lang, (unsigned char)L->s[i + nn]))))
+        return 0;                    /* Whole words: not inside a longer one */
     for (k = 0; k < nn; k++) {
         int a = (unsigned char)L->s[i + k], c = (unsigned char)nd[k];
         if (cs ? a != c : tolower(a) != tolower(c))
@@ -1202,14 +1206,14 @@ static int find(const Buffer *b, const char *nd, int forward, int wrap, int l, i
         L = &b->ln[line];
         if (forward) {
             for (i = k == 0 ? c : 0; i + nn <= L->len; i++)
-                if (match_at(L, i, nd, nn, cs)) {
+                if (match_at(b, L, i, nd, nn, cs)) {
                     *fl = line;
                     *fc = i;
                     return 1;
                 }
         } else {
             for (i = (k == 0 ? c : L->len) - 1; i >= 0; i--)
-                if (match_at(L, i, nd, nn, cs)) {
+                if (match_at(b, L, i, nd, nn, cs)) {
                     *fl = line;
                     *fc = i;
                     return 1;
@@ -1271,7 +1275,7 @@ static void find_cmd(Buffer *b)
     char t[128];
     strcpy(t, find_text);
     selection_word(b, t, sizeof t);
-    if (!input_box("Find", "Text to find (lower case finds any case)", t, sizeof t) || !t[0])
+    if (!input_check("Find", "Text to find (lower case finds any case)", t, sizeof t, "~W~hole words", &find_whole) || !t[0])
         return;
     strcpy(find_text, t);
     if (has_sel(b)) {               /* find from where the selection starts */
@@ -1288,10 +1292,10 @@ static void replace_cmd(Buffer *b)
 {
     static const char *const ask[] = { "~Y~es", "~N~o", "~A~ll", "Stop" };
     char t[128];
-    int l, c, fl, fc, wrapped, nn, rn, all = 0, count = 0;
+    int l, c, fl, fc, wrapped, nn, rn, all = 0, count = 0, l0, c0, round = 0, after = 0;
     strcpy(t, find_text);
     selection_word(b, t, sizeof t);
-    if (!input_box("Replace", "Text to find", t, sizeof t) || !t[0])
+    if (!input_check("Replace", "Text to find (lower case finds any case)", t, sizeof t, "~W~hole words", &find_whole) || !t[0])
         return;
     strcpy(find_text, t);
     if (!input_box("Replace", "Replace it with", repl_text, sizeof repl_text))
@@ -1305,8 +1309,17 @@ static void replace_cmd(Buffer *b)
         l = b->cy;
         c = b->cx;
     }
+    /* From the cursor to the end, then round from the top to where it
+     * started, as Find goes: (l0, c0) moves as replacements before it on
+     * its line change the line's length. */
+    l0 = l;
+    c0 = c;
     edit_begin(b, 0);
-    while (find(b, find_text, 1, 0, l, c, &fl, &fc, &wrapped)) {
+    while (find(b, find_text, 1, 1, l, c, &fl, &fc, &wrapped)) {
+        if (wrapped)
+            round = 1;
+        if (round && (fl > l0 || (fl == l0 && fc + nn > c0)))
+            break;                     /* round to where it started */
         if (!all) {
             int a;
             select_found(b, fl, fc, nn);
@@ -1325,12 +1338,20 @@ static void replace_cmd(Buffer *b)
         buf_delete(b, fl, fc, fl, fc + nn);
         buf_insert(b, fl, fc, repl_text, rn);
         count++;
+        if (round) {
+            after++;
+            if (fl == l0)
+                c0 += rn - nn;         /* (before the start, on its line) */
+        }
         l = fl;
         c = fc + rn;
     }
     b->sel = 0;
     edit_end(b);
-    ed_message(0, "%d replaced. Ctrl-Z takes %s back.", count, count == 1 ? "it" : "them all");
+    if (after)
+        ed_message(0, "%d replaced, %d of them after going round to the top. Ctrl-Z takes them all back.", count, after);
+    else
+        ed_message(0, "%d replaced. Ctrl-Z takes %s back.", count, count == 1 ? "it" : "them all");
 }
 
 /* The bracket that pairs with the one at (l, c), up to `most` lines away. */

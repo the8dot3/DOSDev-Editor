@@ -280,9 +280,14 @@ static int button(int r, int c, const char *label, int focus)
 
 int input_box(const char *title, const char *label, char *buf, int size)
 {
-    int w = SC - 16 > 64 ? 64 : SC - 16, h = 8, r = (SR - h) / 2, c = (SC - w) / 2;
-    int len = (int)strlen(buf), pos = len, fresh = 1, off = 0, fw = w - 6, k, i;
-    int okx = c + w / 2 - 11, cax = c + w / 2 + 1;
+    return input_check(title, label, buf, size, NULL, NULL);
+}
+
+int input_check(const char *title, const char *label, char *buf, int size, const char *check, int *on)
+{
+    int w = SC - 16 > 64 ? 64 : SC - 16, h = check ? 9 : 8, r = (SR - h) / 2, c = (SC - w) / 2;
+    int len = (int)strlen(buf), pos = len, fresh = 1, off = 0, fw = w - 6, k, i, by = r + h - 3;
+    int okx = c + w / 2 - 13, cax = c + w / 2 + 1;
     for (;;) {
         if (pos < off) off = pos;
         if (pos >= off + fw) off = pos - fw + 1;
@@ -292,19 +297,30 @@ int input_box(const char *title, const char *label, char *buf, int size)
         fill(r + 3, c + 3, 1, fw, ' ', attr[A_INPUT]);
         for (i = 0; i < fw && off + i < len; i++)
             put(r + 3, c + 3 + i, (unsigned char)buf[off + i], attr[fresh && len ? A_SELECT : A_INPUT]);
-        button(r + 5, okx, "    OK    ", 1);
-        button(r + 5, cax, "  Cancel  ", 0);
+        if (check) {
+            text(r + 4, c + 3, *on ? "[x] " : "[ ] ", attr[A_DIALOG], -1);
+            hot(r + 4, c + 7, check, attr[A_DIALOG], attr[A_DIALOGHOT]);
+            text(r + 4, c + 8 + hotlen(check), "(Alt and its letter)", attr[A_DIALOG], -1);
+        }
+        button(by, okx, "    OK    ", 1);
+        button(by, cax, "  Cancel  ", 0);
         show(r + 3, c + 3 + pos - off, 1);
         k = plat_key();
         if (k == DK_ENTER)
             return 1;
         if (k == DK_ESC)
             return 0;
+        if (check && (k & KM_ALT) && toupper(KBASE(k)) == hotkey(check)) {
+            *on = !*on;
+            continue;
+        }
         if (k == DK_MOUSE) {
-            if (mouse.event == M_PRESS && mouse.row == r + 5) {
+            if (mouse.event == M_PRESS && mouse.row == by) {
                 if (mouse.col >= okx && mouse.col < okx + 12) return 1;
                 if (mouse.col >= cax && mouse.col < cax + 12) return 0;
             }
+            if (check && mouse.event == M_PRESS && mouse.row == r + 4 && mouse.col >= c + 3 && mouse.col < c + 8 + hotlen(check))
+                *on = !*on;
             if (mouse.event == M_PRESS && mouse.row == r + 3 && mouse.col >= c + 3 && mouse.col < c + 3 + fw) {
                 pos = off + mouse.col - c - 3;
                 if (pos > len) pos = len;

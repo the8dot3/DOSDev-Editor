@@ -189,7 +189,10 @@ Finding and replacing
 
 Text typed in lower case finds any case; with a capital letter in it,
 case counts. Finding goes round from the end of the file to the top,
-and says so.
+and says so; so does Replace, from the cursor round to where it began,
+and it says how many it replaced after going round. Whole words (Alt-W
+in the Find or Replace box) finds a name only where it stands alone:
+count, not counter. It stays on until you turn it off or DE ends.
 
 Finding your way around
 -----------------------

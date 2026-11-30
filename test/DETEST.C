@@ -3874,6 +3874,68 @@ static void test_two_exits(void)
     CHECK("/CHECK still returns 0", de_check(path("CHECK2.OUT")) == 0);
 }
 
+/* 0.10: Replace goes round the end from the cursor, as Find does; Find and
+ * Replace have Whole words (Alt-W in the box), kept for the session. */
+static void test_replace_round_and_words(void)
+{
+    puts("Replace goes round; whole words");
+    fresh();
+    ed_open(path("RW.C"), 0);
+    type("word = 1;\nwords = word;\nx = 2;\nword++;");
+    run();
+    keys(2, KM_CTRL | DK_HOME, DK_DOWN);
+    keys(1, DK_DOWN);                  /* the cursor on line 3: one use after it, two before */
+    keys(1, KM_CTRL | 'R');
+    type("word\nw\nA");
+    run();
+    CHECK("Replace from line 3 goes round to the top: every one replaced", text_is("w = 1;\nws = w;\nx = 2;\nw++;"));
+    CHECK("...and says how many, and that it went round", strstr(row_text(24), "4 replaced") && strstr(row_text(24), "top"));
+    keys(1, KM_CTRL | 'Z');
+    run();
+    CHECK("...one Ctrl-Z takes them all back", text_is("word = 1;\nwords = word;\nx = 2;\nword++;"));
+    keys(1, KM_CTRL | 'R');
+    run();
+    CHECK("the Replace box offers Whole words", t_snapped && snap_has("Whole words"));
+    keys(1, KM_CTRL | 'R');
+    type("word");
+    keys(1, KM_ALT | 'W');
+    type("\nw\nA");
+    run();
+    CHECK("Whole words (Alt-W): words stays words", text_is("w = 1;\nwords = w;\nx = 2;\nw++;"));
+    CHECK("...3 replaced", strstr(row_text(24), "3 replaced") != NULL);
+    keys(1, KM_CTRL | 'R');
+    run();
+    CHECK("...and it is still on, for the session", t_snapped && snap_has("[x] Whole words"));
+    keys(2, KM_CTRL | DK_HOME, KM_CTRL | 'F');
+    type("w\n");
+    run();
+    CHECK("Find with whole words on: 'w' is not found inside 'words'", files[cur]->cy == 0 && files[cur]->sx == 0);
+    keys(1, DK_F3);
+    run();
+    CHECK("...F3: the next whole w, on line 2 after words", files[cur]->cy == 1 && files[cur]->sx == 8);
+    keys(1, KM_CTRL | 'F');
+    keys(1, KM_ALT | 'W');
+    type("\n");
+    run();
+    keys(2, KM_CTRL | DK_HOME, KM_CTRL | 'F');
+    type("w\n");
+    keys(1, DK_F3);
+    run();
+    CHECK("...then w is found inside words", files[cur]->cy == 1 && files[cur]->sx == 0);
+    keys(2, KM_CTRL | DK_END, KM_CTRL | 'R');
+    type("zz\nq\n");
+    run();
+    CHECK("nothing to replace: 0 replaced", strstr(row_text(24), "0 replaced") != NULL);
+    fresh();
+    type("ab ab ab");
+    keys(2, DK_HOME, DK_RIGHT);
+    keys(2, DK_RIGHT, DK_RIGHT);       /* the cursor after the first "ab " */
+    keys(1, KM_CTRL | 'R');
+    type("ab\nabab\nA");
+    run();
+    CHECK("a replacement that holds the text: each once, round to the start, no loop", text_is("abab abab abab"));
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -3930,6 +3992,7 @@ int main(int argc, char **argv)
     test_review_touches();
     test_check_switch();
     test_two_exits();
+    test_replace_round_and_words();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

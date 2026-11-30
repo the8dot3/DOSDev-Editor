@@ -406,6 +406,9 @@ int  menu_run(int which);                 /* returns a command, or C_NONE */
 int  menu_at(int col);                    /* which menu is at a column of row 0 */
 int  menu_for_key(int k);                 /* Alt+letter: which menu, or -1 */
 int  input_box(const char *title, const char *label, char *buf, int size);
+/* ... with a choice under the line, "[x] ~W~hole words": Alt and its letter,
+ * or a click, turn it on and off (*on). */
+int  input_check(const char *title, const char *label, char *buf, int size, const char *check, int *on);
 int  msg_box(const char *title, const char *text, const char *const *buttons, int nb, int place);
 int  open_box(char *path);
 /* A list to pick from: `count` makes it for what's typed (filter) and says
