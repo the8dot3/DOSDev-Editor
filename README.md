@@ -71,7 +71,8 @@ note: TK is another repository. A fix to the shared code belongs in both.
 
 ## Layout
 
-    src/        the source, and MANUAL.H
+    src/        the source, and MANUAL.H; TICKER.ASM is the build counter's
+                real-mode code, whose bytes are in DOS.C
     test/       the host tests
     DE.TXT      the manual
     DE.LSM      the package description
