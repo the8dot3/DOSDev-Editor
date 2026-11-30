@@ -364,6 +364,7 @@ static void test_handler(void)
     clear_log();
     run_quietly("PROG.EXE", NULL);
     run = at("run", 0);
+    CHECK(at("clear", 0) > at("screen", 0) && at("clear", 0) < run, "a program run: DOS's screen back, then cleared before it runs");
     CHECK(run > 0 && at("crit-", 0) >= 0 && at("crit-", 0) < run && m_vec24.segment == 0x2800,
           "a program run on DOS's screen: DOS's handler back first, DE's again after");
     CHECK(at("crit+", run) > run, "...DE's put in again after it");

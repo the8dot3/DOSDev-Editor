@@ -312,6 +312,57 @@ static void first_word(const char *cmd, char *out, int size)
     snprintf(out, size, "%.*s", n, cmd);
 }
 
+static int saved_since_build;          /* a file was saved since DE's last build */
+static const char *ran_after = "";     /* "Built, then ran: " when Ctrl-F9 built first */
+void proj_saved(void) { saved_since_build = 1; }
+
+/* A program ended with an error: if the screen it left has DJGPP's
+ * traceback ("Call frame traceback EIPs:"), SYMIFY turns it into places,
+ * and the first in the project is shown and gone to. 1 if so. */
+static int crash_place(const Project *p, const char *program, int st)
+{
+    static char screen[132 * 61];
+    char in[DE_PATH], out[DE_PATH], cmd[DE_PATH * 3], line[300], file[DE_PATH], full[DE_PATH];
+    const char *tmp = getenv("TMP");
+    FILE *f;
+    int found = 0, lno = 0;
+    if (plat_user_text(screen, sizeof screen) <= 0 || !strstr(screen, "Call frame traceback EIPs:"))
+        return 0;
+    if (!tmp || !*tmp)
+        tmp = getenv("TEMP");
+    path_join(tmp && *tmp ? tmp : p->dir, "DESYMI.TMP", in);
+    path_join(tmp && *tmp ? tmp : p->dir, "DESYMO.TMP", out);
+    if (!(f = fopen(in, "w")))
+        return 0;
+    fputs(screen, f);
+    fclose(f);
+    remove(out);
+    snprintf(cmd, sizeof cmd, "symify -i %s -o %s %s", in, out, program);
+    log_path(p, line);
+    plat_exec(cmd, line);               /* (into a log: DE's screen stays) */
+    remove(line);
+    remove(in);
+    if (!(f = fopen(out, "r")))
+        return 0;
+    while (!found && fgets(line, sizeof line, f)) {
+        char *s = strstr(line, ", line "), name[80];
+        if (s && sscanf(s, ", line %d of %79s", &lno, name) == 2) {
+            path_join(p->dir, name, full);
+            if (mtime_of(full) >= 0) {
+                snprintf(file, sizeof file, "%s", full);
+                found = 1;
+            }
+        }
+    }
+    fclose(f);
+    remove(out);
+    if (!found)
+        return 0;
+    if (ed_jump(file, lno, 0) == 0)
+        ed_message(1, "%.40s crashed (exit code %d) at %s, line %d.", program, st, base_name(file), lno);
+    return 1;
+}
+
 /* Runs cmd in the project's folder: its run command, or its debug one. */
 static void run_cmd(const Project *p, const char *cmd)
 {
@@ -331,10 +382,13 @@ static void run_cmd(const Project *p, const char *cmd)
     first_word(cmd, what, sizeof what);
     if (st < 0)
         ed_message(1, "Couldn't start %s.", what);
+    else if (st > 0 && !crash_place(p, what, st))
+        ed_message(0, "%s%s ended, exit code %d. Alt-F5 shows its screen.", ran_after, what, st);
     else if (st > 0)
-        ed_message(0, "%s ended, exit code %d. Alt-F5 shows its screen.", what, st);
+        ;                               /* (crash_place said where) */
     else
-        ed_message(0, "%s ended. Alt-F5 shows its screen.", what);
+        ed_message(0, "%s%s ended. Alt-F5 shows its screen.", ran_after, what);
+    ran_after = "";
     ed_check_disk();            /* it may have written a file that is open */
 }
 
@@ -383,10 +437,11 @@ void proj_build(int then_run)
         ed_message(1, "Not every file could be saved, so nothing was built.");
         return;
     }
-    if ((then_run == 2 || (then_run && p.run[0])) && up_to_date(&p)) {
+    if ((then_run == 2 || (then_run && p.run[0])) && up_to_date(&p) && !saved_since_build) {
         after(&p, then_run);
         return;
     }
+    saved_since_build = 0;
     snprintf(t, sizeof t, "%.70s", p.build);
     busy_box("Building", t, p.name[0] ? p.name : base_name(p.dir));
     busy_seconds();
@@ -438,6 +493,7 @@ void proj_build(int then_run)
                    p.output, warnings, warnings == 1 ? "" : "s");
     else
         ed_message(0, "Built%s%s: no errors, no warnings.", p.output[0] ? " " : "", p.output);
+    ran_after = "Built, then ran: ";
     if (then_run == 2)
         after(&p, then_run);
     else if (then_run) {
@@ -448,6 +504,7 @@ void proj_build(int then_run)
         if (p.run[0])
             run_it(&p);
     }
+    ran_after = "";
 }
 
 /* ---- what compilers say ----------------------------------------------------------- */
@@ -666,6 +723,7 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     m->col = col;
     m->kind = kind;
     m->shown = 0;
+    m->fixed = 0;
     m->b = NULL;
 }
 
@@ -740,12 +798,30 @@ static int worse(int a, int b)
     return rank[b] > rank[a] ? b : a;
 }
 
+void msgs_edited(const Buffer *b, int line)
+{
+    int i;
+    for (i = 0; i < nmsgs; i++)
+        if (msgs[i].b == b && msgs[i].line == line && msgs[i].kind != M_FOUND)
+            msgs[i].fixed = 1;
+}
+
+void msgs_here(const Buffer *b)
+{
+    int i;
+    for (i = 0; i < nmsgs; i++)
+        if (msgs[i].b == b && msgs[i].line == b->cy && msgs[i].path) {
+            curmsg = i;
+            return;
+        }
+}
+
 const Msg *msgs_at(const Buffer *b, int line)
 {
     const Msg *best = NULL;
     int i;
     for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line == line && msgs[i].path
+        if (msgs[i].b == b && msgs[i].line == line && msgs[i].path && !msgs[i].fixed
             && (!best || worse(best->kind, msgs[i].kind) != best->kind))
             best = &msgs[i];
     return best;
@@ -757,7 +833,7 @@ void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
     memset(kinds, M_TEXT, rows);
     for (i = 0; i < nmsgs; i++) {
         const Msg *m = &msgs[i];
-        if (m->b == b && m->line >= top && m->line < top + rows && (m->kind == M_ERROR || m->kind == M_WARNING))
+        if (m->b == b && !m->fixed && m->line >= top && m->line < top + rows && (m->kind == M_ERROR || m->kind == M_WARNING))
             kinds[m->line - top] = (unsigned char)worse(kinds[m->line - top], m->kind);
     }
 }
@@ -1034,8 +1110,11 @@ static void walk(const char *dir, const char *shown, int depth)
         if (is_dir(p)) {
             if (depth < 4 && !(depth == 0 && eq_nocase(e->d_name, "LIBS")))
                 walk(p, s, depth + 1);      /* not the libraries a project keeps in LIBS */
-        } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID $$$ "))
-            search_file(p, s);
+        } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID $$$ ")
+                   && !eq_nocase(e->d_name, "BUILD.LOG") && !eq_nocase(e->d_name, "DE.SES") && !eq_nocase(e->d_name, "DE.GDB")
+                   && !eq_nocase(e->d_name, "DE-BP.GDB") && e->d_name[strlen(e->d_name) - 1] != '~'
+                   && e->d_name[strlen(e->d_name) - 1] != '$')
+            search_file(p, s);          /* (not DOSDev's and DE's own files, nor recovery copies) */
     }
     closedir(d);
 }

@@ -62,6 +62,8 @@ static void read_log(const char *log)
     snprintf(dir, sizeof dir, "%.*s", s ? (int)(s - full) : 1, s ? full : ".");
     msgs_set("Build", dir, full);       /* the paths in it are from its folder */
     msgs_shown_columns();
+    if (nfiles)
+        msgs_here(files[cur]);          /* started at an error: F8 goes on to the next */
 }
 
 void ed_open_args(int argc, char **argv)
@@ -312,6 +314,8 @@ int main(int argc, char **argv)
     session_save();
     theme_done();
     plat_done();
+    if (ed_goodbye())
+        puts(ed_goodbye());        /* Exit to DOS from DOSDev: how to get back */
     return exit_code;              /* 100: Exit to DOSDev */
 }
 #endif

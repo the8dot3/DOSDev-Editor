@@ -214,6 +214,7 @@ static int load(int room)
                     snprintf(full, sizeof full, "%s", val);
                 else
                     path_join(ses_dir, val, full);
+                ed_name_case(full);        /* stats.c in it, STATS.C on disk: STATS.C */
                 if (exists(full) && ed_open(full, 0) == 0) {
                     b = files[cur];
                     count++;

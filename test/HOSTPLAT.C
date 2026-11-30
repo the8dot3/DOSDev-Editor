@@ -52,6 +52,14 @@ void plat_ticker(int row, int col)
     t_tick_col = col;
 }
 
+/* The text of the screen the last program left (DJGPP's traceback ...). */
+char t_user_text[4096];
+int plat_user_text(char *out, int size)
+{
+    snprintf(out, size, "%s", t_user_text);
+    return (int)strlen(out);
+}
+
 void plat_user_screen(void)
 {
     t_user_screens++;

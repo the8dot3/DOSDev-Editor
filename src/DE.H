@@ -60,6 +60,7 @@ int  plat_exec(const char *cmd, const char *log);
  * in the four cells from (row, col), right-aligned, while it runs. */
 void plat_ticker(int row, int col);
 void plat_user_screen(void);   /* the screen the last program left, until a key */
+int  plat_user_text(char *out, int size);   /* ... its text, a line each: how long */
 void plat_fullpath(const char *in, char *out);  /* an absolute path, DE_PATH long */
 /* Give the 16 text colours these R, G, B values (8-bit, colour 0 first);
  * NULL puts back the colours DE found. */
@@ -264,6 +265,7 @@ typedef struct {
     int line, col;             /* 0-based line (moved as lines come and go); col 1-based, 0: none */
     int kind;
     int shown;                 /* col counts as GCC 11 and later do (a tab to the next 8), not bytes */
+    int fixed;                 /* its line was changed since: no mark, no word on the status line */
     Buffer *b;                 /* the open file it's in, if it is */
 } Msg;
 typedef struct {
@@ -290,6 +292,9 @@ void msgs_next(int dir);               /* F8 and Shift+F8 */
 void msgs_attach(Buffer *b);           /* a file was opened */
 void msgs_forget(Buffer *b);           /* ... or closed */
 void msgs_shift(Buffer *b, int line, int delta);   /* lines after `line` moved */
+void msgs_edited(const Buffer *b, int line);       /* a line's text changed: its message is taken as seen to */
+void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
+void proj_saved(void);                             /* a file was saved: the next Ctrl-F9 builds first */
 const Msg *msgs_at(const Buffer *b, int line);     /* the worst message on a line */
 void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds);
 void find_in_files(void);              /* Ctrl+Shift+F */
@@ -363,7 +368,9 @@ extern int nfiles, cur, running, overwrite;
 /* DE's exit code: 0, or 100 for Exit to DOSDev. DOSDev starts DE with
  * DOSDEV_BACK=1 and ends its DOS session after IF ERRORLEVEL 100 EXIT. */
 extern int exit_code;
-int  ed_from_dosdev(void);     /* DOSDEV_BACK set: two ways out (to DOSDev, to DOS) */
+int  ed_from_dosdev(void);     /* DOSDEV_BACK=1: two ways out (to DOSDev, to DOS) */
+const char *ed_goodbye(void);  /* a line for the DOS prompt after Exit to DOS from DOSDev, or NULL */
+void ed_name_case(char *path); /* a name typed: the folder's own if it has it in another case; a new 8.3 one in capitals */
 extern int opt_numbers, opt_spaces, opt_indent, opt_tab, opt_auto, opt_fastkeys, opt_trim;
 extern int opt_uses, opt_guide, opt_ws;   /* the word's uses marked; the guide's column (0: off); tabs and spaces shown */
 /* ---- recovery copies: RECOVER.C (its rules, I1 to I6, at its top) ---------- */

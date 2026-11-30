@@ -1065,9 +1065,12 @@ int plat_exec(const char *cmd, const char *log)
             memset(shown, 0xFF, rows * cols * 2);   /* it may have written on the screen itself */
         return st;
     }
-    /* the program gets the screen, as DOS had it */
+    /* the program gets the screen, as DOS had it, cleared: one run's
+     * output is not read as the last one's */
     tick_row = -1;
     leave_screen();
+    ScreenClear();
+    ScreenSetCursor(0, 0);
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
@@ -1083,6 +1086,25 @@ int plat_exec(const char *cmd, const char *log)
     if (fast)
         plat_repeat(1);                /* the program may have changed it */
     return st;
+}
+
+int plat_user_text(char *out, int size)
+{
+    int r, c, n = 0;
+    out[0] = 0;
+    if (!user_ok)
+        return 0;
+    for (r = 0; r < user_rows; r++) {
+        int e = user_cols;
+        while (e > 0 && (user[r * user_cols + e - 1] & 0xFF) == ' ')
+            e--;
+        for (c = 0; c < e && n < size - 2; c++)
+            out[n++] = (char)(user[r * user_cols + c] & 0xFF);
+        if (n < size - 1)
+            out[n++] = '\n';
+    }
+    out[n] = 0;
+    return n;
 }
 
 void plat_user_screen(void)

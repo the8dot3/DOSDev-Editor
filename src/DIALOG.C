@@ -41,7 +41,7 @@ static const Item m_search[] = {
     { "Pre~v~ious bookmark", "Alt-F2", C_PREVBM }, { "Bookmarks ~l~ist...", "", C_BOOKMARKS }, END
 };
 static const Item m_project[] = {
-    { "~B~uild", "F9", C_BUILD }, { "~R~un", "Ctrl-F9", C_RUN }, { "~D~ebug", "", C_DEBUG }, { "~U~ser screen", "Alt-F5", C_USERSCREEN }, SEP,
+    { "~B~uild", "F9", C_BUILD }, { "~R~un", "Ctrl-F9", C_RUN }, { "~D~ebug", "Alt-F9", C_DEBUG }, { "~U~ser screen", "Alt-F5", C_USERSCREEN }, SEP,
     { "~M~essages", "F7", C_MESSAGES }, { "~N~ext message", "F8", C_NEXTMSG },
     { "~P~revious message", "Shift-F8", C_PREVMSG }, SEP,
     { "Toggle br~e~akpoint", "F5", C_BREAK }, { "Breakpoin~t~s...", "", C_BREAKS }, SEP,
@@ -733,18 +733,22 @@ int pick_run(const Pick *p, int sel)
                 tags = (int)strlen(tag) + 2;
         }
         tw = w - 4 - (tags ? tags + 1 : 0);
-        for (i = 0; i < lh && top + i < n; i++) {
-            int role, on = top + i == sel, x = c + 2;
+        /* the lit line, if it is longer than the list is wide, wrapped onto
+         * the rows below it, so a long message is read whole */
+        for (i = 0, k = 0; k < lh && top + i < n; i++) {
+            int role, on = top + i == sel, x = c + 2, nl = 1, j;
+            char lines[6][72];
             p->item(top + i, tag, t, sizeof t, &role);
-            fill(row + i, c + 1, 1, w - 2, ' ', attr[on ? A_LISTSEL : A_HELP]);
-            if (tags) {
-                if (tag[0]) {
-                    fill(row + i, x, 1, tags, ' ', attr[role]);
-                    text(row + i, x + 1, tag, attr[role], tags - 1);
+            if (on && (int)strlen(t) > tw && tw > 10)
+                nl = wrap(t, tw < 71 ? tw : 71, lines, 6);
+            for (j = 0; j < nl && k < lh; j++, k++) {
+                fill(row + k, c + 1, 1, w - 2, ' ', attr[on ? A_LISTSEL : A_HELP]);
+                if (tags && j == 0 && tag[0]) {
+                    fill(row + k, x, 1, tags, ' ', attr[role]);
+                    text(row + k, x + 1, tag, attr[role], tags - 1);
                 }
-                x += tags + 1;
+                text(row + k, x + (tags ? tags + 1 : 0), nl > 1 ? lines[j] : t, attr[on ? A_LISTSEL : A_HELP], tw);
             }
-            text(row + i, x, t, attr[on ? A_LISTSEL : A_HELP], tw);
         }
         if (!n)
             text(row, c + 3, p->filter && f[0] ? "Nothing matches." : "There's nothing here.", attr[A_HELP], -1);

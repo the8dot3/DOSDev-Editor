@@ -387,7 +387,53 @@ void ed_emergency_save(void)
 int ed_from_dosdev(void)
 {
     const char *s = getenv("DOSDEV_BACK");
-    return s && s[0] && strcmp(s, "0") != 0;
+    return s && !strcmp(s, "1");       /* as TK reads it: exactly 1 */
+}
+
+static int to_dos;                     /* File > Exit to DOS, from DOSDev */
+
+const char *ed_goodbye(void)
+{
+    return to_dos ? "This is a DOS prompt: type EXIT to go back to DOSDev." : NULL;
+}
+
+/* Is it an 8.3 name, in characters DOS takes? */
+static int is_83(const char *n)
+{
+    const char *dot = strchr(n, '.');
+    size_t name = dot ? (size_t)(dot - n) : strlen(n), ext = dot ? strlen(dot + 1) : 0;
+    if (!name || name > 8 || ext > 3 || (dot && strchr(dot + 1, '.')))
+        return 0;
+    for (; *n; n++)
+        if (*n != '.' && !isalnum((unsigned char)*n) && !strchr("_-~!#$%&'()@^{}", *n))
+            return 0;
+    return 1;
+}
+
+/* A name typed (Open, Save as, the command line, DE.SES): if its folder
+ * has the file under another case, that name, so the file is never
+ * renamed on disk (STATS.C stays STATS.C, whatever was typed); a new 8.3
+ * name in capitals, as DOS would store it; a longer one as typed. */
+void ed_name_case(char *path)
+{
+    char *base = (char *)base_name(path), dir[DE_PATH], *s;
+    DIR *d;
+    struct dirent *e;
+    if (!base[0])
+        return;
+    snprintf(dir, sizeof dir, "%.*s", base > path ? (int)(base - path) : 1, base > path ? path : ".");
+    if ((d = opendir(dir)) != NULL) {
+        while ((e = readdir(d)) != NULL)
+            if (strlen(e->d_name) == strlen(base) && eq_nocase(e->d_name, base)) {
+                memcpy(base, e->d_name, strlen(base));
+                closedir(d);
+                return;
+            }
+        closedir(d);
+    }
+    if (is_83(base) && !eq_nocase(base, "makefile"))     /* (GNU make looks for Makefile, not MAKEFILE) */
+        for (s = base; *s; s++)
+            *s = (char)toupper((unsigned char)*s);
 }
 
 int ed_same_path(const char *a, const char *b)
@@ -443,11 +489,13 @@ static int folder_crlf(const Buffer *b)
     return 1;
 }
 
-int ed_open(const char *path, int line)
+int ed_open(const char *named, int line)
 {
     Buffer *b;
-    char want[DE_PATH], have[DE_PATH];
+    char want[DE_PATH], have[DE_PATH], path[DE_PATH];
     int i, r;
+    snprintf(path, sizeof path, "%s", named);
+    ed_name_case(path);                /* (the folder's own name for it, never another case) */
     plat_fullpath(path, want);
     for (i = 0; i < nfiles; i++) {
         if (!files[i]->path[0])
@@ -587,6 +635,7 @@ static int save_file(int i, int as)
         FILE *f;
         if (!input_box(as ? "Save as" : "Save", "File name", p, sizeof p) || !p[0])
             return 0;
+        ed_name_case(p);               /* stats.c typed, STATS.C there: STATS.C */
         if (!ed_same_path(p, b->path) && (f = fopen(p, "rb")) != NULL) {
             static const char *const yn[] = { "~Y~es", "~N~o" };
             fclose(f);
@@ -612,6 +661,7 @@ static int save_file(int i, int as)
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
+        proj_saved();               /* the next Ctrl-F9 builds first */
         marks_attach(b);            /* (its marks follow a new name) */
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
@@ -1367,7 +1417,7 @@ static void replace_cmd(Buffer *b)
 {
     static const char *const ask[] = { "~Y~es", "~N~o", "~A~ll", "Stop" };
     char t[128];
-    int l, c, fl, fc, wrapped, nn, rn, all = 0, count = 0, l0, c0, round = 0, after = 0;
+    int l, c, fl, fc, wrapped, nn, rn, all = 0, count = 0, l0, c0, round = 0, after = 0, seen = 0;
     strcpy(t, find_text);
     selection_word(b, t, sizeof t);
     if (!input_check("Replace", "Text to find (lower case finds any case)", t, sizeof t, "~W~hole words", &find_whole) || !t[0])
@@ -1395,6 +1445,7 @@ static void replace_cmd(Buffer *b)
             round = 1;
         if (round && (fl > l0 || (fl == l0 && fc + nn > c0)))
             break;                     /* round to where it started */
+        seen = 1;
         if (!all) {
             int a;
             select_found(b, fl, fc, nn);
@@ -1423,7 +1474,9 @@ static void replace_cmd(Buffer *b)
     }
     b->sel = 0;
     edit_end(b);
-    if (after)
+    if (!count && !seen)
+        ed_message(1, "Not found: %s", find_text);
+    else if (after)
         ed_message(0, "%d replaced, %d of them after going round to the top. Ctrl-Z takes them all back.", count, after);
     else
         ed_message(0, "%d replaced. Ctrl-Z takes %s back.", count, count == 1 ? "it" : "them all");
@@ -1514,6 +1567,7 @@ void ed_command(int cmd)
     case C_CLOSE: close_file(cur); break;
     case C_EXIT:
     case C_EXITDOS:
+        to_dos = 0;
         for (i = 0; i < nfiles; i++)
             if (!ask_save(i))
                 return;
@@ -1521,6 +1575,7 @@ void ed_command(int cmd)
             rec_closing(files[i], buf_modified(files[i]));   /* saved, or let go */
         running = 0;
         exit_code = cmd == C_EXIT && ed_from_dosdev() ? 100 : 0;
+        to_dos = cmd == C_EXITDOS && ed_from_dosdev();
         return;
     case C_UNDO:
         if (!buf_undo(b))
@@ -1676,7 +1731,7 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
-    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { 0, 0 }
+    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DEBUG }, { 0, 0 }
 };
 
 int ed_shortcut(int i, int *key)
@@ -2128,8 +2183,10 @@ static void status_line(void)
             const Msg *m = msgs_at(b, b->cy);
             if (m && m->kind != M_FOUND) {
                 const char *w = m->kind == M_ERROR ? " error " : m->kind == M_WARNING ? " warning " : " note ";
+                const char *said = strstr(m->text, "): ");
                 int x = text(r, 0, w, attr[m->kind == M_ERROR ? A_MARKERR : A_MARKWARN], -1);
-                text(r, x + 1, m->text, attr[A_STATUS], SC - x - 2);
+                /* (its FILE(LINE) is where the cursor is: left out, so more of what it says fits) */
+                text(r, x + 1, said && said - m->text < 70 ? said + 3 : m->text, attr[A_STATUS], SC - x - 2);
                 return;
             }
         }

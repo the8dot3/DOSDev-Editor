@@ -2160,8 +2160,10 @@ static void test_make_tabs(void)
 {
     puts("Tab in a Makefile");
     opt_spaces = 1;
+    mkdir(path("MKT"), 0777);
     fresh();
-    ed_open(path("Makefile"), 0);
+    ed_open(path("MKT/Makefile"), 0);
+    CHECK("a new Makefile keeps its name (make looks for Makefile)", !strcmp(base_name(files[cur]->path), "Makefile"));
     keys(1, DK_TAB);
     run();
     CHECK("Makefile: Tab inserts a tab character, as Make needs", text_is("\t"));
@@ -3926,7 +3928,7 @@ static void test_replace_round_and_words(void)
     keys(2, KM_CTRL | DK_END, KM_CTRL | 'R');
     type("zz\nq\n");
     run();
-    CHECK("nothing to replace: 0 replaced", strstr(row_text(24), "0 replaced") != NULL);
+    CHECK("nothing to replace: Not found", strstr(row_text(24), "Not found") != NULL);
     fresh();
     type("ab ab ab");
     keys(2, DK_HOME, DK_RIGHT);
@@ -5102,6 +5104,259 @@ static void test_recovery_dollar(void)
     }
 }
 
+/* ---- 0.10.1: from two walk-throughs of DOSDev 0.21.0 ------------------------- */
+
+/* 1: a name typed in another case is the folder's own; a new 8.3 name is
+ * kept in capitals, a longer one as typed; DE.SES and recovery copies
+ * follow. (On Linux names are case-sensitive, as on a long-name drive.) */
+static void test_name_case(void)
+{
+    char cwd[600];
+    struct stat st;
+    puts("0.10.1: file names keep the folder's case");
+    mkdir(path("NC"), 0777);
+    write_file("NC/STATS.C", "int stats;\n", -1);
+    if (!getcwd(cwd, sizeof cwd) || chdir(path("NC")))
+        return;
+    fresh();
+    keys(1, KM_CTRL | 'O');
+    type("stats.c\n");
+    run();
+    CHECK("Open, stats.c typed: STATS.C, as the folder has it", nfiles == 1 && !strcmp(base_name(files[cur]->path), "STATS.C"));
+    type("x");
+    keys(1, DK_F2);
+    run();
+    CHECK("...saved under STATS.C: no stats.c made", stat("stats.c", &st) != 0 && file_is("NC/STATS.C", "xint stats;\n", -1));
+    fresh();
+    type("notes");
+    keys(1, DK_F2);
+    type("notes.c\n");
+    run();
+    CHECK("Save as a new 8.3 name typed small: NOTES.C, as DOS would", stat("NOTES.C", &st) == 0 && stat("notes.c", &st) != 0
+          && !strcmp(base_name(files[cur]->path), "NOTES.C"));
+    fresh();
+    type("long");
+    keys(1, DK_F2);
+    type("long_name_file.c\n");
+    run();
+    CHECK("...a name that is not 8.3: as typed", stat("long_name_file.c", &st) == 0);
+    fresh();
+    type("over");
+    keys(2, KM_ALT | 'F', 'a');
+    type("Stats.C\ny");
+    run();
+    CHECK("Save as onto Stats.C: STATS.C replaced, no second name", file_is("NC/STATS.C", "over\r\n", -1) && stat("Stats.C", &st) != 0);
+    fresh();
+    ed_open("stats.c", 0);
+    CHECK("ed_open (the command line, DE.SES) of stats.c: STATS.C", !strcmp(base_name(files[cur]->path), "STATS.C"));
+    type("r");
+    run();
+    t_ms += 40000;
+    ed_idle();
+    CHECK("...its recovery copy is STATS.C~", stat("STATS.C~", &st) == 0 && stat("stats.c~", &st) != 0);
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    if (chdir(cwd)) {}
+    mkdir(path("NCP"), 0777);
+    write_file("NCP/project.ini", "[project]\nname = nc\n", -1);
+    write_file("NCP/STATS.C", "s\n", -1);
+    write_file("NCP/DE.SES", "# DE session: the files that were open\nfile = stats.c\n", -1);
+    fresh();
+    session_find(path("NCP/STATS.C"));
+    session_load();
+    run();
+    CHECK("DE.SES naming stats.c brings STATS.C back", nfiles >= 1 && !strcmp(base_name(files[cur]->path), "STATS.C"));
+}
+
+/* 2: Ctrl-F9 builds first when DE saved a file since the last build,
+ * whatever the clocks say, and says what it did. */
+static void test_run_builds_first(void)
+{
+    puts("0.10.1: Ctrl-F9 builds first after a save");
+    mkdir(path("RB"), 0777);
+    write_file("RB/project.ini", "[project]\nname = rb\nbuild_on = dos\nbuild = touch MAIN.EXE; echo b >> BUILDS.TXT\n"
+               "output = MAIN.EXE\nrun = echo r >> RUNS.TXT\n", -1);
+    write_file("RB/MAIN.C", "int main(void) { return 0; }\n", -1);
+    write_file("RB/MAIN.EXE", "MZ", -1);
+    set_mtime("RB/project.ini", 999999000L);
+    remove(path("RB/BUILDS.TXT"));
+    remove(path("RB/RUNS.TXT"));
+    fresh();
+    ed_open(path("RB/MAIN.C"), 0);
+    keys(1, DK_F9);                    /* a build: nothing saved since */
+    run();
+    set_mtime("RB/MAIN.C", 1000000000L);
+    set_mtime("RB/MAIN.EXE", 1000000100L);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("up to date, nothing saved: Ctrl-F9 just runs", file_is("RB/RUNS.TXT", "r\n", -1) && file_is("RB/BUILDS.TXT", "b\n", -1));
+    type("x");
+    keys(1, DK_F2);
+    run();
+    set_mtime("RB/MAIN.C", 1000000000L);   /* a clock that says the program is newer */
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("saved since the last build: Ctrl-F9 builds first, then runs", file_is("RB/BUILDS.TXT", "b\nb\n", -1) && file_is("RB/RUNS.TXT", "r\nr\n", -1));
+    CHECK("...and says so", strstr(row_text(24), "uilt") != NULL);
+}
+
+/* 3, 4: a message's mark goes when its line is changed; a long message is
+ * read whole in the list, and on the status line without its FILE(LINE). */
+static void test_messages_fixed_and_long(void)
+{
+    char *a[4], opt[700];
+    int r;
+    puts("0.10.1: a fixed line loses its mark; long messages");
+    mkdir(path("ML"), 0777);
+    write_file("ML/MAIN.C", "int main(void)\n{\n    int x = powr(2);\n    return x;\n}\n", -1);
+    write_file("ML/BUILD.LOG", "MAIN.C:3:13: error: implicit declaration of function 'powr'; did you mean 'power'? [-Wimplicit-function-declaration]\n"
+               "MAIN.C:4:5: warning: something else\n", -1);
+    fresh();
+    ed_message(0, "%s", "");
+    a[0] = "DE";
+    a[1] = "+3:13";
+    a[2] = path("ML/MAIN.C");
+    snprintf(opt, sizeof opt, "/LOG:%s", path("ML/BUILD.LOG"));
+    a[3] = opt;
+    ed_open_args(4, a);
+    run();
+    CHECK("the status line has the message without MAIN.C(3):, so 'did you mean' fits", strstr(row_text(24), "did you mean 'power'?") != NULL
+          && strstr(row_text(24), "MAIN.C(3)") == NULL);
+    r = 2 + files[cur]->cy - files[cur]->top;
+    CHECK("...the line is marked", attr_at(r, 1) == attr[A_MARKERR]);
+    keys(1, DK_F7);
+    run();
+    CHECK("F7: the long message read whole, wrapped", t_snapped && snap_has("did you mean 'power'?") && snap_has("function-declaration]"));
+    type("e");                         /* powr -> powre ... a change on the line */
+    run();
+    CHECK("a change on the line: its mark goes", attr_at(r, 1) != attr[A_MARKERR] && !strstr(row_text(24), "did you mean"));
+    CHECK("...the other line's warning stays", msgs_at(files[cur], 3) != NULL);
+    keys(2, DK_DOWN, DK_END);
+    keys(1, DK_BACKSPACE);
+    run();
+    CHECK("a deletion on a line takes its mark too", msgs_at(files[cur], 3) == NULL);
+    keys(1, KM_CTRL | 'Z');
+    run();
+    keys(1, DK_F8);
+    run();
+    CHECK("12: started at an error, the first F8 goes to the next message", files[cur]->cy == 3);
+    msgs_clear(NULL);
+}
+
+/* 5, 13, 10, 7 */
+static void test_small_ones(void)
+{
+    char *s;
+    puts("0.10.1: small ones");
+    fresh();
+    type("abc");
+    keys(1, KM_CTRL | 'R');
+    type("zzz\nq\n");
+    run();
+    CHECK("Replace with nothing found: Not found", strstr(row_text(24), "Not found") != NULL && !strstr(row_text(24), "0 replaced"));
+    setenv("DOSDEV_BACK", "yes", 1);
+    CHECK("DOSDEV_BACK=yes is not DOSDev's 1", !ed_from_dosdev());
+    setenv("DOSDEV_BACK", "1", 1);
+    CHECK("...1 is", ed_from_dosdev());
+    fresh();
+    keys(3, KM_ALT | 'F', 'd', 'n');
+    run();
+    s = (char *)ed_goodbye();
+    CHECK("Exit to DOS from DOSDev: a line for the prompt, as DOSDev's", s && !strcmp(s, "This is a DOS prompt: type EXIT to go back to DOSDev."));
+    running = 1;
+    fresh();
+    keys(1, KM_ALT | 'X');
+    run();
+    CHECK("...Exit to DOSDev: nothing", ed_goodbye() == NULL);
+    running = 1;
+    unsetenv("DOSDEV_BACK");
+    fresh();
+    keys(3, KM_ALT | 'F', 'x', 'n');
+    run();
+    CHECK("...typed at a prompt: nothing", ed_goodbye() == NULL);
+    running = 1;
+    mkdir(path("DK"), 0777);
+    write_file("DK/project.ini", "[project]\nname = dk\nbuild_on = dos\noutput = NONE.EXE\ndebug = echo dbg > DBG.TXT\n", -1);
+    write_file("DK/MAIN.C", "x\n", -1);
+    fresh();
+    ed_open(path("DK/MAIN.C"), 0);
+    t_last_exec[0] = 0;
+    keys(1, KM_ALT | DK_F9);
+    run();
+    CHECK("Alt-F9 is Project > Debug", !strcmp(t_last_exec, "echo dbg > DBG.TXT"));
+    keys(1, KM_ALT | 'P');
+    run();
+    CHECK("...the menu says so", t_snapped && snap_has("Alt-F9"));
+}
+
+/* 8: a crash under Ctrl-F9: the place, from DJGPP's traceback and SYMIFY. */
+extern char t_user_text[];
+static void test_crash_place(void)
+{
+    char pathv[1400], *old = getenv("PATH") ? strdup(getenv("PATH")) : NULL;
+    puts("0.10.1: a crash's place");
+    mkdir(path("CR"), 0777);
+    mkdir(path("CR/BIN"), 0777);
+    write_file("CR/project.ini", "[project]\nname = cr\nbuild_on = dos\nbuild = touch MAIN.EXE\noutput = MAIN.EXE\nrun = exit 255\n", -1);
+    write_file("CR/MAIN.C", "a\nb\nc\nd\ne\nf\n", -1);
+    write_file("CR/MAIN.EXE", "MZ", -1);
+    /* a stand-in SYMIFY: -i TRACE -o OUT PROGRAM */
+    write_file("CR/BIN/symify", "#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) out=$2; shift;; esac; shift; done\n"
+               "printf 'Exiting due to signal SIGSEGV\\nCall frame traceback EIPs:\\n  0x000034f3 _main+51, line 5 of MAIN.C\\n  0x00003b9e ___crt1_startup+178\\n' > \"$out\"\n", -1);
+    chmod(path("CR/BIN/symify"), 0755);
+    snprintf(pathv, sizeof pathv, "%s:%s", path("CR/BIN"), old ? old : "/bin:/usr/bin");
+    setenv("PATH", pathv, 1);
+    set_mtime("CR/MAIN.C", 1000000000L);
+    set_mtime("CR/MAIN.EXE", 1000000100L);
+    strcpy(t_user_text, "Exiting due to signal SIGSEGV\nPage fault at eip=000034f3\nCall frame traceback EIPs:\n  0x000034f3\n  0x00003b9e\n");
+    fresh();
+    ed_open(path("CR/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("a crash with DJGPP's traceback: the status line names MAIN.C, line 5", strstr(row_text(24), "MAIN.C") && strstr(row_text(24), "line 5"));
+    CHECK("...and the cursor is there", files[cur]->cy == 4);
+    t_user_text[0] = 0;
+    fresh();
+    ed_open(path("CR/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("no traceback: exit code 255, and where to look", strstr(row_text(24), "255") && strstr(row_text(24), "Alt-F5"));
+    if (old) setenv("PATH", old, 1);
+    free(old);
+}
+
+/* 11: Find in files leaves out DE's and DOSDev's own files and copies;
+ * a hit in the last file read is found. */
+static void test_find_files_skips(void)
+{
+    int i;
+    char nm[40];
+    puts("0.10.1: Find in files: what it leaves out; the last file");
+    mkdir(path("FF"), 0777);
+    write_file("FF/project.ini", "[project]\nname = ff\n", -1);
+    for (i = 0; i < 30; i++) {
+        snprintf(nm, sizeof nm, "FF/F%02d.C", i);
+        write_file(nm, "int nothing;\n", -1);
+    }
+    write_file("FF/ZLAST.H", "int needle_word;\n", -1);
+    write_file("FF/F00.C", "int needle_word;\n", -1);
+    write_file("FF/BUILD.LOG", "needle_word\n", -1);
+    write_file("FF/DE.SES", "needle_word\n", -1);
+    write_file("FF/DE.GDB", "needle_word\n", -1);
+    write_file("FF/DE-BP.GDB", "needle_word\n", -1);
+    write_file("FF/F00.C~", "needle_word\n", -1);
+    write_file("FF/F00.C$", "needle_word\n", -1);
+    write_file("FF/MAIN.O", "needle_word\n", -1);
+    fresh();
+    ed_open(path("FF/F01.C"), 0);
+    keys(1, KM_CTRL | KM_SHIFT | 'F');
+    type("needle_word\n");
+    run();
+    CHECK("found in the two sources only (not BUILD.LOG, DE.SES, DE.GDB, DE-BP.GDB, copies, objects)", msgs_count(M_FOUND) == 2);
+    CHECK("...the header among 31 sources", t_snapped && snap_has("ZLAST.H"));
+    msgs_clear(NULL);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -5168,6 +5423,12 @@ int main(int argc, char **argv)
     test_recovery_keeps();
     test_recovery_dollar();
     test_recovery_fuzz();
+    test_name_case();
+    test_run_builds_first();
+    test_messages_fixed_and_long();
+    test_small_ones();
+    test_crash_place();
+    test_find_files_skips();
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();
