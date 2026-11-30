@@ -285,7 +285,7 @@ static int head_owner(const char *name, char *owner, int size)
     if (strncmp(line, REC_HEAD, hn))
         return 0;
     line[strcspn(line, "\r\n")] = 0;
-    snprintf(owner, size, "%s", line + hn);
+    snprintf(owner, size, "%.*s", DE_PATH - 1, line + hn);
     return 1;
 }
 

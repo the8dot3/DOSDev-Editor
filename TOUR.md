@@ -4,7 +4,7 @@ This is a guided reading of DE's source code. It is meant to be read beside
 the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
-Everything here was checked against the code at commit `491b545`, which
+Everything here was checked against the code at commit `9f4fc47`, which
 is DE 0.10 (fixes found by a day's use: two ways out, recovery copies,
 Replace going round, columns from DOSDev, and more; see CHANGELOG.md),
 on 0.9.1: 0.9's breakpoints for GDB and bookmarks, the word under the
@@ -218,7 +218,7 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 | `src/VIEW.C` | 214 | 6 KB | Two views side by side: where each view is, which one keys go to, the other view's place, and keeping it on its text when the file changes. |
 | `src/HINT.C` | 518 | 17 KB | Function hints: the call the cursor is in, which argument, and the function's signature from the open files, included headers or the reference. |
 | `src/SESSION.C` | 287 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
-| `src/RECOVER.C` | 559 | 19 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
+| `src/RECOVER.C` | 672 | 23 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
 | `src/MARKS.C` | 523 | 16 KB | Breakpoints and bookmarks: kept as files and lines, moved with their lines, listed, and written into `DE.GDB` for GDB. |
 | `src/DOS.C` | 1000 | 34 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
 | `src/DIALOG.C` | 847 | 30 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
@@ -1135,7 +1135,7 @@ typedef struct {
 A `Line` has a pointer to its bytes (`s`), how many bytes it holds (`len`),
 how many it has room for (`cap`), and a stamp. The bytes never include the
 line break, and are always followed by a 0 byte, so `s` is also a normal C
-string. A `Buffer` (`DE.H:156-176`) holds the array `ln` of `n` lines, with
+string. A `Buffer` (`DE.H:156-177`) holds the array `ln` of `n` lines, with
 room for `cap`:
 
 ```
@@ -1290,7 +1290,7 @@ there are two lines again. The second undoes `ch[1]`: delete (0,2)-(1,0),
 back to `"ab"`. The third undoes `ch[0]`: delete (0,0)-(0,2), back to `""`.
 `upos` is 0. Ctrl+Y three times plays them forward.
 
-The random-edit test (`random_rounds`, `test/DETEST.C:1794`) checks exactly
+The random-edit test (`random_rounds`, `test/DETEST.C:1795`) checks exactly
 this property: after 600 random keys, undoing everything gives back the
 empty file, and redoing everything gives back the same text.
 
@@ -1911,7 +1911,7 @@ Exit to DOS is in the menu as well; otherwise plain "Exit", and Exit to
 DOS is left out. `menu_run` (`DIALOG.C:179`) returns the
 command number chosen, or `C_NONE`.
 
-**Commands.** Every action has a number in the `C_` list (`DE.H:419-433`).
+**Commands.** Every action has a number in the `C_` list (`DE.H:422-436`).
 `ed_command` (`EDITOR.C:1486`) is one `switch` that carries them out. There
 are three ways to reach a command: a shortcut key (the table `shortcuts[]`,
 `EDITOR.C:1663`), a menu item, or a click on the status line. All three end
@@ -1933,7 +1933,7 @@ in `ed_command`, so a command behaves the same however it was chosen.
 
 `pick_run` is general because its caller passes in functions:
 
-`src/DE.H:450-457`
+`src/DE.H:453-460`
 ```c
 typedef struct {
     const char *title, *keys;
@@ -2015,7 +2015,7 @@ in your own files as well as the reference: section 8.10.
 233 for C (with 53 for SDL3 and 51 for PDCurses among them), 119 for C++,
 77 for assembly, 39 for Pascal and 24 for BASIC. Each entry is a language, a
 name, where it comes from, how it is written, and what it does (`Ref`,
-`DE.H:210-216`). A C++ class member is named with its class,
+`DE.H:211-217`). A C++ class member is named with its class,
 `vector::push_back`; the `:` keeps it out of the suggestions (they offer
 words), and Ctrl+F1 on `push_back`, finding no entry by that name, lists the
 entries that contain it. `ref_find` (`REF.C:611`) looks a name up by reading
@@ -2177,7 +2177,7 @@ message that says where is shown the same way, whichever compiler said it:
 `FILE(LINE): text` (`PROJECT.C:790`).
 
 **The messages.** They are kept in a fixed array, `msgs[2000]`
-(`PROJECT.C:630`). Each `Msg` (`DE.H:260-267`) points at the open buffer
+(`PROJECT.C:630`). Each `Msg` (`DE.H:261-268`) points at the open buffer
 it belongs to, if the file is open. The line number moves with the text:
 when lines are inserted or deleted, `BUFFER.C` calls `msgs_shift`
 (`PROJECT.C:724`). `msgs_marks` gives `ed_paint` the worst message on each
@@ -2442,7 +2442,7 @@ one window must show in the other.
 **The idea: two structs, one pointing at the other.** A *buffer* is a
 file in memory: its lines, its undo history, its syntax states. A *view*
 is a window onto a buffer: *which* buffer, and *where* in it. In C that is
-a pointer and a small struct of positions (`DE.H:314`):
+a pointer and a small struct of positions (`DE.H:315`):
 
 ```c
 typedef struct { int cy, cx, want, top, left, sel, sy, sx; } Place;
@@ -2802,7 +2802,7 @@ to its buffer when the file is open, or when it opens later.
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(685 checks at `491b545`, all passing, and 39 in `DOSMOCK.C`; DE 0.9.1 had
+(692 checks at `9f4fc47`, all passing, and 39 in `DOSMOCK.C`; DE 0.9.1 had
 563, DE 0.7 357, DE 0.6 253).
 
 ### How a test drives the editor
@@ -2851,7 +2851,7 @@ and Esc is returned until every dialog has closed.
 
 `DETEST.C` then plays the keys through the real main loop:
 
-`test/DETEST.C:46-53`
+`test/DETEST.C:47-54`
 ```c
 static void run(void)
 {
@@ -2997,7 +2997,7 @@ coloured like directives (`A_PREPROC`). Give them their own role.
 Add Edit > Uppercase, which makes the selected text upper case.
 
 - **Change:**
-  1. `DE.H:419-433`: add `C_UPPER` before `C_FILE1` (which must stay last).
+  1. `DE.H:422-436`: add `C_UPPER` before `C_FILE1` (which must stay last).
   2. `m_edit` (`DIALOG.C:23`): add `{ "Upperca~s~e", "", C_UPPER },`. The
      letter `S` is not yet a hot key in that menu.
   3. `EDITOR.C`: write the function, above `ed_command`, and add
@@ -3336,7 +3336,7 @@ a toolkit DE shares with other programs:
   two `number` (`SYNTAX.C:279`, `PROJECT.C:483`). This is legal, because
   `static` keeps each private to its file, but a search finds both.
 - The current buffer has two macro names: `B` (`EDITOR.C:26`) and `B_CUR`
-  (`DE.H:359`). `TH()` (`EDITOR.C:28`) is a function, though its capitals
+  (`DE.H:360`). `TH()` (`EDITOR.C:28`) is a function, though its capitals
   make it look like a macro.
 
 ### Code that is clever where it could be plain
