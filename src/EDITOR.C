@@ -379,6 +379,8 @@ void ed_idle(void)
 {
     long now = plat_ms();
     int i;
+    if (last_key_ms > now)
+        last_key_ms = now;             /* past midnight, the BIOS's clock starts again */
     if (!opt_recover || now - last_key_ms < REC_QUIET)
         return;
     for (i = 0; i < nfiles; i++) {
@@ -391,6 +393,8 @@ void ed_idle(void)
         }
         if (b->rec_name[0] && b->edits == b->rec_edits)
             continue;                      /* written as it is */
+        if (b->rec_ms > now)
+            b->rec_ms = 0;
         if (b->rec_ms && now - b->rec_ms < (text_size(b) > 1024L * 1024 ? 4 * REC_EVERY : REC_EVERY))
             continue;
         b->rec_ms = now;                   /* (tried: not again at once, if it can't be written) */
