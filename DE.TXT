@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.10. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.10.1. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.10 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.10.1 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -34,8 +34,9 @@ changes not saved.
 
 Started from DOSDev (F4, or Enter on an error), DE has two ways out in
 the File menu: Exit to DOSDev (Alt-X) ends DOSDev's DOS session and
-DOSDev's menu is back; Exit to DOS leaves you at the DOS prompt, where
-EXIT goes back to DOSDev. Typed at a prompt, DE has one: Exit.
+DOSDev's menu is back; Exit to DOS leaves you at the DOS prompt, saying
+"This is a DOS prompt: type EXIT to go back to DOSDev." Typed at a
+prompt, DE has one: Exit.
 
 F10, or Alt with a menu's underlined letter, opens the menus. Every
 command is in a menu, with its key beside it.
@@ -227,8 +228,9 @@ in batch files, :LABEL. A name F12 can't find, it looks up in the
 reference.
 
 Find in files looks through the project's folder and the folders in
-it, but not LIBS (the project's libraries), and reads the files open
-in DE as they are, saved or not.
+it, but not LIBS (the project's libraries), nor BUILD.LOG, DE.SES,
+DE.GDB, DE-BP.GDB, recovery copies, programs and objects, and reads the
+files open in DE as they are, saved or not.
 
 Building and running
 --------------------
@@ -238,12 +240,22 @@ error the compiler finds.
 
   F9         Build. Changed files are saved first.
   Ctrl-F9    Run, building first if a source is newer than the
-             program.
+             program or a file was saved since DE last built. Each
+             run starts on a cleared DOS screen.
+  Alt-F9     Debug (Project > Debug).
   Alt-F5     The screen the program left; any key comes back.
   F7         The messages: what the build said, a line each.
   F8         The next error, warning or note; Shift-F8, the one before.
              A note about a file outside the project is skipped: F7
              lists it, and Enter on it goes there.
+
+The message lit in F7's list is shown whole, on as many rows as it
+needs; on the status line, without its FILE(LINE). When you change the
+line a message is on, its mark goes: it is taken as seen to.
+
+A program that crashes leaves DJGPP's report on its screen (Alt-F5).
+DE reads the report with DJGPP's SYMIFY and goes to the line it names
+in the project, saying so on the status line.
 
 While a build runs, its box counts the seconds it has taken.
 
@@ -486,6 +498,13 @@ by hand: they are plain files whose names end in ~ (or $, a copy whose
 writing was cut off: DE offers it when its ~ name is free), and DS's
 F8 deletes them. Options > Keep recovery copies turns them off.
 
+File names: DOS has one name for STATS.C, stats.c and Stats.C, but a
+long-name drive keeps the case you type, and Linux (where DOSDev builds)
+does not see them as one. So a name you type in Open or Save as that
+the folder already has in another case is taken as the folder's own:
+the file keeps its name. A new name of 8 letters and 3 (NOTES.C) is
+kept in capitals, as DOS would; a longer one as you type it.
+
 DE keeps each file's line endings (DOS CRLF or Unix LF), whether its
 last line ends with a line break, and a DOS end-of-file mark (Ctrl-Z)
 if it had one. A new file gets the line endings of the files beside
@@ -623,6 +642,7 @@ Keys at a glance
   Ctrl-B Bracket    Ins Overwrite         Esc Select nothing
 
   F9 Build          Ctrl-F9 Run           Alt-F5 User screen
+  Alt-F9 Debug
   F7 Messages       F8 Next message       Shift-F8 Message before
   Ctrl-L Symbols    F12 Definition        Alt-Left Back
   Ctrl-Shift-F Find in files
@@ -648,7 +668,7 @@ the time each takes. A key held down repeats every 33 ms; anything
 under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.10 ok" and a line break in
+does at a start, puts it back, writes "DE 0.10.1 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 

@@ -32,7 +32,7 @@ DOSDev.
 
 `DE /CHECK FILE` is for a build to prove that the DE.EXE it made starts. It
 needs no keyboard. DE sets the screen up as at a normal start, puts it back,
-writes `DE 0.10 ok` and a line feed (not a carriage return) in FILE, and
+writes `DE 0.10.1 ok` and a line feed (not a carriage return) in FILE, and
 ends with exit code 0. If it cannot start, or cannot write FILE, it says why
 on the error output and ends with exit code 1. The number is DE's version.
 
@@ -46,8 +46,8 @@ DOSDev sets these in every DOSBox-X start:
   when it ends and while a program it runs has the screen. A value that is
   missing, or is not 96 hex digits, is not used.
 - `DOSDEV_THEME`: the name of DOSDev's theme. DE does not read it.
-- `DOSDEV_BACK`: set (to anything but empty or `0`) when DOSDev starts DE
-  itself. DE 0.10 and later then have two ways out: File > Exit to DOSDev
+- `DOSDEV_BACK`: set to `1` (exactly; since 0.10.1, as TK reads it) when
+  DOSDev starts DE itself. DE 0.10 and later then have two ways out: File > Exit to DOSDev
   (Alt-X) ends DE with exit code 100, and File > Exit to DOS with 0.
   DOSDev runs `IF ERRORLEVEL 100 EXIT` after DE, so 100 closes the DOS
   session. Without it, Exit (Alt-X) ends with 0, as before. Every way out
@@ -64,6 +64,16 @@ whose `debug` is GDB, or whose `project.ini`, `Makefile` or `BUILD.BAT`
 names gcc, is DJGPP's (`DJDIR`'s include folder); one with WD, or wcl,
 wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 `DJDIR` is set.
+
+## File names
+
+Since DE 0.10.1, a name typed in Open or Save as, or given on the command
+line or in DE.SES, that its folder already has in another case is taken
+as the folder's own name, so DE never renames a file on disk by its
+case. A new name that is 8.3 is made in capitals (`NOTES.C`), except
+`Makefile`; a longer one as typed. File > Exit to DOS, from DOSDev,
+writes `This is a DOS prompt: type EXIT to go back to DOSDev.` before
+the prompt.
 
 ## Recovery copies
 

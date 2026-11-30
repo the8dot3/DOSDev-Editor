@@ -14,7 +14,7 @@ took back into `DOS.C` the fixes TK's `TKDOS.C` had made to the same
 code (DOS's critical errors, the way out, screen sizes). (The
 first edition of this tour described DE 0.6, at `5f6fe6a`, and the second
 DE 0.7, at `2874d71`.) References look like
-`EDITOR.C:2273`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
+`EDITOR.C:2330`: a file in `src/` and a line number. If the code changes later, the line numbers drift, but the
 function names stay useful: search for the name.
 
 A note on words. When a C or DOS term is used for the first time, it is
@@ -256,9 +256,9 @@ Around the source:
    draws uses it.
 4. **`BUFFER.C`**. The heart of the data: how text is held and changed.
 5. **`EDITOR.C`**. The longest file. Read it in this order: `ed_key`
-   (`EDITOR.C:1798`), then `move` (`EDITOR.C:705`), `type_char`
-   (`EDITOR.C:843`), then the drawing code from `draw_line`
-   (`EDITOR.C:1967`) to `ed_draw` (`EDITOR.C:2282`). The rest is commands
+   (`EDITOR.C:1853`), then `move` (`EDITOR.C:755`), `type_char`
+   (`EDITOR.C:893`), then the drawing code from `draw_line`
+   (`EDITOR.C:2022`) to `ed_draw` (`EDITOR.C:2339`). The rest is commands
    built from the same pieces.
 6. **`SYNTAX.C`**. Start with `syn_line` (`SYNTAX.C:1119`) and `syn_c`
    (`SYNTAX.C:582`).
@@ -363,7 +363,7 @@ So `a` becomes the number 97. Chapter 3 explains the key numbers.
 
 `main` ends in a loop that runs until the user leaves DE:
 
-`src/MAIN.C:310-311`
+`src/MAIN.C:312-313`
 ```c
     while (running)
         ed_step();
@@ -371,7 +371,7 @@ So `a` becomes the number 97. Chapter 3 explains the key numbers.
 
 `ed_step` is one turn of the loop:
 
-`src/EDITOR.C:2273-2280`
+`src/EDITOR.C:2330-2337`
 ```c
 void ed_step(void)
 {
@@ -394,12 +394,12 @@ on" after you let go.
 
 ### Step 3: what the key means (EDITOR.C)
 
-`ed_key` (`EDITOR.C:1798`) tries the meanings of a key in order: Tab taking
+`ed_key` (`EDITOR.C:1853`) tries the meanings of a key in order: Tab taking
 a suggestion, the mouse, F10, Alt+digit, the shortcut table, Alt+letter for
 a menu, the moving keys, and the editing keys. A plain character falls
 through to the end:
 
-`src/EDITOR.C:1849-1854`
+`src/EDITOR.C:1904-1909`
 ```c
     default:
         if (k >= 32 && k <= 255)
@@ -411,7 +411,7 @@ through to the end:
 
 `type_char` prepares the change and makes it:
 
-`src/EDITOR.C:843-851`
+`src/EDITOR.C:893-901`
 ```c
 static void type_char(Buffer *b, int ch)
 {
@@ -429,7 +429,7 @@ static void type_char(Buffer *b, int ch)
 selection. A space after a word starts a new undo group, so undo takes back
 a word at a time. Then:
 
-`src/EDITOR.C:864-870`
+`src/EDITOR.C:914-920`
 ```c
     if (overwrite && b->cx < L->len)
         buf_delete(b, b->cy, b->cx, b->cy, b->cx + 1);
@@ -446,10 +446,10 @@ worked out the next time the screen is drawn (section 8.3).
 
 ### Step 4: the buffer (BUFFER.C)
 
-`buf_insert` (`BUFFER.C:338`) records the change for undo and makes it. If
+`buf_insert` (`BUFFER.C:340`) records the change for undo and makes it. If
 the last change was typing that ended exactly here, the new letter joins it:
 
-`src/BUFFER.C:345-358`
+`src/BUFFER.C:347-360`
 ```c
     /* Typing joins the previous insert, so one undo takes back a word. */
     if (b->upos == b->nch && b->nch > 0 && b->saved != b->upos && !memchr(t, '\n', n)) {
@@ -471,9 +471,10 @@ The real work is in `raw_insert` (`BUFFER.C:164`). For text with no line
 break it is a `memmove`: the end of the line moves one byte to the right and
 the letter goes into the gap.
 
-`src/BUFFER.C:174-188`
+`src/BUFFER.C:174-189`
 ```c
     touched(b, l, nl > 0);
+    msgs_edited(b, l);          /* the line's message, if any, is seen to */
     words_line(b, l, -1);
     restamp(L);
     if (!nl) {
@@ -499,7 +500,7 @@ Five other parts of DE hear about the change here:
   (section 8.3).
 - `restamp` gives the line a new stamp, so a cached drawing of it is known
   to be out of date (chapter 7).
-- For changes with line breaks, `msgs_shift` (`BUFFER.C:224`) moves
+- For changes with line breaks, `msgs_shift` (`BUFFER.C:225`) moves
   compiler error marks with their lines (section 8.5).
 - `view_moved` keeps the other view's cursor on its text, when two views
   show this file (section 8.9).
@@ -511,7 +512,7 @@ left it (chapter 7).
 
 The next `ed_step` finds no key waiting, so it calls `ed_draw`:
 
-`src/EDITOR.C:2282-2288`
+`src/EDITOR.C:2339-2345`
 ```c
 void ed_draw(void)
 {
@@ -522,15 +523,15 @@ void ed_draw(void)
 }
 ```
 
-`ed_paint` (`EDITOR.C:2168`) draws the whole editor into an array in
+`ed_paint` (`EDITOR.C:2225`) draws the whole editor into an array in
 memory: the menu bar, the frame, each visible line, the scroll bar and the
 status line (the frame and lines through `ed_paint_view`, once for each
 view: section 8.9). It first makes sure the syntax state at the start of every
-visible line is known (`buf_state(b, b->top + th)`, `EDITOR.C:2214`). Each
-line then goes through `cached_line` (`EDITOR.C:2041`). If nothing about the
+visible line is known (`buf_state(b, b->top + th)`, `EDITOR.C:2271`). Each
+line then goes through `cached_line` (`EDITOR.C:2096`). If nothing about the
 line changed since it was last drawn, its cells are copied from a cache. The
 line we typed in has a new stamp, so it is drawn again by `draw_line`
-(`EDITOR.C:1967`).
+(`EDITOR.C:2022`).
 
 `draw_line` asks `syn_line` for a colour role for every byte:
 
@@ -559,7 +560,7 @@ spaces. A use of the word under the cursor takes the mark's background,
 Options > Show tabs puts an arrow and dots in, and the selection and a
 matching bracket override the colour:
 
-`src/EDITOR.C:1998-2019`
+`src/EDITOR.C:2053-2074`
 ```c
         ch = (unsigned char)L->s[i];
         a = attr[roles[i]];
@@ -665,7 +666,7 @@ long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
 
 There are more below these: `plat_repeat`, `plat_exec`, `plat_user_screen`,
 `plat_fullpath`, `plat_palette`, `plat_mtime`, and `plat_sizes` and
-`plat_set_size` for the screen's size (`DE.H:53-75`).
+`plat_set_size` for the screen's size (`DE.H:53-76`).
 
 Two files define them:
 
@@ -904,7 +905,7 @@ For example, attribute `0x1E` is foreground 14 (yellow) on background 1
 (blue): Borland's editor text, and DE's until 0.7. (0.8 draws plain text
 in `0x17`, light grey, and keeps yellow for function names.) The
 characters are code page 437, the PC's character set, which has the box-drawing characters DE uses for frames
-(`CH_H`, `CH_V` and the corners, `DE.H:124-143`).
+(`CH_H`, `CH_V` and the corners, `DE.H:125-144`).
 
 On the original PC, attribute bit 7 makes text blink. `take_screen` turns
 that off (`blink(0)`, `DOS.C:465`), so bit 7 instead gives the 8 bright
@@ -935,7 +936,7 @@ editor into `scr`, then draws itself on top, then calls `show`.
 ### Colour roles
 
 No drawing code uses a colour number directly. It uses a *role*: what the
-thing is (`DE.H:84-91`, shortened here):
+thing is (`DE.H:85-92`, shortened here):
 
 ```c
 A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, ... A_FUNCTION, A_OPERATOR, A_CONSTANT,
@@ -1120,7 +1121,7 @@ DE holds a file as an array of lines. Each line is its own growable string.
 This is not a *gap buffer* (one big array with a movable hole at the
 cursor) and not a *rope* (a tree of pieces). It is simpler than both.
 
-`src/DE.H:147-154`
+`src/DE.H:148-155`
 ```c
 typedef struct {
     char kind;                 /* 'i' inserted, 'd' deleted */
@@ -1135,7 +1136,7 @@ typedef struct {
 A `Line` has a pointer to its bytes (`s`), how many bytes it holds (`len`),
 how many it has room for (`cap`), and a stamp. The bytes never include the
 line break, and are always followed by a 0 byte, so `s` is also a normal C
-string. A `Buffer` (`DE.H:156-177`) holds the array `ln` of `n` lines, with
+string. A `Buffer` (`DE.H:157-178`) holds the array `ln` of `n` lines, with
 room for `cap`:
 
 ```
@@ -1201,7 +1202,7 @@ column.
 The selection is a flag and an *anchor*: `sel`, `sy`, `sx`. The other end of
 the selection is always the cursor. `sel_range` (`EDITOR.C:118`) orders the
 two ends so the start comes first. Shift plus a moving key sets the anchor
-where the cursor was, then moves the cursor (`move`, `EDITOR.C:721-726`).
+where the cursor was, then moves the cursor (`move`, `EDITOR.C:771-776`).
 
 ### Two changes make all the others
 
@@ -1218,7 +1219,7 @@ replace: all of them, in `EDITOR.C`, are built from these two. That is what
 makes undo simple: there are only two kinds of change to undo.
 
 Each of the two records a `Change` and calls a "raw" function that does the
-work: `raw_insert` (`BUFFER.C:164`) and `raw_delete` (`BUFFER.C:229`).
+work: `raw_insert` (`BUFFER.C:164`) and `raw_delete` (`BUFFER.C:230`).
 `raw_insert` with line breaks keeps the tail of the line (the part after the
 cursor), opens a gap in the line array, fills the new lines, and puts the
 tail on the end of the last one. `raw_delete` over several lines joins the
@@ -1236,17 +1237,17 @@ with `nch` entries. `upos` is how many of them are in effect now:
                  upos=3   nch=5     undo moves upos left; redo moves it right
 ```
 
-- **Undo** (`buf_undo`, `BUFFER.C:396`) steps back: an insert is undone by
+- **Undo** (`buf_undo`, `BUFFER.C:398`) steps back: an insert is undone by
   deleting its range, a delete by inserting its text again. It keeps going
   while the changes have the same `group` number, so a group is undone as
   one step. Then the cursor goes back to where it was before the change
   (`cy`, `cx` in the `Change`).
-- **Redo** (`buf_redo`, `BUFFER.C:419`) plays them forward again.
+- **Redo** (`buf_redo`, `BUFFER.C:421`) plays them forward again.
 - **A new change after an undo** throws away the changes that could have
-  been redone (`push`, `BUFFER.C:314-315`).
+  been redone (`push`, `BUFFER.C:316-317`).
 - **Modified or not.** `saved` is the value `upos` had when the file was
   last saved. The file has unsaved changes exactly when
-  `upos != saved` (`buf_modified`, `BUFFER.C:444`). If the saved state is
+  `upos != saved` (`buf_modified`, `BUFFER.C:446`). If the saved state is
   thrown away by a new change, `saved` becomes -1, which `upos` can never
   equal again.
 
@@ -1269,12 +1270,12 @@ Backspace.
 2. **`b`**. Same kind, and the cursor is where `a` left it, so no new group.
    `buf_insert` sees that `ch[0]` is an insert in this group that ends at
    (0,1), and extends it: `ch[0] = { 'i', (0,0)-(0,2), "ab" }`.
-3. **Enter**. `newline` (`EDITOR.C:872`) uses kind 0, so a new group, 2.
+3. **Enter**. `newline` (`EDITOR.C:922`) uses kind 0, so a new group, 2.
    The text has a line break, so it is a new record:
    `ch[1] = { 'i', (0,2)-(1,0), "\n" }`. `raw_insert` keeps the tail of
    line 0 (empty here), opens a slot after line 0 in the line array, and
    makes the new line 1 `""` plus the tail.
-4. **Backspace** at (1,0). A new group, 3. `backspace` (`EDITOR.C:955`)
+4. **Backspace** at (1,0). A new group, 3. `backspace` (`EDITOR.C:1005`)
    calls `buf_delete(b, 0, 2, 1, 0)`. `buf_text` copies what is about to go
    (`"\n"`), and `ch[2] = { 'd', (0,2)-(1,0), "\n" }`. `raw_delete` joins
    line 0 and line 1 and removes line 1.
@@ -1296,21 +1297,21 @@ empty file, and redoing everything gives back the same text.
 
 ### Loading and saving
 
-`buf_load` (`BUFFER.C:566`) reads the whole file with one `fread`, then cuts
+`buf_load` (`BUFFER.C:568`) reads the whole file with one `fread`, then cuts
 it into lines. On the way it notes three things, so the file can be written
 back the same way:
 
 - **Line endings.** DOS ends lines with CR LF (`"\r\n"`), Linux with LF
   alone. DE counts both and keeps CRLF if at least half of the line breaks
-  are CRLF (`crlfs * 2 >= lfs`, `BUFFER.C:613`). A file with no line breaks
+  are CRLF (`crlfs * 2 >= lfs`, `BUFFER.C:615`). A file with no line breaks
   counts as CRLF.
 - **The last line break.** `final_nl` says whether the last line ends with
   one.
 - **Ctrl+Z.** Old DOS programs end text files with byte 1Ah. `ctrlz` keeps
   it, and it is not shown as text.
 
-`buf_save` (`BUFFER.C:713`) writes to `NAME.$$$` first (`temp_name`,
-`BUFFER.C:650`), then removes the old file and renames the new one. DOS
+`buf_save` (`BUFFER.C:715`) writes to `NAME.$$$` first (`temp_name`,
+`BUFFER.C:652`), then removes the old file and renames the new one. DOS
 cannot rename over an existing file, hence the remove. If the write fails,
 the old file is untouched. If the rename fails and the old file is gone,
 the text is still safe in the `.$$$` file, and `buf_save` returns -2 so the
@@ -1318,12 +1319,12 @@ editor can say so.
 
 **Changed on disk.** When it loads or saves, the buffer remembers the
 file's time and size (`disk_time`, `disk_size`). `buf_changed_on_disk`
-(`BUFFER.C:465`) compares both, because DOS file times move in 2-second
+(`BUFFER.C:467`) compares both, because DOS file times move in 2-second
 steps, so two saves close together can have the same time. Saving over a
 file that another program changed asks first (`save_file`,
-`EDITOR.C:597-608`), and coming back from a build or a run checks every
-open file (`ed_check_disk`, `EDITOR.C:525`). Answering Keep mine there takes
-the file's time and size as they are now (`buf_disk_seen`, `BUFFER.C:477`),
+`EDITOR.C:646-657`), and coming back from a build or a run checks every
+open file (`ed_check_disk`, `EDITOR.C:573`). Answering Keep mine there takes
+the file's time and size as they are now (`buf_disk_seen`, `BUFFER.C:479`),
 so the same change is not asked about again.
 
 ---
@@ -1413,9 +1414,9 @@ Call the state at the start of line `i` *s(i)*. The first line starts in
 This is a recurrence, like a sequence defined by a step function. DE keeps
 the values it has worked out in the array `hs` of the buffer: `hs[i]` is
 *s(i)*, known to be right for every `i < hvalid`. `buf_state(b, upto)`
-(`BUFFER.C:505`) extends the known part up to the line asked for:
+(`BUFFER.C:507`) extends the known part up to the line asked for:
 
-`src/BUFFER.C:524-539`
+`src/BUFFER.C:526-541`
 ```c
     for (i = b->hvalid; i <= upto;) {
         const Line *L = &b->ln[i - 1];
@@ -1476,12 +1477,12 @@ now (line 50 used to be line 49). `touched` is told so (`moved`) and keeps no
 old states at all.
 
 The three numbers `hvalid`, `hknown` and `hdirty` are the subtlest
-bookkeeping in DE. The test `buf_state_check` (`BUFFER.C:549`) works every
+bookkeeping in DE. The test `buf_state_check` (`BUFFER.C:551`) works every
 kept state out again from the top and compares; the random test calls it
 after every key, on a C file, a C++ file and a Pascal file.
 
 The state of line 0 is always `S_NORMAL`, and `buf_state` writes it every
-time (`BUFFER.C:521`). Before 0.7 it was written only when `hvalid` was 0,
+time (`BUFFER.C:523`). Before 0.7 it was written only when `hvalid` was 0,
 but `buf_load` sets `hvalid` to 1 itself, so `hs[0]` held whatever the
 memory held. In C only a stray 1 showed (the first line coloured as a
 comment); C++'s many states made any stray value show.
@@ -1667,7 +1668,7 @@ A `.H` file can be either. `lang_of_text` (`SYNTAX.C:134`) reads the first
 4 KB of the text for a clear sign of C++: a line that starts with `class `,
 `namespace `, `template` or `#include <name>` with no dot in the name, not
 inside a `/* */` comment. `buf_load` asks it with the file's bytes, and
-`buf_save` with the buffer's first lines (`lang_now`, `BUFFER.C:699`), so a
+`buf_save` with the buffer's first lines (`lang_now`, `BUFFER.C:701`), so a
 new header becomes C++ when it is first saved with C++ in it.
 
 `lang_family` turns C++ into C where the two must work together: words from
@@ -1759,13 +1760,13 @@ with `left = 0`: `x = 200 >= 0 + 74`, so `left = 200 - 74 + 8 = 134`, and
 the cursor is at screen column `5 + 200 - 134 = 71`. Home then gives
 `x = 0 < 134`, so `left = 0`.
 
-PgDn moves both the cursor and `top` by `th - 1` lines (`EDITOR.C:779-780`),
+PgDn moves both the cursor and `top` by `th - 1` lines (`EDITOR.C:829-830`),
 so one line of the old page stays on screen as a reference. `center`
 (`EDITOR.C:212`) puts a line in the middle, for jumps.
 
 ### The scroll bar
 
-The scroll bar (`scrollbar`, `EDITOR.C:2083`) has an arrow at each end and
+The scroll bar (`scrollbar`, `EDITOR.C:2138`) has an arrow at each end and
 `th - 2` track cells between. The thumb's position on the track is
 
 ```
@@ -1773,7 +1774,7 @@ The scroll bar (`scrollbar`, `EDITOR.C:2083`) has an arrow at each end and
 ```
 
 a straight proportion: the first line gives 0, the last line gives `th - 3`.
-A click on the track does the inverse (`mouse_key`, `EDITOR.C:1744`):
+A click on the track does the inverse (`mouse_key`, `EDITOR.C:1799`):
 
 ```
  cy = floor( (r - TY - 1) * (n - 1) / (th - 3) )
@@ -1783,11 +1784,11 @@ where `r - TY - 1` is the track cell clicked.
 
 ### The row cache
 
-Most keys change one line or none. `cached_line` (`EDITOR.C:2041`) avoids
+Most keys change one line or none. `cached_line` (`EDITOR.C:2096`) avoids
 drawing a line again when nothing it depends on changed. It describes a line
 drawing by a key:
 
-`src/EDITOR.C:2034-2039`
+`src/EDITOR.C:2089-2094`
 ```c
 #define SLOTS 256
 #define COLS 132
@@ -1812,20 +1813,20 @@ This is *memoisation*: a function's answer is kept, indexed by its inputs.
 The stamp makes the key cheap: instead of comparing a line's text,
 `restamp` (`BUFFER.C:74`) gives the line a new number from a counter at
 every change, so "same stamp" means "same text". The `memset(&k, 0, ...)`
-at `EDITOR.C:2047` matters for this. A struct can have unused padding
+at `EDITOR.C:2102` matters for this. A struct can have unused padding
 bytes between its parts, and `memcmp` compares those too; zeroing the whole
 key first makes the padding the same every time.
 
 Two kinds of line are never cached: the cursor's line while a suggestion
 ghost shows on it, and every line on a screen so wide that the text
 area reaches past column 132, that is when `SC - 1 > 132`
-(`EDITOR.C:2070`). The test `ed_paint_check` (`EDITOR.C:2247`) draws the
+(`EDITOR.C:2125`). The test `ed_paint_check` (`EDITOR.C:2304`) draws the
 screen with the cache and again without it, and checks that both are the
 same.
 
 ### The status line
 
-`status_line` (`EDITOR.C:2096`) shows the first of these that applies:
+`status_line` (`EDITOR.C:2151`) shows the first of these that applies:
 
 1. a message from `ed_message` (until the next key);
 2. the suggestion Tab would take, with its signature from the reference;
@@ -1843,10 +1844,10 @@ status line can run that command.
 
 ### 8.1 Starting and stopping: MAIN.C
 
-`main` (`MAIN.C:266`) does things in this order:
+`main` (`MAIN.C:268`) does things in this order:
 
 1. `/?`, `/H` or `--help` prints the usage and stops. `/CHECK FILE` runs
-   `de_check` and stops (`MAIN.C:278-284`).
+   `de_check` and stops (`MAIN.C:280-286`).
 2. `plat_init` takes the screen (it needs at least 80 by 25).
 3. `scr_init` makes the screen array, `theme_set(0)` sets Follow DOSDev.
 4. `find_config` puts `DE.CFG` next to `DE.EXE` (from `argv[0]`), and
@@ -1856,14 +1857,14 @@ status line can run that command.
    to that line in the last file opened.
 6. The main loop, then `theme_done` and `plat_done` to give the screen back.
 
-`DE /CHECK FILE` (`MAIN.C:131`) does steps 2 and 3, puts everything back,
+`DE /CHECK FILE` (`MAIN.C:133`) does steps 2 and 3, puts everything back,
 and writes `DE 0.7 ok` into FILE. It exists so that DOSDev's build can prove
 the `DE.EXE` it made starts, without a keyboard (`CONTRACT.md`).
 
-`DE /SPEED FILE` runs `ed_speed` (`EDITOR.C:2325`): it times drawing,
+`DE /SPEED FILE` runs `ed_speed` (`EDITOR.C:2382`): it times drawing,
 showing, moving and typing, each for about a second by the BIOS clock.
 
-`#ifndef DE_NO_MAIN` (`MAIN.C:114`, `MAIN.C:216`) leaves `main` out when the
+`#ifndef DE_NO_MAIN` (`MAIN.C:116`, `MAIN.C:218`) leaves `main` out when the
 tests are compiled, because the test program has its own `main`.
 
 ### 8.2 Menus and dialogs
@@ -1911,10 +1912,10 @@ Exit to DOS is in the menu as well; otherwise plain "Exit", and Exit to
 DOS is left out. `menu_run` (`DIALOG.C:179`) returns the
 command number chosen, or `C_NONE`.
 
-**Commands.** Every action has a number in the `C_` list (`DE.H:422-436`).
-`ed_command` (`EDITOR.C:1486`) is one `switch` that carries them out. There
+**Commands.** Every action has a number in the `C_` list (`DE.H:429-443`).
+`ed_command` (`EDITOR.C:1539`) is one `switch` that carries them out. There
 are three ways to reach a command: a shortcut key (the table `shortcuts[]`,
-`EDITOR.C:1663`), a menu item, or a click on the status line. All three end
+`EDITOR.C:1718`), a menu item, or a click on the status line. All three end
 in `ed_command`, so a command behaves the same however it was chosen.
 `C_FILE1` must stay last in the list: `C_FILE1 + i` means "go to file i".
 
@@ -1928,12 +1929,12 @@ in `ed_command`, so a command behaves the same however it was chosen.
   between them.
 - `pick_run` (`DIALOG.C:706`): a list to pick from, used for the Messages
   window, Go to symbol and Go to definition.
-- `busy_box` (`DIALOG.C:882`): "this takes a while", shown and not waited
+- `busy_box` (`DIALOG.C:886`): "this takes a while", shown and not waited
   on.
 
 `pick_run` is general because its caller passes in functions:
 
-`src/DE.H:453-460`
+`src/DE.H:460-467`
 ```c
 typedef struct {
     const char *title, *keys;
@@ -1948,7 +1949,7 @@ typedef struct {
 `count`, `item` and `info` are *function pointers*: variables that hold a
 function. `pick_run` calls `p->count(filter)` to know how many lines there
 are and `p->item(i, ...)` to get line `i`, without knowing whether they are
-messages or symbols. `msgs_list` (`PROJECT.C:893`) and `sym_list`
+messages or symbols. `msgs_list` (`PROJECT.C:969`) and `sym_list`
 (`SYMBOLS.C:806`) each fill in a `Pick` with their own functions.
 
 ### 8.3 Suggestions and the built-in reference
@@ -2002,7 +2003,7 @@ In languages where case does not matter, typing in capitals gives capitals:
 
 **When it is worked out.** Typing calls `sug_want`, which only notes the
 buffer. The work happens in `sug_refresh` when the screen is next drawn
-(`ed_paint` calls it first, `EDITOR.C:2171`). So keys typed faster than the
+(`ed_paint` calls it first, `EDITOR.C:2228`). So keys typed faster than the
 screen is drawn do not each look for a suggestion. If Tab arrives before the
 screen was drawn, `sug_take` works it out on the spot (`SUGGEST.C:491-492`).
 No suggestion is offered inside a comment or a string (`in_text`,
@@ -2015,7 +2016,7 @@ in your own files as well as the reference: section 8.10.
 233 for C (with 53 for SDL3 and 51 for PDCurses among them), 119 for C++,
 77 for assembly, 39 for Pascal and 24 for BASIC. Each entry is a language, a
 name, where it comes from, how it is written, and what it does (`Ref`,
-`DE.H:211-217`). A C++ class member is named with its class,
+`DE.H:212-218`). A C++ class member is named with its class,
 `vector::push_back`; the `:` keeps it out of the suggestions (they offer
 words), and Ctrl+F1 on `push_back`, finding no entry by that name, lists the
 entries that contain it. `ref_find` (`REF.C:611`) looks a name up by reading
@@ -2116,7 +2117,7 @@ build command is chosen in this order:
    `gpp -Wall -g -o HELLO.EXE -x c++ HELLO.CPP` (`gpp` is DJGPP's g++; GCC
    takes `.CC` and `.CXX` for C++ only in lower case, hence `-x c++`).
 
-**Building.** `proj_build` (`PROJECT.C:363`):
+**Building.** `proj_build` (`PROJECT.C:417`):
 
 ```
  save every changed file (ed_save_all)      -- stop if any can't be saved
@@ -2140,9 +2141,9 @@ descriptors 1 and 2) at the log file with `dup2`, runs the command with
 `busy_box` stays up.
 
 **Reading compiler messages.** Every compiler says "error at line 12" in its
-own way. `msg_parse` (`PROJECT.C:524`) knows three shapes:
+own way. `msg_parse` (`PROJECT.C:581`) knows three shapes:
 
-`src/PROJECT.C:515-523`
+`src/PROJECT.C:572-580`
 ```c
 /* One line of a compiler's output: is it an error, a warning ..., and where?
  * Returns 1 with the file, line and column (0: none) when it says where.
@@ -2165,7 +2166,7 @@ own way. `msg_parse` (`PROJECT.C:524`) knows three shapes:
 Two more things come from GCC 9 and later. Under each message they show the
 source line, as `   12 |     x = y;`, with a line of `^` under it. Those
 lines are text, whatever they say: a C label `error:` in them would
-otherwise count as an error (`PROJECT.C:534-541`). And g++ points into the
+otherwise count as an error (`PROJECT.C:591-598`). And g++ points into the
 C++ library's headers, which have no extension (`.../cxx/9/vector`) or end
 in `.tcc`.
 
@@ -2174,18 +2175,18 @@ a line such as `make: *** ...` is not taken for a place. A drive letter's
 colon (`C:\`) is skipped first. A line that says where nothing is, but has
 `error:` or `undefined reference` in it, still counts as an error. Every
 message that says where is shown the same way, whichever compiler said it:
-`FILE(LINE): text` (`PROJECT.C:790`).
+`FILE(LINE): text` (`PROJECT.C:866`).
 
 **The messages.** They are kept in a fixed array, `msgs[2000]`
-(`PROJECT.C:630`). Each `Msg` (`DE.H:261-268`) points at the open buffer
+(`PROJECT.C:687`). Each `Msg` (`DE.H:262-270`) points at the open buffer
 it belongs to, if the file is open. The line number moves with the text:
 when lines are inserted or deleted, `BUFFER.C` calls `msgs_shift`
-(`PROJECT.C:724`). `msgs_marks` gives `ed_paint` the worst message on each
+(`PROJECT.C:782`). `msgs_marks` gives `ed_paint` the worst message on each
 visible line, for the error and warning colours in the gutter.
 
-F8 and Shift+F8 (`msgs_next`, `PROJECT.C:855`) go round the messages that
+F8 and Shift+F8 (`msgs_next`, `PROJECT.C:931`) go round the messages that
 say where, except notes about files outside the project
-(`f8_stops_at`, `PROJECT.C:850`): g++'s "candidate" notes in a library
+(`f8_stops_at`, `PROJECT.C:926`): g++'s "candidate" notes in a library
 header would open that header for editing. They stay in the F7 list. The
 project is the folder with `project.ini` and the folders in it; with no
 `project.ini`, the build ran in the file's own folder, which may be a
@@ -2199,7 +2200,7 @@ modular arithmetic:
 Adding `2 * nmsgs` keeps the number positive before `%`, because in C the
 remainder of a negative number is negative.
 
-**Find in files** (`find_in_files`, `PROJECT.C:1043`) walks the project's
+**Find in files** (`find_in_files`, `PROJECT.C:1122`) walks the project's
 folders (4 deep, leaving `LIBS` out), reads each text file, and adds each
 match as a message of kind `M_FOUND`. For a file that is open, it searches
 the buffer instead, so unsaved changes are found too. Lower case finds any
@@ -2213,11 +2214,14 @@ size, and notice any files the program changed.
 
 **How.** `plat_exec` without a log file gives the program the screen:
 
-`src/DOS.C:1068-1085`
+`src/DOS.C:1068-1088`
 ```c
-    /* the program gets the screen, as DOS had it */
+    /* the program gets the screen, as DOS had it, cleared: one run's
+     * output is not read as the last one's */
     tick_row = -1;
     leave_screen();
+    ScreenClear();
+    ScreenSetCursor(0, 0);
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
@@ -2243,6 +2247,8 @@ size, and notice any files the program changed.
   saved by `keep_user_screen`; one kept at another size is shown as far as
   it fits). The mouse driver's own pointer stays hidden, as its reset left
   it: hiding it again would make a program that shows it once see nothing.
+- The DOS screen is cleared, so a run's output is never read as the last
+  one's.
 - `system` runs the command. DE stays in memory while it runs.
 - `keep_user_screen` saves what the program left, so Alt+F5
   (`plat_user_screen`) can show it again later.
@@ -2324,11 +2330,11 @@ and DE killed and started again, checking after every step that no file
 of the user's holds text it was not saved with, and that every changed
 buffer has a whole copy of its own.
 
-In `PROJECT.C`, `run_cmd` (`PROJECT.C:316`) changes to the project's folder,
+In `PROJECT.C`, `run_cmd` (`PROJECT.C:367`) changes to the project's folder,
 calls `plat_exec`, changes back, remakes the screen array if the size
 changed (`scr_init`), says how the program ended, and calls `ed_check_disk`.
 
-`ed_check_disk` (`EDITOR.C:525`) looks at every open file. A file with no
+`ed_check_disk` (`EDITOR.C:573`) looks at every open file. A file with no
 unsaved changes that changed on disk is simply read again. A file with
 unsaved changes asks: Reload or Keep mine.
 
@@ -2410,7 +2416,7 @@ allocation. When `realloc` fails, `out_of_memory` (`BUFFER.C:13`) runs:
    `buf_new`), so that opening and writing files has memory to work with.
 2. `plat_done` gives the screen back to DOS, so the messages can be read.
 3. `ed_emergency_save` (`EDITOR.C:372`) writes each file with unsaved
-   changes with `buf_emergency` (`BUFFER.C:761`): as `NAME.SAV` next to the
+   changes with `buf_emergency` (`BUFFER.C:763`): as `NAME.SAV` next to the
    original, or `UNTITLnn.SAV` for a file with no name. A name already there
    is never written over: `.SA0` to `.SA9` are tried next.
 4. It prints where each file went, then `DE: out of memory`, and ends with
@@ -2442,7 +2448,7 @@ one window must show in the other.
 **The idea: two structs, one pointing at the other.** A *buffer* is a
 file in memory: its lines, its undo history, its syntax states. A *view*
 is a window onto a buffer: *which* buffer, and *where* in it. In C that is
-a pointer and a small struct of positions (`DE.H:315`):
+a pointer and a small struct of positions (`DE.H:320`):
 
 ```c
 typedef struct { int cy, cx, want, top, left, sel, sy, sx; } Place;
@@ -2812,7 +2818,7 @@ keys, `t_keys`, that the test fills; a mouse event is `DK_MOUSE` followed by
 its event, row and column. Its `plat_show` copies the screen into
 `t_screen`.
 
-`test/HOSTPLAT.C:179-207`
+`test/HOSTPLAT.C:187-215`
 ```c
 int plat_key(void)
 {
@@ -2890,11 +2896,11 @@ the text starts at column 5.
 Some functions exist only for the tests. Each checks something DE keeps
 against the text itself, most by working it out again from scratch:
 
-- `buf_check` (`BUFFER.C:485`): every line is sound, the cursor is inside
+- `buf_check` (`BUFFER.C:487`): every line is sound, the cursor is inside
   the text.
 - `words_check` (`SUGGEST.C:216`): the word index matches the text.
-- `buf_state_check` (`BUFFER.C:549`): every kept syntax state is right.
-- `ed_paint_check` (`EDITOR.C:2247`): the screen drawn with the row cache is
+- `buf_state_check` (`BUFFER.C:551`): every kept syntax state is right.
+- `ed_paint_check` (`EDITOR.C:2304`): the screen drawn with the row cache is
   the same as without it.
 
 `test_random` (`DETEST.C:1874`) plays 40 rounds of 600 random keys from a
@@ -2977,7 +2983,7 @@ Labels, in assembly and in C (`again:`, and the name after `goto`), are
 coloured like directives (`A_PREPROC`). Give them their own role.
 
 - **Change, in three places:**
-  1. `DE.H:84-91`: add `A_LABEL` just before `A_COUNT`.
+  1. `DE.H:85-92`: add `A_LABEL` just before `A_COUNT`.
   2. `SCREEN.C:34-51`: add an attribute at the end of each of the three rows
      of `rows`, for example `0x12` (green on blue). Update the column
      comments above them.
@@ -2997,12 +3003,12 @@ coloured like directives (`A_PREPROC`). Give them their own role.
 Add Edit > Uppercase, which makes the selected text upper case.
 
 - **Change:**
-  1. `DE.H:422-436`: add `C_UPPER` before `C_FILE1` (which must stay last).
+  1. `DE.H:429-443`: add `C_UPPER` before `C_FILE1` (which must stay last).
   2. `m_edit` (`DIALOG.C:23`): add `{ "Upperca~s~e", "", C_UPPER },`. The
      letter `S` is not yet a hot key in that menu.
   3. `EDITOR.C`: write the function, above `ed_command`, and add
      `case C_UPPER: upper_case(b); break;` to `ed_command`
-     (`EDITOR.C:1486`).
+     (`EDITOR.C:1539`).
 
   ```c
   static void upper_case(Buffer *b)
@@ -3046,12 +3052,12 @@ Add Edit > Uppercase, which makes the selected text upper case.
 Make Ctrl+J join the next line onto this one, with one space between.
 
 - **Check first** that the key is free: Ctrl+J is not in `shortcuts[]`
-  (`EDITOR.C:1663`), and `translate` (`DOS.C:810`) does deliver it as
+  (`EDITOR.C:1718`), and `translate` (`DOS.C:810`) does deliver it as
   `KM_CTRL | 'J'` (the BIOS gives character 10 with the J key's scan code,
   not Enter's).
 - **Change:** write `join_lines` in `EDITOR.C`, and add
   `case KM_CTRL | 'J': join_lines(b); break;` to the `switch` in `ed_key`
-  (`EDITOR.C:1839`).
+  (`EDITOR.C:1894`).
 
   ```c
   static void join_lines(Buffer *b)
@@ -3284,7 +3290,7 @@ code.
 The first edition of this tour listed these, and DE 0.7 changed them:
 
 - **Keep mine after a run** now takes the file's size as well as its time
-  (`buf_disk_seen`, `BUFFER.C:477`, called at `EDITOR.C:540`), so DE does
+  (`buf_disk_seen`, `BUFFER.C:479`, called at `EDITOR.C:588`), so DE does
   not ask again about a change that also changed the size. The test runs a
   program that writes a file of another size (`DETEST.C:2141`).
 - **The first line's syntax state** is written every time (chapter 6).
@@ -3294,7 +3300,7 @@ The first edition of this tour listed these, and DE 0.7 changed them:
 - **Things written twice that one can call:** the Open dialog uses
   `PROJECT.C`'s `path_join` and `is_dir` (`PROJECT.C:29`, `PROJECT.C:62`);
   `PROJECT.C` uses `SYNTAX.C`'s `ext_is` (`SYNTAX.C:34`); Find in files
-  uses the editor's `has_upper` (`EDITOR.C:1237`); Go to symbol uses
+  uses the editor's `has_upper` (`EDITOR.C:1287`); Go to symbol uses
   `HELP.C`'s `has_text` (`HELP.C:181`).
 - **C's keywords** no longer include C++'s; C++ has a language of its own.
 - **The random test** now edits C++ and Pascal files too.
@@ -3314,17 +3320,17 @@ a toolkit DE shares with other programs:
 - `SYNTAX.C` has two hash tables of words: `WordSet` with `in_list`
   (`SYNTAX.C:190-268`), used only to recognise `rem`, and `KeyTable` with
   `word_role` (`SYNTAX.C:1018-1117`), used for everything else.
-- Taking the extension off a name: `temp_name` (`BUFFER.C:650`) and
-  `buf_emergency` (`BUFFER.C:761`).
+- Taking the extension off a name: `temp_name` (`BUFFER.C:652`) and
+  `buf_emergency` (`BUFFER.C:763`).
 - The word at the cursor: `ed_word` (`EDITOR.C:336`) and the start of
   `help_lookup` (`HELP.C:268`).
-- The cursor's place on the screen: `ed_cursor` (`EDITOR.C:2262`) and the
-  first lines of `ed_draw` (`EDITOR.C:2282`).
+- The cursor's place on the screen: `ed_cursor` (`EDITOR.C:2319`) and the
+  first lines of `ed_draw` (`EDITOR.C:2339`).
 - Keeping the cursor inside the text: `sane` (`EDITOR.C:153`), the start of
   `follow` (`EDITOR.C:194-197`) and `edit_end` (`EDITOR.C:178`).
-- Two "save all"s: File > Save all (`C_SAVEALL`, `EDITOR.C:1508`) asks for a
+- Two "save all"s: File > Save all (`C_SAVEALL`, `EDITOR.C:1561`) asks for a
   name for untitled files and stops at the first failure, while
-  `ed_save_all` (`EDITOR.C:627`, used before a build) skips untitled files
+  `ed_save_all` (`EDITOR.C:677`, used before a build) skips untitled files
   and goes on. `C_SAVEALL` also does not make the file being saved the
   current one, so its Save dialog can appear over a different file.
 
@@ -3333,10 +3339,10 @@ a toolkit DE shares with other programs:
 - Two different types are called `Entry`: the word index entry
   (`SUGGEST.C:82`) and the Open dialog's folder entry (`DIALOG.C:471`). Two
   `static` functions are called `add` (`SUGGEST.C:250`, `SYMBOLS.C:51`) and
-  two `number` (`SYNTAX.C:279`, `PROJECT.C:483`). This is legal, because
+  two `number` (`SYNTAX.C:279`, `PROJECT.C:540`). This is legal, because
   `static` keeps each private to its file, but a search finds both.
 - The current buffer has two macro names: `B` (`EDITOR.C:26`) and `B_CUR`
-  (`DE.H:360`). `TH()` (`EDITOR.C:28`) is a function, though its capitals
+  (`DE.H:365`). `TH()` (`EDITOR.C:28`) is a function, though its capitals
   make it look like a macro.
 
 ### Code that is clever where it could be plain
@@ -3345,7 +3351,7 @@ a toolkit DE shares with other programs:
   last item and then steps forward one (wrapping to the first); End sets it
   to the first and steps back one. It works, but it is not obvious.
 - **The syntax state bookkeeping** (`touched` and `buf_state`,
-  `BUFFER.C:106-117` and `BUFFER.C:505-546`) uses three numbers whose
+  `BUFFER.C:106-117` and `BUFFER.C:507-548`) uses three numbers whose
   meanings interact. Chapter 6 explains them; the code's comments are
   short. The part that reuses old states after an edit is guarded only by
   the random test, through `buf_state_check`, and that test edits only a C
@@ -3365,7 +3371,7 @@ a toolkit DE shares with other programs:
   reads up to 1,000 files, 3 folders deep. Build and run commands hold 159
   characters.
 - **Wide screens.** The row cache holds 132 columns (`COLS`,
-  `EDITOR.C:2035`). On a screen more than 133 columns wide every line is
+  `EDITOR.C:2090`). On a screen more than 133 columns wide every line is
   drawn every time, which is correct but slower. The saved DOS screen holds
   at most 132 by 60 cells (`MAXCELLS`, `DOS.C:39`); a bigger one is not
   saved, and DE clears the screen instead of putting it back
@@ -3406,19 +3412,19 @@ a toolkit DE shares with other programs:
   `class Foo<int> {`, is not listed, and names carry only their innermost
   class. The manual's C and C++ topic says the same for the user.
 - **Messages and inserted lines.** `msgs_shift` moves messages on lines
-  *after* the changed line (`PROJECT.C:730`). A message on the very line
+  *after* the changed line (`PROJECT.C:788`). A message on the very line
   where Enter is pressed stays on that line, even if its text moved down.
 - **Running out of memory inside a multi-line insert.** `raw_insert` opens
-  the gap in the line array (`BUFFER.C:192-193`) before it fills the new
+  the gap in the line array (`BUFFER.C:193-194`) before it fills the new
   lines. If memory runs out while it fills them, the gap's slots still hold
   copies of the `Line` structs that were moved, and the end of the split
   line (kept in `tail`) has not been put back. The emergency `.SAV` file is
   then written from that state, and may show a few lines twice or miss the
   end of one line. `write_lines` already copes with lines whose text is
-  `NULL` (`BUFFER.C:677`), so this does not crash.
+  `NULL` (`BUFFER.C:679`), so this does not crash.
 - **Comparing pointers that may be `NULL`.** Several places find the last
   `/` or `\` in a path and pick the later one with a test such as
-  `if (sep2 > sep)` (`BUFFER.C:656`, `BUFFER.C:772`, `SYNTAX.C:40`, `PROJECT.C:43`,
+  `if (sep2 > sep)` (`BUFFER.C:658`, `BUFFER.C:774`, `SYNTAX.C:40`, `PROJECT.C:43`,
   `SYMBOLS.C:1023`), where either may be `NULL`. Standard C only defines `<`
   and `>` between pointers into the same array, so this is technically
   undefined behaviour. It works with GCC on a flat address space, which is

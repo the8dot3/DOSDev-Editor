@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.10.1
+
+Fixes from two walk-throughs of DOSDev 0.21.0, one by a beginner, one by
+an experienced programmer.
+
+- File names keep the folder's case. `stats.c` typed in Open or Save as
+  when the folder has `STATS.C` is `STATS.C`, so the file is never
+  renamed on disk (on a long-name drive DE used to save it as typed, and
+  the Linux-side build then lost it); a new 8.3 name is kept in
+  capitals, as DOS would (`Makefile` excepted); a longer one as typed.
+  The command line and DE.SES follow, and so do recovery copies.
+- Ctrl-F9 builds first when a file was saved since DE's last build, not
+  only when the clocks say a source is newer, and says "Built, then
+  ran". A run starts on a cleared DOS screen.
+- A message's mark goes when its line is changed. The lit message in
+  F7's list is wrapped whole; the status line leaves out its FILE(LINE)
+  so "did you mean 'power'?" fits.
+- A crash under Ctrl-F9 that leaves DJGPP's traceback: SYMIFY reads it
+  and DE goes to the line, saying where.
+- Project > Debug is Alt-F9 (free in DE and in DOSDev's DOSBox-X keys).
+- File > Exit to DOS from DOSDev leaves "This is a DOS prompt: type EXIT
+  to go back to DOSDev." at the prompt. DOSDEV_BACK counts only when it
+  is exactly 1, as TK reads it.
+- Find in files leaves out BUILD.LOG, DE.SES, DE.GDB, DE-BP.GDB and
+  recovery copies. Started at an error, the first F8 goes to the next.
+- Replace with nothing found says "Not found".
+
 ## 0.10
 
 Ironing out, after a tester's working day in DOSDev 0.20.1 with DE 0.9.1:
