@@ -4285,6 +4285,25 @@ static void test_new_files_follow(void)
     CHECK("...nor in a comment", !sug_ghost(files[cur], NULL));
 }
 
+/* 0.10: a fast drag, its moves not seen (press, then the release already
+ * somewhere else), still selects up to where it was let go. */
+static void test_fast_drag(void)
+{
+    puts("A fast drag selects");
+    fresh();
+    type("first line\nsecond line\nthird");
+    run();
+    mouse_ev(M_PRESS, 2, 5);
+    mouse_ev(M_RELEASE, 3, 9);
+    run();
+    CHECK("press, then release on another line with no drag between: selected up to the release",
+          files[cur]->sel && files[cur]->sy == 0 && files[cur]->sx == 0 && files[cur]->cy == 1 && files[cur]->cx == 4);
+    mouse_ev(M_PRESS, 3, 7);
+    mouse_ev(M_RELEASE, 3, 7);
+    run();
+    CHECK("...a click is still a click: nothing selected", !(files[cur]->sel && (files[cur]->sy != files[cur]->cy || files[cur]->sx != files[cur]->cx)) && files[cur]->cy == 1 && files[cur]->cx == 2);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -4347,6 +4366,7 @@ int main(int argc, char **argv)
     test_build_seconds();
     test_recovery();
     test_new_files_follow();
+    test_fast_drag();
     test_random();
     test_raw_table_full();
     printf("\n%d passed, %d failed\n", passes, fails);

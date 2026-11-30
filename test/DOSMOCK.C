@@ -80,6 +80,7 @@ unsigned long __tb = 0x10000;
 unsigned long ScreenPrimary = 0xB8000;
 
 static int m_pointer = -1;             /* the driver's count of hides: 0 shows it */
+static int m_mx, m_my, m_buttons, m_presses, m_px, m_py;   /* the mouse, in the driver's pixels: now, and presses not yet asked for */
 static int m_rows = 25, m_cols = 80, m_mode = 3, m_points = 16, m_vga = 1, m_mouse = 1, m_ctrl_c = 1;
 static int m_scan = 2, m_vesa, m_vesa_bios = 1, m_vesa_fail;
 static int m_break;                    /* the BIOS's byte at 0040:0071 */
@@ -265,8 +266,18 @@ int __dpmi_int(int vec, __dpmi_regs *r)
         } else if (ax == 2) {
             note("mouse-");
             m_pointer--;
-        } else if (ax == 3)
-            r->x.bx = r->x.cx = r->x.dx = 0;
+        } else if (ax == 3) {
+            r->x.bx = (unsigned short)m_buttons;
+            r->x.cx = (unsigned short)m_mx;
+            r->x.dx = (unsigned short)m_my;
+        } else if (ax == 5) {              /* presses of the left button since last asked, and where the last was */
+            r->x.ax = (unsigned short)m_buttons;
+            r->x.bx = (unsigned short)m_presses;
+            r->x.cx = (unsigned short)m_px;
+            r->x.dx = (unsigned short)m_py;
+            m_presses = 0;
+            note("presses");
+        }
         else if (ax == 0x11)
             r->x.ax = 0;
     } else if (vec == 0x16 && r->h.ah == 0x10) {
@@ -568,11 +579,38 @@ static void test_ticker(void)
     plat_done();
 }
 
+/* A click shorter than one look at the mouse: the driver's count of
+ * presses (function 5) still gives it, as a press and a release. */
+static void test_quick_click(void)
+{
+    int k1, e1, r1, c1, k2, e2;
+    puts("DOS.C: a click between two looks at the mouse");
+    fresh();
+    plat_init();
+    m_buttons = 0;
+    m_mx = 20 * 8;
+    m_my = 7 * 8;
+    m_presses = 1;
+    m_px = 12 * 8;
+    m_py = 5 * 8;
+    k1 = plat_key();
+    e1 = mouse.event;
+    r1 = mouse.row;
+    c1 = mouse.col;
+    k2 = plat_key();
+    e2 = mouse.event;
+    CHECK(k1 == DK_MOUSE && e1 == M_PRESS && r1 == 5 && c1 == 12, "the press, where it was");
+    CHECK(k2 == DK_MOUSE && e2 == M_RELEASE && mouse.row == 7 && mouse.col == 20, "...then the release, where the mouse is now: a fast drag selects");
+    m_presses = 0;
+    plat_done();
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     test_handler();
     test_ticker();
+    test_quick_click();
     test_screen();
     test_keys();
     test_crash();

@@ -1877,7 +1877,9 @@ static void mouse_key(Buffer *b)
             b->want = x;
             dragging = 1;
         }
-    } else if (mouse.event == M_DRAG && dragging) {
+    } else if ((mouse.event == M_DRAG || mouse.event == M_RELEASE) && dragging) {
+        /* (a release is where the drag ends: a drag too fast for its
+         * moves to be seen still selects up to it) */
         int rr = r, l, x;
         if (rr < TY) {
             if (b->top > 0) b->top--;
@@ -1895,6 +1897,8 @@ static void mouse_key(Buffer *b)
         b->cy = l;
         b->cx = c_of(&b->ln[l], x);
         b->want = x;
+        if (mouse.event == M_RELEASE)
+            dragging = 0;
     } else if (mouse.event == M_RELEASE)
         dragging = 0;
 }

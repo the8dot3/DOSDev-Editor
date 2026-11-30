@@ -852,6 +852,22 @@ int plat_pending(void)
     return 0;
 }
 
+/* Left-button presses since the last time asked (INT 33h function 5),
+ * and where the last one was: a click quicker than one look at the
+ * mouse's state still counts. */
+static int presses(int *row, int *col)
+{
+    int bx = 0, cx = 0, dx = 0;
+    mouse_call(5, &bx, &cx, &dx);
+    *row = dx / 8;
+    *col = cx / 8;
+    if (*row > rows - 1) *row = rows - 1;
+    if (*col > cols - 1) *col = cols - 1;
+    return bx;
+}
+
+static int release_due;                /* a press found by its count: the release comes next */
+
 int plat_key(void)
 {
     for (;;) {
@@ -867,7 +883,21 @@ int plat_key(void)
             continue;
         }
         if (has_mouse) {
-            int row, col, b = mouse_poll(&row, &col);
+            int row, col, b = mouse_poll(&row, &col), pr, pc, n = presses(&pr, &pc);
+            if (release_due) {         /* where the mouse is now: a fast drag ends there */
+                release_due = 0;
+                mrow = mouse.row = row;
+                mcol = mouse.col = col;
+                mouse.event = M_RELEASE;
+                return DK_MOUSE;
+            }
+            if (n && !(b & 1) && !(buttons & 1)) {
+                release_due = 1;       /* pressed and let go between two looks */
+                mrow = mouse.row = pr;
+                mcol = mouse.col = pc;
+                mouse.event = M_PRESS;
+                return DK_MOUSE;
+            }
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
                 mrow = row;
