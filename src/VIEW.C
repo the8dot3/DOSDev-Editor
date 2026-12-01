@@ -91,13 +91,11 @@ void view_split(void)
 }
 
 /* The other view becomes the active one: swap the two places. */
-void view_other(void)
+static void swap_views(void)
 {
     Place now;
     Buffer *b = files[cur];
     int i;
-    if (!split)
-        return;
     get_place(b, &now);
     for (i = 0; i < nfiles; i++)
         if (files[i] == other_b)
@@ -106,14 +104,26 @@ void view_other(void)
     other_b = b;
     other = now;
     active = !active;
-    ed_follow(files[cur]);             /* the file may have shrunk under it (a reload) */
 }
 
+/* By a key: the view shows its cursor (the wheel may have scrolled it
+ * away, and the file may have shrunk under it in a reload). */
+void view_other(void)
+{
+    if (!split)
+        return;
+    swap_views();
+    ed_follow(files[cur]);
+}
+
+/* By a press of the mouse in it: the view stays scrolled where it is, so
+ * the press lands on the line under the pointer. */
 int view_hit(int row, int col)
 {
     if (!split || row < 1 || row > SR - 2 || (col >= SC / 2) == active)
         return 0;
-    view_other();
+    swap_views();
+    clamp_place(files[cur]);
     return 1;
 }
 

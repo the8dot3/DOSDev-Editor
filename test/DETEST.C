@@ -929,7 +929,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.10.2", t_snapped && snap_has("Version 0.10.2."));
+    CHECK("...and it says it's 0.10.3", t_snapped && snap_has("Version 0.10.3."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -1978,7 +1978,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.10.2", !strcmp(DE_VERSION, "0.10.2"));
+    CHECK("DE 0.10.3", !strcmp(DE_VERSION, "0.10.3"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -2973,6 +2973,7 @@ static void test_trim(void)
 }
 
 extern int t_wheel;
+static int has_sel_t(void) { Buffer *b = files[cur]; return b->sel && (b->sy != b->cy || b->sx != b->cx); }
 
 static void test_wheel(void)
 {
@@ -3012,6 +3013,30 @@ static void test_wheel(void)
     run();
     CHECK("split: the wheel over the other view scrolls it, and it stays the other one", active == 0
           && view_other_place()->top == top + 3 && view_other_place()->cy == 0 && files[cur]->top == 0);
+    for (i = 0; i < 9; i++)
+        mouse_ev(M_WHEEL, 10, 60);
+    run();
+    mouse_ev(M_PRESS, 2 + 4, 60);        /* a press in the scrolled view: on its fifth row of text */
+    mouse_ev(M_RELEASE, 2 + 4, 60);
+    run();
+    CHECK("...a press in it lands on the line under the pointer: the view isn't taken back to its old cursor first",
+          active == 1 && files[cur]->top == 30 && files[cur]->cy == 34 && !has_sel_t());
+    fresh();
+    ed_open(path("WHEEL.C"), 0);
+    run();
+    {
+        int th = SR - 3, c = SC - 1, r, at0 = -1, at1 = -1;
+        for (r = 2; r < 2 + th - 1; r++)
+            if ((scr[r * SC + c] & 0xFF) == CH_THUMB) at0 = r;
+        t_wheel = 1;
+        for (i = 0; i < 20; i++)
+            mouse_ev(M_WHEEL, 10, 20);
+        run();
+        for (r = 2; r < 2 + th - 1; r++)
+            if ((scr[r * SC + c] & 0xFF) == CH_THUMB) at1 = r;
+        CHECK("the scroll bar's mark shows where the view is: the wheel moves it, with the cursor where it was",
+              at0 >= 0 && at1 > at0 && files[cur]->cy == 0);
+    }
     t_wheel = 1;
     fresh();
 }
@@ -3817,7 +3842,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.10.2 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.10.3 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

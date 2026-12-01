@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.3
+
+The mouse, from the owner's first days with 0.10.2.
+
+- A click is where the button went down and where it came up, as the
+  mouse driver saw them (INT 33h functions 5 and 6), not where the mouse
+  has got to by the time DE looks. A click and a quick move away
+  selected text from the click to the mouse; two quick clicks could be
+  taken as one drag from the first to the second.
+- A click in the other view (split) lands on the line under the
+  pointer. The view was first taken back to its old cursor when the
+  wheel had scrolled it away, so the click went somewhere else.
+- The scroll bar's mark shows where the view is, so the wheel moves it.
+  It showed where the cursor was, and stood still until a click. A press
+  on the bar takes the view there.
+
 ## 0.10.2
 
 From the second round of walk-throughs of DOSDev (0.21.1), a beginner's

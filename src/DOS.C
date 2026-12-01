@@ -854,7 +854,7 @@ int plat_pending(void)
 
 /* Left-button presses since the last time asked (INT 33h function 5),
  * and where the last one was: a click quicker than one look at the
- * mouse's state still counts. */
+ * mouse's state still counts, and is where the button went down. */
 static int presses(int *row, int *col)
 {
     int bx = 0, cx = 0, dx = 0;
@@ -866,7 +866,34 @@ static int presses(int *row, int *col)
     return bx;
 }
 
-static int release_due;                /* a press found by its count: the release comes next */
+/* ...and its releases (function 6), and where the last one was: a click
+ * ends where the button came up, not where the mouse has got to since. */
+static int releases(int *row, int *col)
+{
+    int bx = 0, cx = 0, dx = 0;
+    mouse_call(6, &bx, &cx, &dx);
+    *row = dx / 8;
+    *col = cx / 8;
+    if (*row > rows - 1) *row = rows - 1;
+    if (*col > cols - 1) *col = cols - 1;
+    return bx;
+}
+
+/* One look at the mouse can find more than one thing that happened since
+ * the last (a press and its release; a release and the next press): they
+ * wait here, oldest first, and plat_key gives them one at a time. */
+static struct { int event, row, col; } mq[3];
+static int mqn;
+
+static void mq_add(int event, int row, int col)
+{
+    if (mqn < 3) {
+        mq[mqn].event = event;
+        mq[mqn].row = row;
+        mq[mqn].col = col;
+        mqn++;
+    }
+}
 
 int plat_key(void)
 {
@@ -885,44 +912,45 @@ int plat_key(void)
             continue;
         }
         if (has_mouse) {
-            int row, col, b = mouse_poll(&row, &col), pr, pc, n = presses(&pr, &pc);
-            if (release_due) {         /* where the mouse is now: a fast drag ends there */
-                release_due = 0;
-                mrow = mouse.row = row;
-                mcol = mouse.col = col;
-                mouse.event = M_RELEASE;
-                return ed_awake(), DK_MOUSE;
+            int row, col, b, pr, pc, np, rr, rc, nr;
+            if (!mqn) {
+                b = mouse_poll(&row, &col);
+                np = presses(&pr, &pc);
+                nr = releases(&rr, &rc);
+                if (!nr) {             /* (a driver without function 6: where the mouse is) */
+                    rr = row;
+                    rc = col;
+                }
+                if (np) {              /* pressed since the last look, where the driver saw it go down */
+                    if (buttons & 1)   /* (and let go before that: the earlier press ends first) */
+                        mq_add(M_RELEASE, (b & 1) ? rr : mrow, (b & 1) ? rc : mcol);
+                    mq_add(M_PRESS, pr, pc);
+                    if (!(b & 1))
+                        mq_add(M_RELEASE, rr, rc);     /* ...and let go already: a click */
+                    buttons = b;
+                } else if ((b & 1) != (buttons & 1)) {
+                    buttons = b;
+                    if (b & 1)
+                        mq_add(M_PRESS, row, col);
+                    else
+                        mq_add(M_RELEASE, rr, rc);
+                } else if ((b & 1) && (row != mrow || col != mcol))
+                    mq_add(M_DRAG, row, col);
+                else if (wheel_left) {
+                    mouse.row = row;
+                    mouse.col = col;
+                    mouse.event = M_WHEEL;
+                    mouse.wheel = wheel_left;      /* all the steps so far, at once */
+                    wheel_left = 0;
+                    return ed_awake(), DK_MOUSE;
+                }
             }
-            if (n && !(b & 1) && !(buttons & 1)) {
-                release_due = 1;       /* pressed and let go between two looks */
-                mrow = mouse.row = pr;
-                mcol = mouse.col = pc;
-                mouse.event = M_PRESS;
-                return ed_awake(), DK_MOUSE;
-            }
-            if ((b & 1) != (buttons & 1)) {
-                buttons = b;
-                mrow = row;
-                mcol = col;
-                mouse.row = row;
-                mouse.col = col;
-                mouse.event = (b & 1) ? M_PRESS : M_RELEASE;
-                return ed_awake(), DK_MOUSE;
-            }
-            if ((b & 1) && (row != mrow || col != mcol)) {
-                mrow = row;
-                mcol = col;
-                mouse.row = row;
-                mouse.col = col;
-                mouse.event = M_DRAG;
-                return ed_awake(), DK_MOUSE;
-            }
-            if (wheel_left) {
-                mouse.row = row;
-                mouse.col = col;
-                mouse.event = M_WHEEL;
-                mouse.wheel = wheel_left;      /* all the steps so far, at once */
-                wheel_left = 0;
+            if (mqn) {
+                mouse.event = mq[0].event;
+                mrow = mouse.row = mq[0].row;
+                mcol = mouse.col = mq[0].col;
+                mqn--;
+                memmove(mq, mq + 1, (size_t)mqn * sizeof *mq);
                 return ed_awake(), DK_MOUSE;
             }
         }
@@ -1060,7 +1088,8 @@ int plat_exec(const char *cmd, const char *log)
         if (has_mouse) {               /* presses while it ran were not for DE */
             int pr, pc;
             presses(&pr, &pc);
-            release_due = 0;
+            releases(&pr, &pc);
+            mqn = 0;
         }
         fflush(stdout);
         fflush(stderr);

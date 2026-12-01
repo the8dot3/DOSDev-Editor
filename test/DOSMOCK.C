@@ -80,7 +80,7 @@ unsigned long __tb = 0x10000;
 unsigned long ScreenPrimary = 0xB8000;
 
 static int m_pointer = -1;             /* the driver's count of hides: 0 shows it */
-static int m_mx, m_my, m_buttons, m_presses, m_px, m_py;   /* the mouse, in the driver's pixels: now, and presses not yet asked for */
+static int m_mx, m_my, m_buttons, m_presses, m_px, m_py, m_releases, m_rx, m_ry;   /* the mouse, in the driver's pixels: now, and presses not yet asked for */
 static int m_rows = 25, m_cols = 80, m_mode = 3, m_points = 16, m_vga = 1, m_mouse = 1, m_ctrl_c = 1;
 static int m_scan = 2, m_vesa, m_vesa_bios = 1, m_vesa_fail;
 static int m_break;                    /* the BIOS's byte at 0040:0071 */
@@ -277,6 +277,12 @@ int __dpmi_int(int vec, __dpmi_regs *r)
             r->x.dx = (unsigned short)m_py;
             m_presses = 0;
             note("presses");
+        } else if (ax == 6) {              /* ...and releases, and where the last was */
+            r->x.ax = (unsigned short)m_buttons;
+            r->x.bx = (unsigned short)m_releases;
+            r->x.cx = (unsigned short)m_rx;
+            r->x.dx = (unsigned short)m_ry;
+            m_releases = 0;
         }
         else if (ax == 0x11)
             r->x.ax = 0;
@@ -590,11 +596,14 @@ static void test_quick_click(void)
     fresh();
     plat_init();
     m_buttons = 0;
-    m_mx = 20 * 8;
+    m_mx = 20 * 8;                     /* the mouse has moved on since: the click isn't there */
     m_my = 7 * 8;
     m_presses = 1;
     m_px = 12 * 8;
     m_py = 5 * 8;
+    m_releases = 1;
+    m_rx = 12 * 8;
+    m_ry = 5 * 8;
     k1 = plat_key();
     e1 = mouse.event;
     r1 = mouse.row;
@@ -602,7 +611,45 @@ static void test_quick_click(void)
     k2 = plat_key();
     e2 = mouse.event;
     CHECK(k1 == DK_MOUSE && e1 == M_PRESS && r1 == 5 && c1 == 12, "the press, where it was");
-    CHECK(k2 == DK_MOUSE && e2 == M_RELEASE && mouse.row == 7 && mouse.col == 20, "...then the release, where the mouse is now: a fast drag selects");
+    CHECK(k2 == DK_MOUSE && e2 == M_RELEASE && mouse.row == 5 && mouse.col == 12, "...then the release, where the button came up: a click and a quick move away selects nothing");
+    m_presses = 1;                     /* a fast drag: down at one place, up at another, between two looks */
+    m_px = 3 * 8;
+    m_py = 2 * 8;
+    m_releases = 1;
+    m_rx = 30 * 8;
+    m_ry = 4 * 8;
+    k1 = plat_key();
+    r1 = mouse.row;
+    c1 = mouse.col;
+    k2 = plat_key();
+    CHECK(k1 == DK_MOUSE && r1 == 2 && c1 == 3 && k2 == DK_MOUSE && mouse.event == M_RELEASE && mouse.row == 4 && mouse.col == 30, "a fast drag still selects: from where it went down to where it came up");
+    m_buttons = 1;                     /* held at the last look... */
+    m_mx = 9 * 8;
+    m_my = 9 * 8;
+    m_presses = 1;
+    m_px = 9 * 8;
+    m_py = 9 * 8;
+    k1 = plat_key();
+    e1 = mouse.event;
+    m_buttons = 1;                     /* ...let go and pressed again elsewhere before the next */
+    m_mx = 40 * 8;
+    m_my = 15 * 8;
+    m_presses = 1;
+    m_px = 40 * 8;
+    m_py = 15 * 8;
+    m_releases = 1;
+    m_rx = 9 * 8;
+    m_ry = 9 * 8;
+    k1 = plat_key();
+    r1 = mouse.row;
+    c1 = mouse.col;
+    k2 = plat_key();
+    CHECK(e1 == M_PRESS && mouse.event == M_PRESS && mouse.row == 15 && mouse.col == 40 && r1 == 9 && c1 == 9, "two clicks one look apart are a release and a press, not a drag from one to the other");
+    m_buttons = 0;
+    m_releases = 1;
+    m_rx = 40 * 8;
+    m_ry = 15 * 8;
+    plat_key();
     m_presses = 2;                     /* clicks while a build ran into its log */
     run_quietly("make", "dosmock.log");
     remove("dosmock.log");

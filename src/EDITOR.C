@@ -1986,12 +1986,15 @@ static void mouse_key(Buffer *b)
                 move(b, DK_UP);
             else if (r == TY + th - 1)
                 move(b, DK_DOWN);
-            else {
+            else {                       /* the view goes where the mark would be there */
+                int last = b->n - th;
                 b->sel = 0;
-                b->cy = (r - TY - 1) * (b->n - 1) / (th - 3 > 0 ? th - 3 : 1);
+                b->top = last > 0 ? (r - TY - 1) * last / (th - 3 > 0 ? th - 3 : 1) : 0;
+                if (b->top > last) b->top = last;
+                if (b->top < 0) b->top = 0;
+                b->cy = b->top + th / 2;
                 if (b->cy > b->n - 1) b->cy = b->n - 1;
                 b->cx = 0;
-                center(b);
             }
             follow(b);
             return;
@@ -2335,7 +2338,12 @@ static void scrollbar(Buffer *b, int th)
     for (i = TY + 1; i < TY + th - 1; i++)
         put(i, c, CH_TRACK, attr[A_SCROLL]);
     if (th > 3) {
-        pos = b->n > 1 ? (th - 3) * b->cy / (b->n - 1) : 0;
+        /* Where the view is in the file (not the cursor: the wheel moves
+         * the view alone, and the mark moves with it). */
+        int last = b->n - th;              /* the top line of the last screenful */
+        pos = last > 0 ? (th - 3) * b->top / last : 0;
+        if (pos > th - 3) pos = th - 3;
+        if (pos < 0) pos = 0;
         put(TY + 1 + pos, c, CH_THUMB, attr[A_SCROLL]);
     }
 }
