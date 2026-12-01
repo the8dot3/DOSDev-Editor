@@ -1,7 +1,7 @@
 # DE 0.10.2, built
 
 These are the built files of DE 0.10.2, made by `make dist` from this
-repository: the source as of commit 89a9e3d.
+repository: the source as of commit 9cb2878.
 
 - `de-0.10.2.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
   package, pick this file. It takes the place of DOSDev's own DE.
