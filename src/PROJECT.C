@@ -508,12 +508,91 @@ void proj_debug(void)
     proj_build(2);
 }
 
-void proj_build(int then_run)
+/* DOSDev 0.21.2's incremental BUILD.BAT (DJGPP's make, objects in OBJ):
+ * what DE reads of it, all here, as its contract (BUILD-CONTRACT) says.
+ * Its exit code is not to be trusted under COMMAND.COM (system() gives 0
+ * when make failed): the lines it prints say how it went. A BUILD.BAT
+ * without the marker is built as before (the program's time says). */
+#define BB_MARKER  "dosdev-build: 2"            /* in a line of BUILD.BAT (a REM) */
+#define BB_ALL     " ALL"                       /* added to the build command: build everything */
+#define BB_PREFIX  "dosdev-build: "             /* its own lines start so */
+#define BB_OK      "ok"                         /* ... the last one: how it went */
+#define BB_FAILED  "failed"
+#define BB_NOTHING "nothing to do"              /* ... before it: what it did */
+
+/* Is the project's build an incremental BUILD.BAT (the marker in it)? */
+static int incremental(const Project *p)
+{
+    char bat[DE_PATH], line[200];
+    const char *s;
+    FILE *f;
+    int yes = 0;
+    for (s = p->build; *s && !(toupper((unsigned char)s[0]) == 'B' && toupper((unsigned char)s[1]) == 'U'
+                               && toupper((unsigned char)s[2]) == 'I' && toupper((unsigned char)s[3]) == 'L'
+                               && toupper((unsigned char)s[4]) == 'D'); s++)
+        ;                               /* (BUILD, BUILD.BAT, CALL BUILD ...) */
+    if (!*s)
+        return 0;
+    path_join(p->dir, "BUILD.BAT", bat);
+    if (!(f = fopen(bat, "r")))
+        return 0;
+    while (!yes && fgets(line, sizeof line, f))
+        yes = strstr(line, BB_MARKER) != NULL;
+    fclose(f);
+    return yes;
+}
+
+/* Its lines in a build's log: 1 ok, 2 failed, 0 none; what it did (the
+ * last other line of its own) in did, with a capital. */
+static int bb_said(const char *log, char *did, int size)
+{
+    char line[300];
+    FILE *f = fopen(log, "r");
+    int how = 0;
+    did[0] = 0;
+    if (!f)
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        char *s = strstr(line, BB_PREFIX);
+        if (!s)
+            continue;
+        s += strlen(BB_PREFIX);
+        s[strcspn(s, "\r\n")] = 0;
+        if (!strcmp(s, BB_OK))
+            how = 1;
+        else if (!strcmp(s, BB_FAILED))
+            how = 2;
+        else if (*s) {
+            snprintf(did, size, "%s", s);
+            did[0] = (char)toupper((unsigned char)did[0]);
+        }
+    }
+    fclose(f);
+    return how;
+}
+
+static void build_with(int then_run, int all);
+
+void proj_build(int then_run) { build_with(then_run, 0); }
+
+/* Project > Rebuild all: an incremental BUILD.BAT builds everything. */
+void proj_rebuild(void)
 {
     Project p;
-    char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40];
+    proj_find(B_CUR, &p);
+    if (!p.build[0] || !incremental(&p)) {
+        ed_message(1, "This project's build makes everything each time: F9 is a full build.");
+        return;
+    }
+    build_with(0, 1);
+}
+
+static void build_with(int then_run, int all)
+{
+    Project p;
+    char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40], cmd[DE_PATH + 8], did[100];
     long start, was, sum;
-    int st, errors, warnings, made;
+    int st, errors, warnings, made, inc, bb;
     hint_reset();               /* what was built may say otherwise now */
     session_save();             /* so a crash loses little */
     proj_find(B_CUR, &p);
@@ -535,7 +614,9 @@ void proj_build(int then_run)
         after(&p, then_run);
         return;
     }
-    snprintf(t, sizeof t, "%.70s", p.build);
+    inc = incremental(&p);
+    snprintf(cmd, sizeof cmd, "%s%s", p.build, all && inc ? BB_ALL : "");
+    snprintf(t, sizeof t, "%.70s", cmd);
     busy_box("Building", t, p.name[0] ? p.name : base_name(p.dir));
     busy_seconds();
     log_path(&p, log);
@@ -549,19 +630,27 @@ void proj_build(int then_run)
     was = size_of(other);              /* (Free Pascal's -Fe adds to it: only what comes after is this build's) */
     sum = head_sum(other, was);
     start = (long)time(NULL);
-    st = plat_exec(p.build, log);
+    st = plat_exec(cmd, log);
     if (old[0] && chdir(old)) {
         /* carry on */
     }
     ed_check_disk();            /* a build may rewrite a file that is open */
     msgs_set("Build", p.dir, log);
+    bb = inc ? bb_said(log, did, sizeof did) : 0;
     remove(log);
     /* Free Pascal writes its errors to BUILD.LOG itself (-Fe) */
     if (mtime_of(other) >= start - 2)
         msgs_read(NULL, p.dir, other, was > 0 && head_sum(other, was) == sum ? was : 0);
     errors = msgs_count(M_ERROR);
     warnings = msgs_count(M_WARNING);
-    if (p.output[0]) {
+    if (bb) {                           /* the incremental BUILD.BAT's own word */
+        path_join(p.dir, p.output, t);
+        made = bb == 1 && (!p.output[0] || mtime_of(t) >= 0);
+        if (bb == 2 && !errors) {
+            msgs_add("The build says it failed: F7's lines above say why, or BUILD.LOG.", NULL, 0, 0, M_ERROR);
+            errors = 1;
+        }
+    } else if (p.output[0]) {
         path_join(p.dir, p.output, t);
         made = mtime_of(t) >= start - 2;
     } else
@@ -584,7 +673,13 @@ void proj_build(int then_run)
         return;
     }
     built_well(p.dir);                  /* (only now: a failed build leaves the next Ctrl-F9 building) */
-    if (warnings)
+    if (bb && eq_nocase(did, BB_NOTHING) && !warnings)
+        ed_message(0, "Nothing to do: %s is up to date.", p.output[0] ? p.output : "the program");
+    else if (bb && did[0] && warnings)
+        ed_message(0, "%s, with %d warning%s: F7 lists them, F8 goes to each.", did, warnings, warnings == 1 ? "" : "s");
+    else if (bb && did[0])
+        ed_message(0, "%s: no errors, no warnings.", did);
+    else if (warnings)
         ed_message(0, "Built%s%s, with %d warning%s: F7 lists them, F8 goes to each.", p.output[0] ? " " : "",
                    p.output, warnings, warnings == 1 ? "" : "s");
     else

@@ -929,7 +929,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.10.1", t_snapped && snap_has("Version 0.10.1."));
+    CHECK("...and it says it's 0.10.2", t_snapped && snap_has("Version 0.10.2."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -1978,7 +1978,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.10.1", !strcmp(DE_VERSION, "0.10.1"));
+    CHECK("DE 0.10.2", !strcmp(DE_VERSION, "0.10.2"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3817,7 +3817,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.10.1 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.10.2 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
@@ -6225,6 +6225,58 @@ static void test_obj_left_out(void)
     msgs_clear(NULL);
 }
 
+/* 2: DOSDev 0.21.2's incremental BUILD.BAT. It says what it did on lines of
+ * its own (its exit code is not to be trusted under COMMAND.COM): a build
+ * with nothing to do is a good one; DE says which build ran; Project >
+ * Rebuild all (Shift-F9) gives it ALL. A BUILD.BAT without its marker is
+ * built as before. (Here a shell script stands in for it.) */
+static void test_incremental_build(void)
+{
+    puts("0.10.2: the incremental BUILD.BAT: nothing to do, which build ran, Rebuild all");
+    mkdir(path("IB"), 0777);
+    write_file("IB/project.ini", "[project]\nname = ib\nbuild_on = dos\nbuild = sh BUILD.BAT\noutput = MAIN.EXE\nrun = true\n", -1);
+    write_file("IB/BUILD.BAT", "# REM dosdev-build: 2\n"
+               "if [ \"$1\" = ALL ]; then echo gcc -c MAIN.C; touch MAIN.EXE; echo 'dosdev-build: rebuilt all'; echo 'dosdev-build: ok'; exit 0; fi\n"
+               "if [ -f NOTHING ]; then echo 'dosdev-build: nothing to do'; echo 'dosdev-build: ok'; exit 0; fi\n"
+               "if [ -f FAIL ]; then echo 'dosdev-build: failed'; exit 0; fi\n"
+               "touch MAIN.EXE; echo 'dosdev-build: built 1 of 9 files'; echo 'dosdev-build: ok'; exit 0\n", -1);
+    write_file("IB/MAIN.C", "int main(void) { return 0; }\n", -1);
+    write_file("IB/MAIN.EXE", "MZ", -1);
+    write_file("IB/NOTHING", "", -1);
+    set_mtime("IB/MAIN.C", 1000000000L);
+    set_mtime("IB/MAIN.EXE", 1000000100L);
+    fresh();
+    ed_open(path("IB/MAIN.C"), 0);
+    keys(1, DK_F9);
+    run();
+    CHECK("nothing to do: a good build, said so (not \"MAIN.EXE wasn't made\")", msgs_count(M_ERROR) == 0 && strstr(row_text(24), "Nothing to do"));
+    remove(path("IB/NOTHING"));
+    keys(1, DK_F9);
+    run();
+    CHECK("...one file built: \"Built 1 of 9 files\"", msgs_count(M_ERROR) == 0 && strstr(row_text(24), "Built 1 of 9 files"));
+    write_file("IB/FAIL", "", -1);
+    set_mtime("IB/MAIN.EXE", time(NULL));   /* (a program there, even a new one: the build's own word counts) */
+    keys(2, DK_F9, DK_ESC);
+    run();
+    CHECK("...it says it failed (exit code 0 all the same): a failed build", msgs_count(M_ERROR) == 1 && strstr(row_text(24), "failed"));
+    remove(path("IB/FAIL"));
+    t_last_exec[0] = 0;
+    keys(1, KM_SHIFT | DK_F9);
+    run();
+    CHECK("Shift-F9, Project > Rebuild all: BUILD ALL, and \"Rebuilt all\"", !strcmp(t_last_exec, "sh BUILD.BAT ALL") && strstr(row_text(24), "Rebuilt all"));
+    keys(2, KM_ALT | 'P', 'a');
+    run();
+    CHECK("...in the Project menu", !strcmp(t_last_exec, "sh BUILD.BAT ALL"));
+    write_file("IB/BUILD.BAT", "touch MAIN.EXE\n", -1);   /* the one-line BUILD.BAT of before */
+    t_last_exec[0] = 0;
+    keys(1, KM_SHIFT | DK_F9);
+    run();
+    CHECK("a BUILD.BAT without the marker: Rebuild all runs nothing, and says F9 builds it all", !t_last_exec[0] && strstr(row_text(24), "F9"));
+    keys(1, DK_F9);
+    run();
+    CHECK("...and F9 builds as before", msgs_count(M_ERROR) == 0 && strstr(row_text(24), "Built MAIN.EXE"));
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -6312,6 +6364,7 @@ int main(int argc, char **argv)
     test_ref_examples();
     test_marks_fade();
     test_obj_left_out();
+    test_incremental_build();
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();

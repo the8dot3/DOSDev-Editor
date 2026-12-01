@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.10.1"
+#define DE_VERSION "0.10.2"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -301,6 +301,7 @@ void msgs_shift(Buffer *b, int line, int delta);   /* lines after `line` moved *
 void msgs_inserted(Buffer *b, int l, int c, int nl);   /* nl lines inserted at (l, c) */
 int  msgs_seen_to(const Msg *m);                   /* its line's text is not what it was: no mark, F8 passes it */
 void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
+void proj_rebuild(void);                           /* Project > Rebuild all */
 void proj_saved(Buffer *b);                        /* b was saved: its project's next Ctrl-F9 builds first */
 void msgs_saved(Buffer *b);                        /* ... with changes: its marks fade until the next build */
 const Msg *msgs_at(const Buffer *b, int line);     /* the worst message on a line */
@@ -443,7 +444,7 @@ enum {
     C_FIND, C_FINDNEXT, C_FINDPREV, C_REPLACE, C_GOTO, C_MATCH,
     C_NEXT, C_PREV, C_NUMBERS, C_SPACES, C_INDENTSIZE, C_TABSIZE, C_AUTO,
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
-    C_LOOKUP, C_FASTKEYS, C_BUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
+    C_LOOKUP, C_FASTKEYS, C_BUILD, C_REBUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,

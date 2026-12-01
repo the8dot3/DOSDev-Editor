@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.10.2
+
+From the second round of walk-throughs of DOSDev (0.21.1), a beginner's
+and an experienced programmer's.
+
+- A save can no longer lose a file. It writes NAME.$$$, then the file in
+  place by the name it was opened by, and never removes a name to rename
+  onto it. (Twins made on Linux while DE was open: DOSBox-X's listing
+  didn't show the new one, the remove and the rename reached different
+  files, and one was gone.) Started by DOSDev, DE also has DOSBox-X read
+  the folder again (RESCAN) before it opens or saves a file, so it sees
+  such a file and warns about the twin.
+- DOSDev 0.21.2's incremental BUILD.BAT: a build with nothing to do is a
+  good one; the status line says which build ran ("Built 1 of 9 files",
+  "Nothing to do", "Rebuilt all"); Project > Rebuild all, Shift-F9. OBJ is
+  left out of Find in files. An old one-line BUILD.BAT builds as before.
+- The linker's messages go to their lines: "multiple definition of"
+  (with a note for "first defined here") and "undefined reference to",
+  also after the object's name and DOS's drive; collect2's line is no
+  longer counted as the error. Up and Down in F7's list pass over the
+  quoted source lines and carets.
+- Save as's "Replace it?" has No lit.
+- A Free Pascal build adding to BUILD.LOG lists only what it added.
+- The reference's first entries (printf, scanf, fgets, getch, kbhit,
+  rand, strlen, strcmp) each have an example; scanf's shows the &.
+- A build's marks fade when their file is saved after a change, and a
+  message too long for the status line says F7 shows it all.
+- GDB starts under a line saying its text is hard to read if the program
+  stops in a graphics mode.
+- A program run from DE sees DOSDEV_BACK empty, so a Toolkit program
+  shows its own one Exit.
+
 ## 0.10.1
 
 Fixes from two walk-throughs of DOSDev 0.21.0, one by a beginner, one by

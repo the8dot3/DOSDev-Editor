@@ -1,7 +1,7 @@
 Begin3
 Title:          DE
-Version:        0.10.1
-Entered-date:   2026-11-30
+Version:        0.10.2
+Entered-date:   2026-12-01
 Description:    The DOSDev Editor: a colour editor and IDE for DOS programmers
 Keywords:       editor, IDE, programming, syntax colours, C, C++, SDL3, PDCurses, DOSDev
 Author:         DOSDev

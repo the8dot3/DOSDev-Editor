@@ -32,7 +32,7 @@ DOSDev.
 
 `DE /CHECK FILE` is for a build to prove that the DE.EXE it made starts. It
 needs no keyboard. DE sets the screen up as at a normal start, puts it back,
-writes `DE 0.10.1 ok` and a line feed (not a carriage return) in FILE, and
+writes `DE 0.10.2 ok` and a line feed (not a carriage return) in FILE, and
 ends with exit code 0. If it cannot start, or cannot write FILE, it says why
 on the error output and ends with exit code 1. The number is DE's version.
 
@@ -51,8 +51,9 @@ DOSDev sets these in every DOSBox-X start:
   (Alt-X) ends DE with exit code 100, and File > Exit to DOS with 0.
   DOSDev runs `IF ERRORLEVEL 100 EXIT` after DE, so 100 closes the DOS
   session. Without it, Exit (Alt-X) ends with 0, as before. Every way out
-  asks first about changes not saved. `DOSDEV=1`, set in every DOSDev
-  session, DE does not read.
+  asks first about changes not saved. Since 0.10.2 the programs DE runs
+  (Ctrl-F9, Debug) see `DOSDEV_BACK` empty, and DE puts it back after.
+  `DOSDEV=1`, set in every DOSDev session, DE does not read.
 - `DOSDEV_SCREEN`: the screen size DOSDev's user chose, as `COLSxROWS`
   (`132x50`); absent for DOS's own size. DE 0.9 and later use it at the
   start when `DE.CFG` has no `screen` of its own, and the display offers
@@ -65,6 +66,18 @@ names gcc, is DJGPP's (`DJDIR`'s include folder); one with WD, or wcl,
 wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 `DJDIR` is set.
 
+## BUILD.BAT (since 0.10.2)
+
+DOSDev 0.21.2's incremental BUILD.BAT carries a marker line
+(`dosdev-build: 2`, in a REM). For such a BUILD.BAT DE judges a build by
+the lines it prints, not by the program's time nor its exit code: the
+last `dosdev-build: ok` or `dosdev-build: failed`, and before it what was
+done (`dosdev-build: nothing to do`, `dosdev-build: built 1 of 9 files`,
+`dosdev-build: rebuilt all`), shown on the status line. Project > Rebuild
+all (Shift-F9) runs the build command with ` ALL`. Without the marker,
+builds are as before. (The strings are in one place, PROJECT.C, beside
+`incremental`, to match DOSDev's BUILD-CONTRACT.)
+
 ## File names
 
 Since DE 0.10.1, a name typed in Open or Save as, or given on the command
@@ -74,7 +87,11 @@ only in case; with two or more such, the name as typed; with none, a new
 8.3 name in capitals (`NOTES.C`), except one whose name part is
 `makefile` in any case; a longer name as typed. DE never renames a file
 on disk by its case, and Save as writes only the buffer's own file or
-the one its question named. File > Exit to DOS, from DOSDev,
+the one its question named. Since 0.10.2 a save writes NAME.$$$ first,
+then the file in place by its name, never removing it to rename onto
+it; and, started by DOSDev, DE runs DOSBox-X's `RESCAN X: /Q` for the
+file's drive before it opens or saves a file (at most once a second).
+File > Exit to DOS, from DOSDev,
 writes `This is a DOS prompt: type EXIT to go back to DOSDev.` before
 the prompt.
 

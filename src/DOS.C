@@ -1037,9 +1037,10 @@ static void come_back(void)
 void plat_rescan(int letter)
 {
     char cmd[32];
+    int st;
     snprintf(cmd, sizeof cmd, "RESCAN %c: /Q >NUL", toupper(letter));
-    if (system(cmd) != 0)              /* (DOSBox-X's own command: tried, about 20 ms at 486 speed) */
-        return;                        /* (nothing to do about it: the folder is read as it is) */
+    st = system(cmd);                  /* DOSBox-X's own command: tried, about 20 ms at 486 speed */
+    (void)st;                          /* (if it fails, the folder is read as it is) */
 }
 
 static char say_next[200];

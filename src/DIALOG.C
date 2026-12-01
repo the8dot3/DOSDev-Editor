@@ -41,7 +41,7 @@ static const Item m_search[] = {
     { "Pre~v~ious bookmark", "Alt-F2", C_PREVBM }, { "Bookmarks ~l~ist...", "", C_BOOKMARKS }, END
 };
 static const Item m_project[] = {
-    { "~B~uild", "F9", C_BUILD }, { "~R~un", "Ctrl-F9", C_RUN }, { "~D~ebug", "Alt-F9", C_DEBUG }, { "~U~ser screen", "Alt-F5", C_USERSCREEN }, SEP,
+    { "~B~uild", "F9", C_BUILD }, { "Rebuild ~a~ll", "Shift-F9", C_REBUILD }, { "~R~un", "Ctrl-F9", C_RUN }, { "~D~ebug", "Alt-F9", C_DEBUG }, { "~U~ser screen", "Alt-F5", C_USERSCREEN }, SEP,
     { "~M~essages", "F7", C_MESSAGES }, { "~N~ext message", "F8", C_NEXTMSG },
     { "~P~revious message", "Shift-F8", C_PREVMSG }, SEP,
     { "Toggle br~e~akpoint", "F5", C_BREAK }, { "Breakpoin~t~s...", "", C_BREAKS }, SEP,

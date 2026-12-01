@@ -1864,6 +1864,7 @@ void ed_command(int cmd)
     case C_SUGGEST: opt_suggest = !opt_suggest; break;
     case C_FASTKEYS: opt_fastkeys = !opt_fastkeys; plat_repeat(opt_fastkeys); break;
     case C_BUILD: proj_build(0); break;
+    case C_REBUILD: proj_rebuild(); break;
     case C_RUN: proj_build(1); break;
     case C_DEBUG: proj_debug(); break;
     case C_USERSCREEN: plat_user_screen(); scr_sync(); break;
@@ -1902,7 +1903,7 @@ static const struct { int key, cmd; } shortcuts[] = {
     { KM_CTRL | 'G', C_GOTO }, { KM_CTRL | 'B', C_MATCH }, { DK_F6, C_NEXT }, { KM_CTRL | DK_TAB, C_NEXT },
     { KM_SHIFT | DK_F6, C_PREV }, { DK_F1, C_HELP }, { KM_SHIFT | DK_F1, C_REFERENCE },
     { KM_CTRL | DK_F1, C_LOOKUP }, { KM_CTRL | ' ', C_COMPLETE }, { KM_ALT | '/', C_COMPLETE },
-    { DK_F9, C_BUILD }, { KM_CTRL | DK_F9, C_RUN }, { KM_ALT | DK_F5, C_USERSCREEN }, { DK_F7, C_MESSAGES },
+    { DK_F9, C_BUILD }, { KM_SHIFT | DK_F9, C_REBUILD }, { KM_CTRL | DK_F9, C_RUN }, { KM_ALT | DK_F5, C_USERSCREEN }, { DK_F7, C_MESSAGES },
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
