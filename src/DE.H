@@ -174,6 +174,7 @@ typedef struct {
     char rec_owner[DE_PATH];       /* ... the owner written in it */
     char rec_of[DE_PATH];          /* the owner it writes for, if not its own (an adopted copy) */
     int rec_mine, rec_kept;        /* written or adopted by it in this run; adopted: kept until saved or let go */
+    int rec_last;                  /* a save failed part-way: its copy may be the only whole text, kept even if let go */
     int rec_noroom;                /* every copy name taken: said once */
     unsigned rec_id;               /* a nameless buffer's number in this run */
 } Buffer;
@@ -397,6 +398,7 @@ void ed_recover_untitled(void);   /* copies of nameless buffers (UNTITLnn.~) off
 void ed_recover_set_dir(const char *dir);   /* where nameless buffers' copies go */
 int  rec_check(const char *name, char *owner, int osize, char **text, long *n);   /* 1 whole, -1 damaged, 0 not DE's */
 void rec_restart(void);        /* for the tests: RECOVER.C as a new DE finds it */
+void rec_save_failed(Buffer *b);       /* buf_save failed after rec_before_save: the copy stays until a save works */
 int  rec_before_save(Buffer *b, const char *path, char *copy, int size);   /* 0: b's text is in its recovery copy for path (named in copy); -1, -2 not */
 extern int save_test_cut;      /* for the tests: buf_save's write is cut short */
 extern int rec_test_kill;      /* for the tests: a write stops (1) after the temporary copy, (2) after the old one's removal */

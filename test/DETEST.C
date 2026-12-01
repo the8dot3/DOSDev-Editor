@@ -6056,6 +6056,83 @@ static void test_save_in_place(void)
     keys(2, KM_CTRL | 'W', 'n');
     run();
     remove(path("SP/D.C~"));
+    /* F-1: after a failed write the copy is the only whole text: No to
+     * "Save the changes?" (Close, Exit) leaves it, offered next time */
+    write_file("SP/E.C", "eee\n", -1);
+    fresh();
+    ed_open(path("SP/E.C"), 0);
+    type("q");
+    save_test_cut = 1;
+    key(DK_F2);
+    run();
+    save_test_cut = 0;
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    CHECK("F-1: a failed write, then Close and No: the copy stays, and the status line says so",
+          starts_rec("SP/E.C~", "qeee") && strstr(row_text(24), "E.C~"));
+    fresh();
+    key('o');
+    ed_open(path("SP/E.C"), 0);
+    run();
+    CHECK("...offered at the next open", text_is("qeee"));
+    save_test_cut = 1;
+    key(DK_F2);
+    run();
+    save_test_cut = 0;
+    keys(2, KM_ALT | 'X', 'n');
+    run();
+    running = 1;
+    CHECK("...a failed write again, then Exit and No: the copy stays", starts_rec("SP/E.C~", "qeee"));
+    fresh();
+    key('o');
+    ed_open(path("SP/E.C"), 0);
+    run();
+    CHECK("...offered at the next start", text_is("qeee"));
+    keys(1, DK_F2);
+    run();
+    CHECK("...saved at last: the file has it, the copy goes", (file_is("SP/E.C", "qeee\n", -1) || file_is("SP/E.C", "qeee\r\n", -1)) && !exists_f("SP/E.C~"));
+    /* F-3: Save as to a new name, no name free for the new copy: the old copy stays */
+    write_file("SP/F.C", "f\n", -1);
+    fresh();
+    ed_open(path("SP/F.C"), 0);
+    type("w");
+    run();
+    idle_after(40000);
+    CHECK("F-3: F.C's periodic copy is there", starts_rec("SP/F.C~", "wf"));
+    {
+        char nm[40];
+        int k;
+        write_file("SP/G.C~", "mine\n", -1);
+        for (k = 0; k < 10; k++) {
+            snprintf(nm, sizeof nm, "SP/G.C%d~", k);
+            write_file(nm, "mine\n", -1);
+        }
+        keys(2, KM_ALT | 'F', 'a');
+        type(path("SP/G.C"));
+        key(DK_ENTER);
+        run();
+        CHECK("...Save as G.C, every copy name of G.C taken: not saved, and F.C's copy still there",
+              access(path("SP/G.C"), F_OK) != 0 && starts_rec("SP/F.C~", "wf"));
+        remove(path("SP/G.C~"));
+        for (k = 0; k < 10; k++) {
+            snprintf(nm, sizeof nm, "SP/G.C%d~", k);
+            remove(path(nm));
+        }
+    }
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    /* F-2: with Keep recovery copies off, the copy is not offered: the message says to open it */
+    opt_recover = 0;
+    write_file("SP/H.C", "h\n", -1);
+    fresh();
+    ed_open(path("SP/H.C"), 0);
+    type("z");
+    save_test_cut = 1;
+    key(DK_F2);
+    run();
+    save_test_cut = 0;
+    CHECK("F-2: copies off, a failed write: the status line says to open H.C~ as a file", strstr(row_text(24), "H.C~") && strstr(row_text(24), "open it"));
+    remove(path("SP/H.C~"));
     opt_recover = 0;
     /* a buffer that is a .$$$ file is saved like any other */
     write_file("SP/OLD.$$$", "dollars\n", -1);

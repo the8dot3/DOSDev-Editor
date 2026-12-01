@@ -41,8 +41,10 @@
  *    text goes into its copy for the file being saved, by the rules
  *    above (its own name, or a free one), before the file is written in
  *    place; it goes after the file is written. A failed save leaves it,
- *    offered at the next open. If it can't be written, the file is not
- *    touched.
+ *    offered at the next open, and kept even if the buffer is then let
+ *    go (No to "Save the changes?"): it may be the only whole text. The
+ *    copy b had for another name goes only once the new one is written.
+ *    If it can't be written, the file is not touched.
  *
  * The copy: REC_HEAD owner '\n', the text (lines joined by '\n'), then
  * '\n' REC_TAIL bytes checksum '\n', the checksum being s = s * 31 + byte
@@ -405,7 +407,7 @@ static void drop(Buffer *b)
         remove(b->rec_name);
     if (b->path[0] || b->rec_of[0])
         b->rec_name[0] = 0;                    /* a nameless buffer keeps its name */
-    b->rec_mine = b->rec_kept = 0;
+    b->rec_mine = b->rec_kept = b->rec_last = 0;
     b->rec_of[0] = 0;
 }
 
@@ -421,15 +423,16 @@ void rec_saved(Buffer *b) { drop(b); }
  * no name is free: then the file must not be touched. */
 int rec_before_save(Buffer *b, const char *path, char *copy, int size)
 {
-    char full[DE_PATH], name[DE_PATH];
+    char full[DE_PATH], name[DE_PATH], old[DE_PATH];
     int k, found = 0;
     plat_fullpath(path, full);
+    old[0] = 0;
     if (b->rec_mine && ours(b) && !strcmp(b->rec_owner, full)) {
         snprintf(name, sizeof name, "%s", b->rec_name);
         found = 1;
     } else {
         if (b->rec_mine && ours(b))
-            drop(b);                           /* (its copy for another name, or nameless: this one holds the text now) */
+            snprintf(old, sizeof old, "%s", b->rec_name);   /* (its copy for another name, or nameless: goes once this one is written) */
         for (k = 0; k <= 10 && !found; k++) {
             file_copy_name(full, k, name);
             found = free_for(b, name);
@@ -439,6 +442,9 @@ int rec_before_save(Buffer *b, const char *path, char *copy, int size)
         return -2;                             /* (every name taken by copies not answered: I2) */
     if (write_copy(b, name, full))             /* (a text over DE_MAX_FILE too: kept, if not offered, I5) */
         return -1;
+    if (old[0] && !ed_same_path(old, name))
+        remove(old);
+    b->rec_kept = 0;
     snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
     snprintf(b->rec_owner, sizeof b->rec_owner, "%s", full);
     b->rec_mine = 1;
@@ -448,8 +454,16 @@ int rec_before_save(Buffer *b, const char *path, char *copy, int size)
     return 0;
 }
 
+void rec_save_failed(Buffer *b) { b->rec_last = 1; }
+
 void rec_closing(Buffer *b, int discarded)
 {
+    if (b->rec_last && b->rec_mine && ours(b)) {   /* I7: after a failed save, the only whole text */
+        ed_message(1, "%s is kept: the text that couldn't be saved. DE offers it when %s is opened.", base_name(b->rec_name),
+                   b->path[0] ? base_name(b->path) : "the file");
+        b->rec_mine = b->rec_kept = b->rec_last = 0;
+        return;
+    }
     if (discarded || !b->rec_kept)
         drop(b);                               /* I6: an adopted copy, unchanged, stays */
 }

@@ -856,7 +856,11 @@ static int save_file(int i, int as)
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
     }
-    ed_message(1, "Couldn't write %s: the text is in %s, offered when it is opened.", base_name(p), copy);
+    rec_save_failed(b);         /* (the copy stays, whatever comes: it may be the only whole text) */
+    if (opt_recover)
+        ed_message(1, "Couldn't write %s: the text is in %s, offered when it is opened.", base_name(p), copy);
+    else
+        ed_message(1, "Couldn't write %s: the text is in %s: open it as a file.", base_name(p), copy);
     return 0;
 }
 
