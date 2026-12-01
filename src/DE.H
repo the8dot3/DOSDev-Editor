@@ -56,7 +56,6 @@ void plat_repeat(int fast);    /* how fast a key held down repeats */
  * its exit status, or -1 if it couldn't be started. The screen may come back
  * another size: see plat_rows(). */
 int  plat_exec(const char *cmd, const char *log);
-void plat_rescan(int letter);          /* DOSBox-X's RESCAN for that drive, quietly (as TK's) */
 void plat_exec_say(const char *line);  /* the next plat_exec without a log shows this line first, at the top */
 /* The next plat_exec with a log (a build) shows its seconds as they pass,
  * in the four cells from (row, col), right-aligned, while it runs. */
@@ -398,6 +397,8 @@ void ed_recover_untitled(void);   /* copies of nameless buffers (UNTITLnn.~) off
 void ed_recover_set_dir(const char *dir);   /* where nameless buffers' copies go */
 int  rec_check(const char *name, char *owner, int osize, char **text, long *n);   /* 1 whole, -1 damaged, 0 not DE's */
 void rec_restart(void);        /* for the tests: RECOVER.C as a new DE finds it */
+int  rec_before_save(Buffer *b, const char *path, char *copy, int size);   /* 0: b's text is in its recovery copy for path (named in copy); -1, -2 not */
+extern int save_test_cut;      /* for the tests: buf_save's write is cut short */
 extern int rec_test_kill;      /* for the tests: a write stops (1) after the temporary copy, (2) after the old one's removal */
 extern char cfg_path[DE_PATH];
 void ed_init(void);

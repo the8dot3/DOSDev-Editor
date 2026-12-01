@@ -645,23 +645,6 @@ int buf_load(Buffer *b, const char *path)
     return 0;
 }
 
-/* The file to write first: the same name with .$$$, so a failed save never
- * leaves half a file in place of the old one. */
-static void temp_name(const char *path, char *out)
-{
-    const char *dot = strrchr(path, '.');
-    const char *sep = strrchr(path, '/');
-    const char *sep2 = strrchr(path, '\\');
-    size_t n;
-    if (sep2 > sep)
-        sep = sep2;
-    n = dot && (!sep || dot > sep) ? (size_t)(dot - path) : strlen(path);
-    if (n > DE_PATH - 5)
-        n = DE_PATH - 5;
-    memcpy(out, path, n);
-    strcpy(out + n, ".$$$");
-}
-
 /* Writes the lines to a file: 1 if all of it went. Lines that were left
  * without text (memory ran out) write as empty. A file that fails is
  * removed when it is DE's own temporary one (drop). */
@@ -711,28 +694,31 @@ static int lang_now(const Buffer *b, const char *path)
     return lang_of_text(path, t, n);
 }
 
-/* A save (W1): the whole text goes to NAME.$$$ first; then the file is
- * written in place, opened by the very name DE read it from, and the .$$$
- * goes. DE never removes a name and renames onto it: in DOSBox-X, whose
- * listing of a folder can be older than the folder (a file made on Linux
- * meanwhile), a remove and a rename by one name can reach two different
- * files of that name in other cases, and one was lost so. Written in
- * place, the only file touched is the one DOS gives for that name, as it
- * gave it when DE read it. What no save can promise under such a stale
- * listing: that DOS gives the same file each time (DE's twin check, N7,
- * sees only what the listing shows). If the file can't be written, the
- * text is whole in the .$$$ (-2); if the .$$$ can't be, nothing changed
- * (-1). */
+/* A save (W1): the file is written in place, opened by the very name DE
+ * read it from. DE never removes a name and renames onto it: in DOSBox-X,
+ * whose listing of a folder can be older than the folder (a file made on
+ * Linux meanwhile), a remove and a rename by one name can reach two
+ * different files of that name in other cases, and one was lost so.
+ * Written in place, the only file touched is the one DOS gives for that
+ * name, as it gave it when DE read it. The safety copy is the caller's:
+ * save_file writes the buffer's recovery copy first (RECOVER.C, rec_
+ * before_save), and drops it only after this returned 0, the file
+ * flushed and closed. What no save can promise under a stale listing:
+ * that DOS gives the same file each time (DE's twin check, N7, sees only
+ * what the listing shows). -1: the file couldn't be written (or not all
+ * of it). */
+int save_test_cut;                /* for the tests: the write is cut short, as by a kill */
+
 int buf_save(Buffer *b, const char *path)
 {
-    char tmp[DE_PATH];
-
-    temp_name(path, tmp);
-    if (!write_lines(b, tmp, 1))
+    if (save_test_cut) {
+        FILE *f = fopen(path, "wb");
+        if (f)
+            fclose(f);
         return -1;
+    }
     if (!write_lines(b, path, 0))
-        return -2;                /* it's safe in the .$$$ file */
-    remove(tmp);
+        return -1;
     /* A new name may be another language; so may a .H that now has C++ in it. */
     if (path != b->path || lang_now(b, path) != b->lang) {
         b->lang = lang_now(b, path);

@@ -5,13 +5,16 @@
 From the second round of walk-throughs of DOSDev (0.21.1), a beginner's
 and an experienced programmer's.
 
-- A save can no longer lose a file. It writes NAME.$$$, then the file in
-  place by the name it was opened by, and never removes a name to rename
-  onto it. (Twins made on Linux while DE was open: DOSBox-X's listing
+- A save can no longer lose a file. It writes the file's recovery copy
+  (NAME.EX~) first, then the file in place by the name it was opened by,
+  and deletes the copy once the file is written; it never removes a name
+  to rename onto it. A save that fails, or is cut short, leaves the copy,
+  offered at the next open; if the copy can't be written, the file is
+  not touched. No .$$$ any more. (Twins made on Linux while DE was open: DOSBox-X's listing
   didn't show the new one, the remove and the rename reached different
   files, and one was gone.) Started by DOSDev, DE also has DOSBox-X read
-  the folder again (RESCAN) before it opens or saves a file, so it sees
-  such a file and warns about the twin.
+  the folder again (RESCAN) before Open and Save as, so it sees such a
+  file and warns about the twin.
 - DOSDev 0.21.2's incremental BUILD.BAT: a build with nothing to do is a
   good one; the status line says which build ran, in BUILD.BAT's words
   ("Built MAIN.EXE, compiled 1 of 9 files", "MAIN.EXE is up to date,
@@ -23,7 +26,8 @@ and an experienced programmer's.
   longer counted as the error. Up and Down in F7's list pass over the
   quoted source lines and carets.
 - Save as's "Replace it?" has No lit.
-- A Free Pascal build adding to BUILD.LOG lists only what it added.
+- A Free Pascal build adding to BUILD.LOG lists only what it added; a
+  log made afresh is read whole.
 - The reference's first entries (printf, scanf, fgets, getch, kbhit,
   rand, strlen, strcmp) each have an example; scanf's shows the &.
 - A build's marks fade when their file is saved after a change, and a

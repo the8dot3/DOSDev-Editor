@@ -391,20 +391,28 @@ int ed_from_dosdev(void)
 }
 
 /* In DOSDev, DOSBox-X's listing of a folder can be older than the folder
- * (a file made on Linux while DE is open: once, a twin DE didn't see, and
- * a file lost). Before DE opens or saves a file it has DOSBox-X read the
- * drive again (RESCAN), at most once a second (a session's files, Save
- * all). Outside DOSDev nothing: real DOS has no such cache. */
+ * (a file made on Linux while DE is open: once, a twin DE didn't see).
+ * Where a name is chosen, Open and Save as, and their twin checks, DE has
+ * DOSBox-X read the drive again (RESCAN, quietly, as TK's tk_rescan), at
+ * most once a second (a session's files). Not for a plain save: it writes
+ * in place the file it read (W1), nothing to look up. It costs a program's
+ * start: 20 ms at DOSDev's 486 speed, 0.2 to 0.5 s at cycles=max. With
+ * DOSDev 0.21.2's drives mounted -nocachedir it is only a belt. Outside
+ * DOSDev nothing: real DOS has no such cache. */
 static void rescan_for(const char *path)
 {
     static long last = -100000;
-    char full[DE_PATH];
+    char full[DE_PATH], cmd[32], log[DE_PATH];
+    const char *tmp = getenv("TMP");
     long now = plat_ms();
     if (!ed_from_dosdev() || (now >= last && now - last < 1000))
         return;
     last = now;
     plat_fullpath(path, full);
-    plat_rescan(isalpha((unsigned char)full[0]) && full[1] == ':' ? full[0] : 'D');   /* (DOS's full paths have their drive) */
+    snprintf(cmd, sizeof cmd, "RESCAN %c: /Q", isalpha((unsigned char)full[0]) && full[1] == ':' ? toupper((unsigned char)full[0]) : 'D');
+    snprintf(log, sizeof log, "%s/DERESCAN.TMP", tmp && *tmp ? tmp : ".");
+    plat_exec(cmd, log);               /* (as a build's: what it says into a log, the screen marked as written over) */
+    remove(log);
 }
 
 static int to_dos;                     /* File > Exit to DOS, from DOSDev */
@@ -463,9 +471,10 @@ static int is_83(const char *n)
  *  - save_file (F2, Ctrl-S, Save as, Save all, the save before a build or
  *    a run, Yes to "Save the changes" on Close and Exit): the buffer's own
  *    file, or the one N6's question named; N7's question for a twin; the
- *    "changed on disk" question for the buffer's own file. buf_save writes
- *    NAME.$$$, then the file in place by that name, never removing or
- *    renaming onto a name (W1, beside buf_save).
+ *    "changed on disk" question for the buffer's own file. The buffer's
+ *    recovery copy for that file is written first (rec_before_save); then
+ *    buf_save writes the file in place by that name, never removing or
+ *    renaming onto a name (W1, beside buf_save); the copy goes after.
  *  - buf_emergency (out of memory): NAME.SAV, NAME.SA0..9, never over a
  *    name that is there.
  *  - RECOVER.C: recovery copies, by its rules I1-I6 (never a user's file).
@@ -474,7 +483,7 @@ static int is_83(const char *n)
  *  - marks_debug: DE.GDB, or DE-BP.GDB when DE.GDB is the user's own
  *    (a file is removed only when its first line is "# Written by DE").
  *  - DE /CHECK FILE (DOSDev's check that DE starts): the file it names.
- *  - builds and crash places: DEBUILD.TMP, DESYMI.TMP, DESYMO.TMP in TMP
+ *  - builds, crash places and RESCAN: DEBUILD.TMP, DESYMI.TMP, DESYMO.TMP, DERESCAN.TMP in TMP
  *    (or the project's folder), removed after. */
 static void name_case(char *path, int new_rule)
 {
@@ -786,9 +795,8 @@ static int save_file(int i, int as)
     Buffer *b = files[i];
     char p[DE_PATH];
     int r, changed;
+    char copy[DE_PATH];
     strcpy(p, b->path);
-    if (!as && b->path[0])
-        rescan_for(p);                 /* (the twin check below sees the folder as it is) */
     if (as || !b->path[0]) {
         char typed[DE_PATH];
         if (!input_box(as ? "Save as" : "Save", "File name", p, sizeof p) || !p[0])
@@ -830,6 +838,13 @@ static int save_file(int i, int as)
     if (opt_trim)
         trim_ends(b);
     changed = buf_modified(b);
+    if ((r = rec_before_save(b, p, copy, sizeof copy)) != 0) {   /* (W1: the text safe before the file is touched) */
+        if (r == -2)
+            ed_message(1, "No free name for %s's recovery copy: answer or remove NAME.EX~ to .E9~. Not saved.", base_name(p));
+        else
+            ed_message(1, "Couldn't write %s's recovery copy first (disk full?): %s is not touched.", base_name(p), base_name(p));
+        return 0;
+    }
     r = buf_save(b, p);
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
@@ -841,10 +856,7 @@ static int save_file(int i, int as)
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
     }
-    if (r == -2)
-        ed_message(1, "Couldn't write %s: your text is whole in the .$$$ file next to it.", base_name(p));
-    else
-        ed_message(1, "Couldn't save %s.", p);
+    ed_message(1, "Couldn't write %s: the text is in %s, offered when it is opened.", base_name(p), copy);
     return 0;
 }
 

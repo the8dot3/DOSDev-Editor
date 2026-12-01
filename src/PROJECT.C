@@ -576,6 +576,7 @@ static int bb_said(const char *log, char *did, int size)
 static void build_with(int then_run, int all);
 
 static int msgs_make_lines(void);
+static int msgs_total(void);
 
 void proj_build(int then_run) { build_with(then_run, 0); }
 
@@ -595,8 +596,8 @@ static void build_with(int then_run, int all)
 {
     Project p;
     char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40], cmd[DE_PATH + 8], did[100];
-    long start, was, sum;
-    int st, errors, warnings, made, inc, bb;
+    long start, was, sum, from;
+    int st, errors, warnings, made, inc, bb, n0;
     hint_reset();               /* what was built may say otherwise now */
     session_save();             /* so a crash loses little */
     proj_find(B_CUR, &p);
@@ -643,8 +644,17 @@ static void build_with(int then_run, int all)
     bb = inc ? bb_said(log, did, sizeof did) : 0;
     remove(log);
     /* Free Pascal writes its errors to BUILD.LOG itself (-Fe) */
-    if (mtime_of(other) >= start - 2)
-        msgs_read(NULL, p.dir, other, was > 0 && head_sum(other, was) == sum ? was : 0);
+    if (mtime_of(other) >= start - 2) {
+        /* from where it was only when it grew with its start as it was (a
+         * build adding to it), and something is found after or the build
+         * went well; else whole */
+        from = was > 0 && size_of(other) > was && head_sum(other, was) == sum ? was : 0;
+        n0 = msgs_total();
+        msgs_read(NULL, p.dir, other, from);
+        path_join(p.dir, p.output, t);
+        if (from && msgs_total() == n0 && (bb ? bb != 1 : p.output[0] ? mtime_of(t) < start - 2 : st != 0))
+            msgs_read(NULL, p.dir, other, 0);   /* (nothing new, and it went wrong: the log was made afresh) */
+    }
     errors = msgs_count(M_ERROR);
     warnings = msgs_count(M_WARNING);
     if (bb) {                           /* the incremental BUILD.BAT's own word */
@@ -902,6 +912,8 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
 #define MAXMSGS 2000
 static Msg msgs[MAXMSGS];
 static int nmsgs, curmsg = -1, dropped;
+
+static int msgs_total(void) { return nmsgs; }
 static char title[100];
 static char msgdir[DE_PATH];       /* the project the build ran in: F8 keeps to it */
 static int msgdeep;                /* ... and the folders in it: it has a project.ini */

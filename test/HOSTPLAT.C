@@ -27,8 +27,7 @@ int t_tick_row = -1, t_tick_col;
 char t_tick_seen[16];
 
 /* Commands run in the Linux shell here: the tests give shell commands. */
-int t_rescans;
-void plat_rescan(int letter) { (void)letter; t_rescans++; }
+int t_rescans;                         /* DOSBox-X's RESCAN run (not here: counted) */
 
 char t_exec_said[200];
 char t_exec_back[32];                  /* DOSDEV_BACK as the last program run saw it */                 /* the line the last run without a log was shown under */
@@ -44,6 +43,10 @@ int plat_exec(const char *cmd, const char *log)
     if (!log) {
         snprintf(t_exec_said, sizeof t_exec_said, "%s", said_next);
         said_next[0] = 0;
+    }
+    if (!strncmp(cmd, "RESCAN ", 7)) {
+        t_rescans++;
+        return 0;
     }
     snprintf(t_last_exec, sizeof t_last_exec, "%s", cmd);
     t_execs++;

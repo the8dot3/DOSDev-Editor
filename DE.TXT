@@ -532,7 +532,10 @@ If all eleven names of a file are taken by copies nobody answered, DE
 says once that there is no room. Old or damaged copies can be cleared
 by hand: they are plain files whose names end in ~ (or $, a copy whose
 writing was cut off: DE offers it when its ~ name is free), and DS's
-F8 deletes them. Options > Keep recovery copies turns them off.
+F8 deletes them. Options > Keep recovery copies turns them off (a
+save still writes its copy first and deletes it when the file is
+written; with the option off a failed save's copy is not offered: open
+it, NAME.EX~, as a file).
 
 File names: DOS has one name for STATS.C, stats.c and Stats.C, but a
 long-name drive keeps the case you type, and Linux (where DOSDev builds)
@@ -576,14 +579,17 @@ last line ends with a line break, and a DOS end-of-file mark (Ctrl-Z)
 if it had one. A new file gets the line endings of the files beside
 it (or of the file you were in, for Ctrl-N, which also takes its
 language: a new file in a C project is C at once); with none to go by,
-DOS line endings. A save writes the whole text to NAME.$$$ first, then
-writes the file itself, in place, by the name it was opened by, and
-deletes the .$$$. It never deletes a file to put another in its place,
-so a file made on Linux while DE was open (which DOS may not see yet)
-can't be lost by a save. Started by DOSDev, DE also has DOSBox-X
-read the folder again (its RESCAN) before it opens or saves a file, so
-it sees such a file, and a twin. If writing the file fails, DE says so, and
-the text is whole in the .$$$ file.
+DOS line endings. A save first writes the text into the file's
+recovery copy (NAME.EX~, see Recovery copies), then writes the file
+itself, in place, by the name it was opened by, and deletes the copy
+once the file is written. It never deletes a file to put another in
+its place, so a file made on Linux while DE was open (which DOS may not
+see yet) can't be lost by a save. If writing the file fails (or DE is
+stopped in the middle), the text is in the copy, and DE offers it the
+next time the file is opened; if the copy can't be written (a full
+disk), the file is not touched. Started by DOSDev, DE also has DOSBox-X
+read the folder again (its RESCAN) before Open and Save as, so it sees
+such a file, and a twin.
 
 Options and colours
 -------------------

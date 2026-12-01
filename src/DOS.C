@@ -14,7 +14,6 @@
  * key waiting, the Shift keys, the clock), and the screen is written only
  * where it changed. */
 #include <crt0.h>
-#include <ctype.h>
 #include <dpmi.h>
 #include <fcntl.h>
 #include <go32.h>
@@ -1029,18 +1028,6 @@ static void come_back(void)
     }
     take_screen();
     crit_install();
-}
-
-/* DOSBox-X keeps a listing of each folder of a mounted drive, and does
- * not see what Linux puts in it meanwhile; its RESCAN reads them again
- * (about 20 ms at DOSDev's 486 speed). As TK's tk_plat_rescan. */
-void plat_rescan(int letter)
-{
-    char cmd[32];
-    int st;
-    snprintf(cmd, sizeof cmd, "RESCAN %c: /Q >NUL", toupper(letter));
-    st = system(cmd);                  /* DOSBox-X's own command: tried, about 20 ms at 486 speed */
-    (void)st;                          /* (if it fails, the folder is read as it is) */
 }
 
 static char say_next[200];

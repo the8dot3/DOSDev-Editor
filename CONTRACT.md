@@ -88,10 +88,12 @@ only in case; with two or more such, the name as typed; with none, a new
 8.3 name in capitals (`NOTES.C`), except one whose name part is
 `makefile` in any case; a longer name as typed. DE never renames a file
 on disk by its case, and Save as writes only the buffer's own file or
-the one its question named. Since 0.10.2 a save writes NAME.$$$ first,
-then the file in place by its name, never removing it to rename onto
-it; and, started by DOSDev, DE runs DOSBox-X's `RESCAN X: /Q` for the
-file's drive before it opens or saves a file (at most once a second).
+the one its question named. Since 0.10.2 a save writes the file's
+recovery copy (NAME.EX~) first, then the file in place by its name,
+never removing it to rename onto it, and deletes the copy after; no
+NAME.$$$. Started by DOSDev, DE runs DOSBox-X's `RESCAN X: /Q` for the
+file's drive before Open and Save as (at most once a second), its output
+into DERESCAN.TMP in TMP.
 File > Exit to DOS, from DOSDev,
 writes `This is a DOS prompt: type EXIT to go back to DOSDev.` before
 the prompt.

@@ -21,7 +21,7 @@ extern int t_keys[], t_nkeys, t_kpos, t_shift, t_rows, t_cols, t_crow, t_ccol, t
 extern unsigned short t_screen[], t_snap[];
 extern int t_snapped, t_batch, t_shows, t_repeat, t_execs, t_user_screens;
 extern char t_last_exec[], t_exec_said[], t_exec_back[];
-extern int t_rescans;
+extern int t_rescans, save_test_cut;
 extern int t_pal_calls, t_pal_set, t_pal_restores;
 extern unsigned char t_pal[48];
 extern int de_fail_alloc;
@@ -5954,7 +5954,7 @@ static void test_fix2_outside_frame(void)
 static void test_save_in_place(void)
 {
     struct stat a, b;
-    puts("0.10.2: a save writes in place, after a whole copy in NAME.$$$");
+    puts("0.10.2: a save writes in place, after a whole recovery copy");
     mkdir(path("SP"), 0777);
     write_file("SP/A.C", "old\n", -1);
     remove(path("SP/LINK.C"));
@@ -5968,7 +5968,8 @@ static void test_save_in_place(void)
     run();
     stat(path("SP/A.C"), &b);
     CHECK("the file itself is written (same file: its other name sees the new text)", file_is("SP/LINK.C", "new old\n", -1) && a.st_ino == b.st_ino);
-    CHECK("...the temporary copy is gone, and the status line says saved", !exists_f("SP/A.$$$") && strstr(row_text(24), "Saved A.C"));
+    CHECK("...no .$$$, the safety copy (A.C~) gone after, and the status line says saved", !exists_f("SP/A.$$$") && !exists_f("SP/A.C~")
+          && strstr(row_text(24), "Saved A.C"));
     /* a symbolic link stays a link: nothing removed, nothing renamed */
     write_file("SP/REAL.C", "r\n", -1);
     remove(path("SP/SYM.C"));
@@ -5980,7 +5981,9 @@ static void test_save_in_place(void)
     key(DK_F2);
     run();
     CHECK("...a name that is a link stays a link, its file written", lstat(path("SP/SYM.C"), &b) == 0 && S_ISLNK(b.st_mode) && file_is("SP/REAL.C", "xr\n", -1));
-    /* the file can't be written: the text is safe in NAME.$$$, the file as it was */
+    /* the file can't be written: the text is whole in its recovery copy,
+     * which DE offers when the file is opened next */
+    opt_recover = 1;
     write_file("SP/RO.C", "ro\n", -1);
     fresh();
     ed_open(path("SP/RO.C"), 0);
@@ -5989,11 +5992,81 @@ static void test_save_in_place(void)
     mkdir(path("SP/RO.C"), 0777);      /* (a folder by its name: can't be opened for writing, even by root) */
     keys(2, DK_F2, 'k');               /* (changed on disk: Keep mine) */
     run();
-    CHECK("...a file that can't be written: the text is whole in RO.$$$, and the status line says so",
-          file_is("SP/RO.$$$", "yro\n", -1) && strstr(row_text(24), ".$$$"));
+    CHECK("...a file that can't be written: the text is whole in its recovery copy RO.C~, and the status line names it",
+          starts_rec("SP/RO.C~", "yro") && strstr(row_text(24), "RO.C~") && !exists_f("SP/RO.$$$"));
     rmdir(path("SP/RO.C"));
+    write_file("SP/RO.C", "ro\n", -1);
+    fresh();
+    key('o');
+    ed_open(path("SP/RO.C"), 0);
+    run();
+    CHECK("...opened again: the copy is offered, and Open it gives the text", text_is("yro"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("SP/RO.C~"));
+    /* MAIN.C and MAIN.H failing: each its own copy (no shared MAIN.$$$) */
+    write_file("SP/M.C", "c\n", -1);
+    write_file("SP/M.H", "h\n", -1);
+    fresh();
+    ed_open(path("SP/M.C"), 0);
+    type("C");
+    run();
+    ed_open(path("SP/M.H"), 0);
+    type("H");
+    run();
+    remove(path("SP/M.C"));
+    mkdir(path("SP/M.C"), 0777);
+    remove(path("SP/M.H"));
+    mkdir(path("SP/M.H"), 0777);
+    keys(2, 'k', 'k');                 /* (changed on disk, both: Keep mine) */
+    ed_save_all();
+    run();
+    CHECK("M.C and M.H both fail in one Save all: M.C~ and M.H~ hold each its own text", starts_rec("SP/M.C~", "Cc") && starts_rec("SP/M.H~", "Hh"));
+    rmdir(path("SP/M.H"));
+    write_file("SP/M.H", "h\n", -1);
+    keys(2, 'k', 'k');
+    ed_save_all();
+    run();
+    CHECK("...Save all again, M.H writable now: M.H saved, its copy gone; M.C's copy untouched",
+          file_is("SP/M.H", "Hh\n", -1) && !exists_f("SP/M.H~") && starts_rec("SP/M.C~", "Cc"));
+    rmdir(path("SP/M.C"));
+    fresh();
+    remove(path("SP/M.C~"));
+    /* the copy can't be written (a full disk): the file is not touched */
+    write_file("SP/D.C", "disk\n", -1);
+    fresh();
+    ed_open(path("SP/D.C"), 0);
+    type("x");
+    rec_test_kill = 3;                 /* (write_copy fails) */
+    key(DK_F2);
+    run();
+    rec_test_kill = 0;
+    CHECK("the recovery copy can't be written: the file is not touched, and the status line says why",
+          file_is("SP/D.C", "disk\n", -1) && strstr(row_text(24), "not touched") && buf_modified(files[cur]));
+    /* a kill in the middle of the write: the file cut short, the copy whole */
+    save_test_cut = 1;
+    key(DK_F2);
+    run();
+    save_test_cut = 0;
+    fresh();                           /* (as if DE had died there and started again) */
+    key('o');
+    ed_open(path("SP/D.C"), 0);
+    run();
+    CHECK("...a save cut short (the file emptied): the next open offers the copy, whole", text_is("xdisk"));
+    keys(2, KM_CTRL | 'W', 'n');
+    run();
+    remove(path("SP/D.C~"));
+    opt_recover = 0;
+    /* a buffer that is a .$$$ file is saved like any other */
+    write_file("SP/OLD.$$$", "dollars\n", -1);
+    fresh();
+    ed_open(path("SP/OLD.$$$"), 0);
+    type("z");
+    key(DK_F2);
+    run();
+    CHECK("a .$$$ file of the user's: saved, there after (S-2)", file_is("SP/OLD.$$$", "zdollars\n", -1));
     /* In DOSDev, DOSBox-X's listing of a folder can be older than the
-     * folder: DE has it read again (RESCAN) before it opens or saves. */
+     * folder: DE has it read again (RESCAN) where a name is chosen. */
     t_rescans = 0;
     setenv("DOSDEV_BACK", "1", 1);
     fresh();
@@ -6004,14 +6077,19 @@ static void test_save_in_place(void)
     t_ms += 5000;
     key(DK_F2);
     run();
-    CHECK("...and before a save", t_rescans == 2);
-    key(DK_F2);
+    CHECK("...not for a plain F2 (in place, by the name it read: nothing to look up)", t_rescans == 1);
+    t_ms += 5000;
+    keys(2, KM_ALT | 'F', 'a');
+    type(path("SP/A2.C"));
+    key(DK_ENTER);
     run();
-    CHECK("...but not twice within a second (a session's files, Save all)", t_rescans == 2);
+    CHECK("...but for Save as", t_rescans == 2);
+    t_ms += 300;
+    ed_open(path("SP/A.C"), 0);
+    CHECK("...and not twice within a second", t_rescans == 2);
     unsetenv("DOSDEV_BACK");
     t_ms += 5000;
-    key(DK_F2);
-    run();
+    ed_open(path("SP/REAL.C"), 0);
     CHECK("...not outside DOSDev (real DOS has no such cache)", t_rescans == 2);
 }
 
@@ -6125,6 +6203,20 @@ static void test_log_appended(void)
     keys(2, DK_F9, DK_ESC);
     run();
     CHECK("...a build that writes it afresh: its message", msgs_count(M_ERROR) == 1 && msgs_at(files[cur], 3));
+    fresh();
+    ed_open(path("PL/MAIN.PAS"), 0);
+    keys(2, DK_F9, DK_ESC);
+    run();
+    CHECK("...the same again, the log made afresh just as it was: its message, not \"MAIN.EXE wasn't made\" alone (L-1)",
+          msgs_count(M_ERROR) == 1 && msgs_at(files[cur], 3));
+    write_file("PL/project.ini", "[project]\nname = pl\nbuild_on = dos\n"
+               "build = sh -c 'printf \"MAIN.PAS(4,1) Error: anew\\nMAIN.PAS(2,1) Error: more\\n\" > BUILD.LOG; exit 1'\n", -1);
+    fresh();
+    ed_open(path("PL/MAIN.PAS"), 0);
+    keys(2, DK_F9, DK_ESC);
+    run();
+    CHECK("...afresh with one more error after the same first line: the new one listed (the first can't be told from an old one)",
+          msgs_at(files[cur], 1) != NULL);
 }
 
 /* 8 (beginner 5): the entries a beginner meets first each show a line of use. */

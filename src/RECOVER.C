@@ -37,6 +37,12 @@
  *    than its file is still offered, saying so. "Open it" changes only
  *    the lines that differ, so marks and the place asked for stay. Keys
  *    in dialogs count as keys: nothing is written within REC_QUIET of one.
+ * I7 A save's safety copy is the recovery copy (rec_before_save): b's
+ *    text goes into its copy for the file being saved, by the rules
+ *    above (its own name, or a free one), before the file is written in
+ *    place; it goes after the file is written. A failed save leaves it,
+ *    offered at the next open. If it can't be written, the file is not
+ *    touched.
  *
  * The copy: REC_HEAD owner '\n', the text (lines joined by '\n'), then
  * '\n' REC_TAIL bytes checksum '\n', the checksum being s = s * 31 + byte
@@ -404,6 +410,43 @@ static void drop(Buffer *b)
 }
 
 void rec_saved(Buffer *b) { drop(b); }
+
+/* A save's safety copy (BUFFER.C, W1): before the file is written in
+ * place, b's text goes into its recovery copy for that file (the one it
+ * has, if it is b's own and for that name; else the first free name: I1,
+ * I2, never an unanswered copy), whatever Keep recovery copies says. The
+ * caller drops it (rec_saved) when the file is written; if the write
+ * fails, or DE dies in it, the copy is there, offered at the next open.
+ * 0 when it is written (its name in copy); -1 when it can't be, -2 when
+ * no name is free: then the file must not be touched. */
+int rec_before_save(Buffer *b, const char *path, char *copy, int size)
+{
+    char full[DE_PATH], name[DE_PATH];
+    int k, found = 0;
+    plat_fullpath(path, full);
+    if (b->rec_mine && ours(b) && !strcmp(b->rec_owner, full)) {
+        snprintf(name, sizeof name, "%s", b->rec_name);
+        found = 1;
+    } else {
+        if (b->rec_mine && ours(b))
+            drop(b);                           /* (its copy for another name, or nameless: this one holds the text now) */
+        for (k = 0; k <= 10 && !found; k++) {
+            file_copy_name(full, k, name);
+            found = free_for(b, name);
+        }
+    }
+    if (!found)
+        return -2;                             /* (every name taken by copies not answered: I2) */
+    if (write_copy(b, name, full))             /* (a text over DE_MAX_FILE too: kept, if not offered, I5) */
+        return -1;
+    snprintf(b->rec_name, sizeof b->rec_name, "%s", name);
+    snprintf(b->rec_owner, sizeof b->rec_owner, "%s", full);
+    b->rec_mine = 1;
+    b->rec_edits = b->edits;
+    b->rec_of[0] = 0;
+    snprintf(copy, size, "%s", base_name(name));
+    return 0;
+}
 
 void rec_closing(Buffer *b, int discarded)
 {
