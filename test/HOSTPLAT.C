@@ -30,7 +30,8 @@ char t_tick_seen[16];
 int t_rescans;
 void plat_rescan(int letter) { (void)letter; t_rescans++; }
 
-char t_exec_said[200];                 /* the line the last run without a log was shown under */
+char t_exec_said[200];
+char t_exec_back[32];                  /* DOSDEV_BACK as the last program run saw it */                 /* the line the last run without a log was shown under */
 static char said_next[200];
 
 void plat_exec_say(const char *line) { snprintf(said_next, sizeof said_next, "%s", line); }
@@ -39,6 +40,7 @@ int plat_exec(const char *cmd, const char *log)
 {
     char c[1400];
     int st;
+    snprintf(t_exec_back, sizeof t_exec_back, "%s", getenv("DOSDEV_BACK") ? getenv("DOSDEV_BACK") : "(unset)");
     if (!log) {
         snprintf(t_exec_said, sizeof t_exec_said, "%s", said_next);
         said_next[0] = 0;

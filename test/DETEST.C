@@ -20,7 +20,7 @@
 extern int t_keys[], t_nkeys, t_kpos, t_shift, t_rows, t_cols, t_crow, t_ccol, t_cursor, t_extra;
 extern unsigned short t_screen[], t_snap[];
 extern int t_snapped, t_batch, t_shows, t_repeat, t_execs, t_user_screens;
-extern char t_last_exec[], t_exec_said[];
+extern char t_last_exec[], t_exec_said[], t_exec_back[];
 extern int t_rescans;
 extern int t_pal_calls, t_pal_set, t_pal_restores;
 extern unsigned char t_pal[48];
@@ -5319,6 +5319,14 @@ static void test_crash_place(void)
     keys(1, KM_CTRL | DK_F9);
     run();
     CHECK("a crash with DJGPP's traceback: the status line names MAIN.C, line 5", strstr(row_text(24), "MAIN.C") && strstr(row_text(24), "line 5"));
+    setenv("DOSDEV_BACK", "1", 1);
+    fresh();
+    ed_open(path("CR/MAIN.C"), 0);
+    keys(1, KM_CTRL | DK_F9);
+    run();
+    CHECK("0.10.2: DE started by DOSDev: the program it runs sees DOSDEV_BACK empty (it comes back to DE, not DOSDev)",
+          !strcmp(t_exec_back, "") && getenv("DOSDEV_BACK") && !strcmp(getenv("DOSDEV_BACK"), "1"));
+    unsetenv("DOSDEV_BACK");
     CHECK("...and the cursor is there", files[cur]->cy == 4);
     t_user_text[0] = 0;
     fresh();
@@ -6076,6 +6084,13 @@ static void test_linker_lines(void)
     keys(2, DK_F7, DK_ENTER);
     run();
     CHECK("...the object's name before the place is passed over", files[cur]->cy == 11);
+    snprintf(log, sizeof log, "%s:30: multiple definition of `mean(int, int)'; D:/ccd3hWzV.o:%s:10: first defined here\n",
+             path("LK/STATS.C"), path("LK/MAIN.C"));
+    write_file("LK/BUILD.LOG", log, -1);   /* (as DJGPP's ld wrote it in DOS: the object in TMP, on a drive) */
+    fresh();
+    ed_open_args(3, a);
+    run();
+    CHECK("...an object named with its drive (D:/ccd3hWzV.o:): the note is there too", msgs_count(M_ERROR) == 1 && msgs_count(M_NOTE) == 1);
     write_file("LK/BUILD.LOG", "MAIN.C:2:1: error: two\n    2 | l2\n      | ^\nMAIN.C:4:1: error: four\n    4 | l4\n      | ^~\n"
                "MAIN.C:6:1: error: six\n", -1);
     fresh();

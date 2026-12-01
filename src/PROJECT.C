@@ -421,6 +421,33 @@ static int crash_place(const Project *p, const char *program, char *file, int *a
     return found;
 }
 
+/* DOSDev's menu started DE (DOSDEV_BACK=1), not the program DE runs now:
+ * that one comes back to DE, so it must show its one Exit, not DOSDev's
+ * two. DOSDEV_BACK is empty while it runs, and as it was after (putenv
+ * keeps the strings: they are static). As TK's tk_exec. */
+static char back_was[48];
+static int back_had;
+
+static void back_off(void)
+{
+    static char none[] = "DOSDEV_BACK=";
+    const char *b = getenv("DOSDEV_BACK");
+    back_had = b && strlen(b) < sizeof back_was - 13;
+    if (back_had) {
+        char was[32];
+        strcpy(was, b);                /* (b may be in back_was itself, from the last time) */
+        snprintf(back_was, sizeof back_was, "DOSDEV_BACK=%s", was);
+        putenv(none);
+    }
+}
+
+static void back_on(void)
+{
+    if (back_had)
+        putenv(back_was);
+    back_had = 0;
+}
+
 /* Runs cmd in the project's folder: its run command, or its debug one. */
 static void run_cmd(const Project *p, const char *cmd)
 {
@@ -432,10 +459,12 @@ static void run_cmd(const Project *p, const char *cmd)
         ed_message(1, "Can't go to %s.", p->dir);
         return;
     }
+    back_off();
     st = plat_exec(cmd, NULL);
     first_word(cmd, what, sizeof what);
     /* a crash's place: SYMIFY reads the project's program, from its folder */
     crashed = st > 0 && crash_place(p, p->output[0] ? p->output : what, file, &lno);
+    back_on();
     if (old[0] && chdir(old)) {
         /* the folder went away: carry on */
     }
@@ -462,7 +491,7 @@ static void after(const Project *p, int then)
     char cmd[200], what[64];
     first_word(p->debug, what, sizeof what);
     if (then == 2 && (strstr(what, "gdb") || strstr(what, "GDB")))
-        plat_exec_say("DE: if the program stops in a graphics mode, GDB's text there is hard to read.");
+        plat_exec_say("DE: if the program stops in a graphics mode, GDB's text is hard to read there.");
     run_cmd(p, then == 2 ? marks_debug(p->dir, p->debug, cmd, sizeof cmd) : p->run);   /* GDB: with the breakpoints */
     if (then == 2 && marks_debug_note())
         ed_message(0, "%s", marks_debug_note());
@@ -664,8 +693,9 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
     if (*p == '|')
         return 0;
     /* ld names the object first: MAIN.O:d:/weather/MAIN.C:10: first defined here */
-    for (p = s; *p && *p != ':' && *p != ' '; p++)
-        ;
+    p = s + (isalpha((unsigned char)s[0]) && s[1] == ':' ? 2 : 0);   /* (D:/ccd3hWzV.o: in DOS) */
+    while (*p && *p != ':' && *p != ' ')
+        p++;
     if (*p == ':' && p - s > 2 && (!strncmp(p - 2, ".o", 2) || !strncmp(p - 2, ".O", 2))
         && p[1] && p[1] != ' ' && !isdigit((unsigned char)p[1]))
         s = p + 1;
