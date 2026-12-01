@@ -14,6 +14,7 @@
  * key waiting, the Shift keys, the clock), and the screen is written only
  * where it changed. */
 #include <crt0.h>
+#include <ctype.h>
 #include <dpmi.h>
 #include <fcntl.h>
 #include <go32.h>
@@ -1030,6 +1031,24 @@ static void come_back(void)
     crit_install();
 }
 
+/* DOSBox-X keeps a listing of each folder of a mounted drive, and does
+ * not see what Linux puts in it meanwhile; its RESCAN reads them again
+ * (about 20 ms at DOSDev's 486 speed). As TK's tk_plat_rescan. */
+void plat_rescan(int letter)
+{
+    char cmd[32];
+    snprintf(cmd, sizeof cmd, "RESCAN %c: /Q >NUL", toupper(letter));
+    if (system(cmd) != 0)              /* (DOSBox-X's own command: tried, about 20 ms at 486 speed) */
+        return;                        /* (nothing to do about it: the folder is read as it is) */
+}
+
+static char say_next[200];
+
+void plat_exec_say(const char *line)
+{
+    snprintf(say_next, sizeof say_next, "%s", line);
+}
+
 int plat_exec(const char *cmd, const char *log)
 {
     int st, fast = repeat_set, ticking;
@@ -1071,6 +1090,11 @@ int plat_exec(const char *cmd, const char *log)
     leave_screen();
     ScreenClear();
     ScreenSetCursor(0, 0);
+    if (say_next[0]) {
+        printf("%s\n", say_next);
+        fflush(stdout);
+        say_next[0] = 0;
+    }
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {

@@ -789,8 +789,13 @@ int pick_run(const Pick *p, int sel)
             return -1;
         if (k == DK_ENTER)
             return n ? sel : -1;
-        if (k == DK_UP) sel--;
-        else if (k == DK_DOWN) sel++;
+        if (k == DK_UP || k == DK_DOWN) {
+            int d = k == DK_UP ? -1 : 1, to = sel + d;
+            while (p->skip && to >= 0 && to < n && p->skip(to))
+                to += d;
+            if (to >= 0 && to < n)
+                sel = to;                /* (none further that counts: it stays) */
+        }
         else if (k == DK_RIGHT) lit_from++;          /* the lit line's further rows */
         else if (k == DK_LEFT) lit_from--;
         else if (k == DK_DEL && p->del && n) {

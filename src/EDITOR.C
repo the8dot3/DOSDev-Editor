@@ -390,6 +390,23 @@ int ed_from_dosdev(void)
     return s && !strcmp(s, "1");       /* as TK reads it: exactly 1 */
 }
 
+/* In DOSDev, DOSBox-X's listing of a folder can be older than the folder
+ * (a file made on Linux while DE is open: once, a twin DE didn't see, and
+ * a file lost). Before DE opens or saves a file it has DOSBox-X read the
+ * drive again (RESCAN), at most once a second (a session's files, Save
+ * all). Outside DOSDev nothing: real DOS has no such cache. */
+static void rescan_for(const char *path)
+{
+    static long last = -100000;
+    char full[DE_PATH];
+    long now = plat_ms();
+    if (!ed_from_dosdev() || (now >= last && now - last < 1000))
+        return;
+    last = now;
+    plat_fullpath(path, full);
+    plat_rescan(isalpha((unsigned char)full[0]) && full[1] == ':' ? full[0] : 'D');   /* (DOS's full paths have their drive) */
+}
+
 static int to_dos;                     /* File > Exit to DOS, from DOSDev */
 
 const char *ed_goodbye(void)
@@ -447,7 +464,8 @@ static int is_83(const char *n)
  *    a run, Yes to "Save the changes" on Close and Exit): the buffer's own
  *    file, or the one N6's question named; N7's question for a twin; the
  *    "changed on disk" question for the buffer's own file. buf_save writes
- *    NAME.$$$ and renames it onto that exact name.
+ *    NAME.$$$, then the file in place by that name, never removing or
+ *    renaming onto a name (W1, beside buf_save).
  *  - buf_emergency (out of memory): NAME.SAV, NAME.SA0..9, never over a
  *    name that is there.
  *  - RECOVER.C: recovery copies, by its rules I1-I6 (never a user's file).
@@ -629,6 +647,7 @@ int ed_open(const char *named, int line)
     char want[DE_PATH], have[DE_PATH], path[DE_PATH];
     int i, r;
     snprintf(path, sizeof path, "%s", named);
+    rescan_for(path);                  /* (DOSBox-X's listing as the folder is now) */
     ed_name_case(path);                /* (the folder's own name for it, never another case) */
     plat_fullpath(path, want);
     for (i = 0; i < nfiles; i++) {
@@ -766,20 +785,23 @@ static int save_file(int i, int as)
 {
     Buffer *b = files[i];
     char p[DE_PATH];
-    int r;
+    int r, changed;
     strcpy(p, b->path);
+    if (!as && b->path[0])
+        rescan_for(p);                 /* (the twin check below sees the folder as it is) */
     if (as || !b->path[0]) {
         char typed[DE_PATH];
         if (!input_box(as ? "Save as" : "Save", "File name", p, sizeof p) || !p[0])
             return 0;
+        rescan_for(p);
         snprintf(typed, sizeof typed, "%s", p);
         ed_name_case(p);               /* stats.c typed, STATS.C there: STATS.C (N2) */
         if (!same_file_exact(p, b->path) && (name_taken(p) || name_taken(typed))) {
-            static const char *const yn[] = { "~Y~es", "~N~o" };
+            static const char *const ny[] = { "~N~o", "~Y~es" };   /* (No first: Enter replaces nothing) */
             char q[DE_PATH + 40];
             /* N6: the file, as the folder spells it when it lists it, else as typed */
             snprintf(q, sizeof q, "%s exists. Replace it?", base_name(exists_exact(p) ? p : typed));
-            if (msg_box("Save as", q, yn, 2, 0) != 0)
+            if (msg_box("Save as", q, ny, 2, 0) != 1)
                 return 0;
         }
     }
@@ -807,17 +829,20 @@ static int save_file(int i, int as)
     }
     if (opt_trim)
         trim_ends(b);
+    changed = buf_modified(b);
     r = buf_save(b, p);
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
         proj_saved(b);              /* its project's next Ctrl-F9 builds first */
+        if (changed)
+            msgs_saved(b);          /* the build's marks of it fade */
         marks_attach(b);            /* (its marks follow a new name) */
         ed_message(0, "Saved %s (%d line%s).", base_name(p), b->n, b->n == 1 ? "" : "s");
         return 1;
     }
     if (r == -2)
-        ed_message(1, "Couldn't rename it: your text is in the .$$$ file next to %s.", base_name(p));
+        ed_message(1, "Couldn't write %s: your text is whole in the .$$$ file next to it.", base_name(p));
     else
         ed_message(1, "Couldn't save %s.", p);
     return 0;
@@ -2334,9 +2359,20 @@ static void status_line(void)
             if (m && m->kind != M_FOUND) {
                 const char *w = m->kind == M_ERROR ? " error " : m->kind == M_WARNING ? " warning " : " note ";
                 const char *said = strstr(m->text, "): ");
-                int x = text(r, 0, w, attr[m->kind == M_ERROR ? A_MARKERR : A_MARKWARN], -1);
+                char fit[200];
+                int x = text(r, 0, w, attr[m->kind == M_ERROR ? A_MARKERR : A_MARKWARN], -1), room;
                 /* (its FILE(LINE) is where the cursor is: left out, so more of what it says fits) */
-                text(r, x + 1, said && said - m->text < 70 ? said + 3 : m->text, attr[A_STATUS], SC - x - 2);
+                said = said && said - m->text < 70 ? said + 3 : m->text;
+                snprintf(fit, sizeof fit, "%s%s", m->stale ? "(before your last save) " : "", said);
+                room = SC - x - 2;
+                if ((int)strlen(fit) > room) {   /* the option's name goes first: [-Wformat=] */
+                    char *opt = strstr(fit, " [-W");
+                    if (opt && fit[strlen(fit) - 1] == ']')
+                        *opt = 0;
+                }
+                if ((int)strlen(fit) > room && room > 40 && room < (int)sizeof fit)
+                    strcpy(fit + room - 20, " ... F7 shows it all");   /* (cut where it is cut, and said so) */
+                text(r, x + 1, fit, attr[A_STATUS], room);
                 return;
             }
         }
@@ -2425,11 +2461,13 @@ void ed_paint_view(Buffer *b, int is_active)
         if (g) {
             if (l < b->n) {
                 int a = r >= 132 || kinds[r] == M_TEXT ? (l == b->cy ? A_GUTTERCUR : A_GUTTER)
-                      : kinds[r] == M_ERROR ? A_MARKERR : A_MARKWARN;
-                int mk = marks_on(b, l);
+                      : (kinds[r] & ~M_STALE) == M_ERROR ? A_MARKERR : A_MARKWARN;
+                int mk = marks_on(b, l), at = attr[a];
+                if (r < 132 && kinds[r] & M_STALE)   /* faded: the mark's colour on the gutter's */
+                    at = (attr[A_GUTTER] & 0xF0) | ((attr[a] >> 4) & 0x07) | 0x08;
                 if (opt_numbers) {
                     line_number(t, g - 1, l + 1);
-                    text(row, vx + 1, t, attr[a], g);
+                    text(row, vx + 1, t, at, g);
                 } else
                     fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
                 /* the mark cell, the gutter's last: a breakpoint's square, a

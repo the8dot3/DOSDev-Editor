@@ -663,8 +663,9 @@ static void temp_name(const char *path, char *out)
 }
 
 /* Writes the lines to a file: 1 if all of it went. Lines that were left
- * without text (memory ran out) write as empty. */
-static int write_lines(const Buffer *b, const char *name)
+ * without text (memory ran out) write as empty. A file that fails is
+ * removed when it is DE's own temporary one (drop). */
+static int write_lines(const Buffer *b, const char *name, int drop)
 {
     FILE *f = fopen(name, "wb");
     int i, ok = 1;
@@ -688,7 +689,7 @@ static int write_lines(const Buffer *b, const char *name)
         ok = 0;
     if (fclose(f))
         ok = 0;
-    if (!ok)
+    if (!ok && drop)
         remove(name);
     return ok;
 }
@@ -710,24 +711,28 @@ static int lang_now(const Buffer *b, const char *path)
     return lang_of_text(path, t, n);
 }
 
+/* A save (W1): the whole text goes to NAME.$$$ first; then the file is
+ * written in place, opened by the very name DE read it from, and the .$$$
+ * goes. DE never removes a name and renames onto it: in DOSBox-X, whose
+ * listing of a folder can be older than the folder (a file made on Linux
+ * meanwhile), a remove and a rename by one name can reach two different
+ * files of that name in other cases, and one was lost so. Written in
+ * place, the only file touched is the one DOS gives for that name, as it
+ * gave it when DE read it. What no save can promise under such a stale
+ * listing: that DOS gives the same file each time (DE's twin check, N7,
+ * sees only what the listing shows). If the file can't be written, the
+ * text is whole in the .$$$ (-2); if the .$$$ can't be, nothing changed
+ * (-1). */
 int buf_save(Buffer *b, const char *path)
 {
     char tmp[DE_PATH];
-    FILE *f;
 
     temp_name(path, tmp);
-    if (!write_lines(b, tmp))
+    if (!write_lines(b, tmp, 1))
         return -1;
-    remove(path);                 /* DOS won't rename over a file */
-    if (rename(tmp, path)) {
-        f = fopen(path, "rb");
-        if (f) {                  /* the old file is still there */
-            fclose(f);
-            remove(tmp);
-            return -1;
-        }
+    if (!write_lines(b, path, 0))
         return -2;                /* it's safe in the .$$$ file */
-    }
+    remove(tmp);
     /* A new name may be another language; so may a .H that now has C++ in it. */
     if (path != b->path || lang_now(b, path) != b->lang) {
         b->lang = lang_now(b, path);
@@ -782,7 +787,7 @@ int buf_emergency(const Buffer *b, int index, char *name)
         else
             sprintf(name + n, ".SA%d", k);
         if (!exists(name))
-            return write_lines(b, name) ? 0 : -1;
+            return write_lines(b, name, 1) ? 0 : -1;
     }
     return -1;                  /* eleven files by this name already */
 }

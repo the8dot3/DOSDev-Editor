@@ -56,6 +56,8 @@ void plat_repeat(int fast);    /* how fast a key held down repeats */
  * its exit status, or -1 if it couldn't be started. The screen may come back
  * another size: see plat_rows(). */
 int  plat_exec(const char *cmd, const char *log);
+void plat_rescan(int letter);          /* DOSBox-X's RESCAN for that drive, quietly (as TK's) */
+void plat_exec_say(const char *line);  /* the next plat_exec without a log shows this line first, at the top */
 /* The next plat_exec with a log (a build) shows its seconds as they pass,
  * in the four cells from (row, col), right-aligned, while it runs. */
 void plat_ticker(int row, int col);
@@ -259,6 +261,7 @@ void hint_forget(const Buffer *b);               /* b closing */
  * the file's own folder. Messages are what the last build said, or what
  * Find in files found: each line, and where it points, if it does. */
 enum { M_TEXT, M_ERROR, M_WARNING, M_NOTE, M_FOUND };
+#define M_STALE 16                     /* msgs_marks: or'ed in, the mark has faded (see msgs_saved) */
 #define MSG_MAX 2000                   /* a message's characters, at most: F7 shows them all */
 typedef struct {
     char *text;                /* as said */
@@ -268,6 +271,7 @@ typedef struct {
     int shown;                 /* col counts as GCC 11 and later do (a tab to the next 8), not bytes */
     unsigned hash;             /* its line's text when it was attached (spaces at the end left out) */
     int gone;                  /* its line deleted: how far below `line` it was (an undo puts it back); 0: not */
+    int stale;                 /* its file was saved with changes after the build: may no longer be so */
     Buffer *b;                 /* the open file it's in, if it is */
 } Msg;
 typedef struct {
@@ -298,6 +302,7 @@ void msgs_inserted(Buffer *b, int l, int c, int nl);   /* nl lines inserted at (
 int  msgs_seen_to(const Msg *m);                   /* its line's text is not what it was: no mark, F8 passes it */
 void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
 void proj_saved(Buffer *b);                        /* b was saved: its project's next Ctrl-F9 builds first */
+void msgs_saved(Buffer *b);                        /* ... with changes: its marks fade until the next build */
 const Msg *msgs_at(const Buffer *b, int line);     /* the worst message on a line */
 void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds);
 void find_in_files(void);              /* Ctrl+Shift+F */
@@ -469,6 +474,7 @@ typedef struct {
     const char *(*info)(int i);        /* the status line for the line picked; may be NULL */
     int filter;                        /* does typing filter it? */
     int (*del)(int i);                 /* Del on line i: 1 if it went; NULL: Del does nothing */
+    int (*skip)(int i);                /* Up and Down pass over line i; NULL: none */
 } Pick;
 int  pick_run(const Pick *p, int sel);    /* the line picked, or -1 */
 void busy_box(const char *title, const char *line1, const char *line2);   /* shown, not waited on */

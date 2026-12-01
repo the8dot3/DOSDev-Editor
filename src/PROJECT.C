@@ -59,6 +59,29 @@ static long mtime_of(const char *path)
     return stat(path, &st) ? -1 : (long)st.st_mtime;
 }
 
+/* A file's first n bytes as a number (-1: it is shorter, or not there). */
+static long head_sum(const char *path, long n)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned long h = 2166136261u;
+    long i;
+    int c = 0;
+    if (!f)
+        return -1;
+    for (i = 0; i < n && (c = getc(f)) != EOF; i++)
+        h = (h ^ (unsigned char)c) * 16777619u;
+    fclose(f);
+    return i < n ? -1 : (long)(h & 0x7FFFFFFFL);
+}
+
+static long size_of(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) ? 0 : (long)st.st_size;
+}
+
+static void msgs_read(const char *t, const char *dir, const char *log, long from);
+
 int is_dir(const char *path)
 {
     struct stat st;
@@ -267,7 +290,7 @@ static long newest(const char *dir, int depth, long best)
             continue;
         path_join(dir, e->d_name, p);
         if (is_dir(p)) {
-            if (depth < 3)
+            if (depth < 3 && !eq_nocase(e->d_name, "OBJ"))   /* (a build's objects: not sources) */
                 best = newest(p, depth + 1, best);
             continue;
         }
@@ -436,7 +459,10 @@ static void run_it(const Project *p) { run_cmd(p, p->run); }
 /* What comes after a build: 1 runs the program, 2 debugs it. */
 static void after(const Project *p, int then)
 {
-    char cmd[200];
+    char cmd[200], what[64];
+    first_word(p->debug, what, sizeof what);
+    if (then == 2 && (strstr(what, "gdb") || strstr(what, "GDB")))
+        plat_exec_say("DE: if the program stops in a graphics mode, GDB's text there is hard to read.");
     run_cmd(p, then == 2 ? marks_debug(p->dir, p->debug, cmd, sizeof cmd) : p->run);   /* GDB: with the breakpoints */
     if (then == 2 && marks_debug_note())
         ed_message(0, "%s", marks_debug_note());
@@ -457,7 +483,7 @@ void proj_build(int then_run)
 {
     Project p;
     char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40];
-    long start;
+    long start, was, sum;
     int st, errors, warnings, made;
     hint_reset();               /* what was built may say otherwise now */
     session_save();             /* so a crash loses little */
@@ -490,6 +516,9 @@ void proj_build(int then_run)
         ed_message(1, "Can't go to %s.", p.dir);
         return;
     }
+    path_join(p.dir, "BUILD.LOG", other);
+    was = size_of(other);              /* (Free Pascal's -Fe adds to it: only what comes after is this build's) */
+    sum = head_sum(other, was);
     start = (long)time(NULL);
     st = plat_exec(p.build, log);
     if (old[0] && chdir(old)) {
@@ -499,9 +528,8 @@ void proj_build(int then_run)
     msgs_set("Build", p.dir, log);
     remove(log);
     /* Free Pascal writes its errors to BUILD.LOG itself (-Fe) */
-    path_join(p.dir, "BUILD.LOG", other);
     if (mtime_of(other) >= start - 2)
-        msgs_set(NULL, p.dir, other);
+        msgs_read(NULL, p.dir, other, was > 0 && head_sum(other, was) == sum ? was : 0);
     errors = msgs_count(M_ERROR);
     warnings = msgs_count(M_WARNING);
     if (p.output[0]) {
@@ -635,6 +663,12 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
         p++;
     if (*p == '|')
         return 0;
+    /* ld names the object first: MAIN.O:d:/weather/MAIN.C:10: first defined here */
+    for (p = s; *p && *p != ':' && *p != ' '; p++)
+        ;
+    if (*p == ':' && p - s > 2 && (!strncmp(p - 2, ".o", 2) || !strncmp(p - 2, ".O", 2))
+        && p[1] && p[1] != ' ' && !isdigit((unsigned char)p[1]))
+        s = p + 1;
     /* Turbo C: the kind first */
     if ((k = kind_at(s, &len)) >= 0 && s[len] == ' ') {
         p = s + len + 1;
@@ -700,6 +734,15 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
                 *text = q[len + 1] == ' ' ? q + len + 2 : q + len + 1;
                 return 1;
             }
+            /* the linker: no kind word, the place all the same */
+            if (!strncmp(q, "multiple definition of", 22) || !strncmp(q, "undefined reference to", 22)
+                || !strncmp(q, "first defined here", 18)) {
+                *kind = q[0] == 'f' ? M_NOTE : M_ERROR;
+                *lno = n;
+                *col = c;
+                *text = q;
+                return 1;
+            }
             /* G++ on a template: where it was used, after the error it caused */
             if (!strncmp(q, "required from", 13) || !strncmp(q, "required by", 11)) {
                 *kind = M_NOTE;
@@ -710,9 +753,12 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
             }
         }
     }
-    /* No place, but it says what happened. */
+    /* No place, but it says what happened. collect2's "ld returned 1 exit
+     * status" only says the link failed: the error is the line before. */
     file[0] = 0;
-    if (strstr(s, "undefined reference") || strstr(s, "error:") || strstr(s, "Error:") || strstr(s, "Error!")
+    if (strstr(s, "collect2") && strstr(s, "ld returned"))
+        ;
+    else if (strstr(s, "undefined reference") || strstr(s, "error:") || strstr(s, "Error:") || strstr(s, "Error!")
         || strstr(s, "fatal error") || (!strncmp(s, "make", 4) && strstr(s, "***")))
         *kind = M_ERROR;
     else if (strstr(s, "warning:") || strstr(s, "Warning:") || strstr(s, "Warning!"))
@@ -766,6 +812,7 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     m->shown = 0;
     m->hash = 0;
     m->gone = 0;
+    m->stale = 0;
     m->b = NULL;
 }
 
@@ -921,20 +968,41 @@ const Msg *msgs_at(const Buffer *b, int line)
     return best;
 }
 
+/* A file saved with changes since the build: what the build said about
+ * it may no longer be so (a missing ; marks the next line too, and that
+ * mark stays when the ; is put back). Its marks fade: drawn in their
+ * colour on the gutter's, not as a block; F7 and F8 still have them, and
+ * the bottom line says they are from before the save. The next build's
+ * messages are new. */
+void msgs_saved(Buffer *b)
+{
+    int i;
+    for (i = 0; i < nmsgs; i++)
+        if (msgs[i].b == b)
+            msgs[i].stale = 1;
+}
+
 void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
 {
     int i;
     memset(kinds, M_TEXT, rows);
     for (i = 0; i < nmsgs; i++) {
         const Msg *m = &msgs[i];
-        if (m->b == b && m->line >= top && m->line < top + rows && (m->kind == M_ERROR || m->kind == M_WARNING))
-            if (!msgs_seen_to(m))
-                kinds[m->line - top] = (unsigned char)worse(kinds[m->line - top], m->kind);
+        unsigned char *k;
+        if (m->b != b || m->line < top || m->line >= top + rows || (m->kind != M_ERROR && m->kind != M_WARNING) || msgs_seen_to(m))
+            continue;
+        k = &kinds[m->line - top];
+        if (!m->stale)               /* a fresh mark wins over a faded one */
+            *k = (unsigned char)worse(*k & M_STALE ? M_TEXT : *k, m->kind);
+        else if (*k == M_TEXT || *k & M_STALE)
+            *k = (unsigned char)(M_STALE | worse(*k & ~M_STALE, m->kind));
     }
 }
 
 /* Read a log into the messages. A title starts them again; NULL adds. */
-void msgs_set(const char *t, const char *dir, const char *log)
+/* The log's messages from byte `from` on (a log a build adds to: what
+ * this build said). */
+static void msgs_read(const char *t, const char *dir, const char *log, long from)
 {
     FILE *f = fopen(log, "r");
     static char line[MSG_MAX + 64], shown[MSG_MAX + 80];
@@ -950,8 +1018,10 @@ void msgs_set(const char *t, const char *dir, const char *log)
     }
     if (!f)
         return;
+    if (from > 0 && fseek(f, from, SEEK_SET))
+        rewind(f);
     while (fgets(line, sizeof line, f)) {
-        const char *text;
+        const char *text, *s2;
         int kind, lno, col;
         if (!strchr(line, '\n')) {     /* longer than DE keeps: the rest of the line let go, not made a message */
             int ch;
@@ -967,11 +1037,25 @@ void msgs_set(const char *t, const char *dir, const char *log)
             path_join(dir, file, full);
             plat_fullpath(full, file);
             msgs_add(shown, file, lno - 1, col, kind);
+            /* "...: multiple definition of `mean'; MAIN.O:MAIN.C:10: first
+             * defined here": the other place, as a note to go to */
+            if (kind == M_ERROR && (s2 = strstr(text, "; ")) != NULL
+                && msg_parse(s2 + 2, &kind, file, sizeof file, &lno, &col, &text) && kind == M_NOTE) {
+                snprintf(shown, sizeof shown, "%s(%d): %s", base_name(file), lno, text);
+                path_join(dir, file, full);
+                plat_fullpath(full, file);
+                msgs_add(shown, file, lno - 1, col, M_NOTE);
+            }
         } else
             msgs_add(line, NULL, 0, 0, kind);
     }
     fclose(f);
     attach_all();
+}
+
+void msgs_set(const char *t, const char *dir, const char *log)
+{
+    msgs_read(t, dir, log, 0);
 }
 
 static void go_to(int i)
@@ -1061,6 +1145,22 @@ static void list_item(int i, char *tag, char *text, int size, int *role)
     snprintf(text, size, "%s", m->text);
 }
 
+/* Up and Down pass over what only shows a line: GCC's quoted source line
+ * and the ^ under it (they say nowhere; the message above them does). */
+static int list_skip(int i)
+{
+    const char *s = msgs[i].text;
+    if (msgs[i].path || msgs[i].kind != M_TEXT)
+        return 0;
+    while (*s == ' ')
+        s++;
+    while (isdigit((unsigned char)*s))
+        s++;
+    while (*s == ' ')
+        s++;
+    return *s == '|';
+}
+
 static const char *list_info(int i)
 {
     return msgs[i].text;
@@ -1071,6 +1171,7 @@ void msgs_list(void)
     char t[200];
     int sel = curmsg, i, e = msgs_count(M_ERROR), w = msgs_count(M_WARNING), found = msgs_count(M_FOUND);
     Pick p;
+    memset(&p, 0, sizeof p);
     if (!nmsgs) {
         ed_message(1, "No messages: F9 builds, Ctrl-Shift-F finds in files.");
         return;
@@ -1090,6 +1191,7 @@ void msgs_list(void)
     p.item = list_item;
     p.info = list_info;
     p.filter = 0;
+    p.skip = list_skip;
     i = pick_run(&p, sel < 0 ? 0 : sel);
     if (i >= 0) {
         if (msgs[i].path)
@@ -1208,8 +1310,8 @@ static void walk(const char *dir, const char *shown, int depth)
         else
             snprintf(s, sizeof s, "%s", e->d_name);
         if (is_dir(p)) {
-            if (depth < 4 && !(depth == 0 && eq_nocase(e->d_name, "LIBS")))
-                walk(p, s, depth + 1);      /* not the libraries a project keeps in LIBS */
+            if (depth < 4 && !(depth == 0 && eq_nocase(e->d_name, "LIBS")) && !eq_nocase(e->d_name, "OBJ"))
+                walk(p, s, depth + 1);      /* not the libraries a project keeps in LIBS, nor a build's objects (OBJ) */
         } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID $$$ ")
                    && !eq_nocase(e->d_name, "BUILD.LOG") && !eq_nocase(e->d_name, "DE.SES") && !eq_nocase(e->d_name, "DE.GDB")
                    && !eq_nocase(e->d_name, "DE-BP.GDB") && e->d_name[strlen(e->d_name) - 1] != '~'

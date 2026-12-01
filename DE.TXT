@@ -228,7 +228,8 @@ in batch files, :LABEL. A name F12 can't find, it looks up in the
 reference.
 
 Find in files looks through the project's folder and the folders in
-it, but not LIBS (the project's libraries), nor BUILD.LOG, DE.SES,
+it, but not LIBS (the project's libraries), nor OBJ (a build's
+objects), nor BUILD.LOG, DE.SES,
 DE.GDB, DE-BP.GDB, recovery copies, programs and objects, and reads the
 files open in DE as they are, saved or not.
 
@@ -256,7 +257,20 @@ and Left scroll it. On the status line it comes without its
 FILE(LINE). When you change the line a message is on, its mark goes and
 F8 passes it: it is taken as seen to; Ctrl-Z back to the line as it was
 brings the mark back, a deleted line's too. A message moves with its
-line's text, Enter at the line's start too.
+line's text, Enter at the line's start too. When you save a file
+after changing it, the marks the build left in it fade (the number in
+the mark's colour, not a block): an error on one line can mark the next
+too, and that mark stays when the first is fixed. F7 and F8 still have
+them, the status line says "(before your last save)", and the next
+build's are new. A message too long for the status line ends in
+"... F7 shows it all".
+
+Up and Down in F7's list pass over the lines GCC quotes from your file
+and the ^ under them. The linker's messages go to their lines too:
+"multiple definition of", with a note for where it was first defined,
+and "undefined reference to"; collect2's "ld returned 1 exit status"
+only says the link failed, and is not counted as an error. A build
+that adds to BUILD.LOG (Free Pascal's -Fe) is listed for what it added.
 
 A program that crashes leaves DJGPP's report on its screen (Alt-F5).
 DE reads the report with DJGPP's SYMIFY and goes to the line it names
@@ -273,7 +287,10 @@ skipped too; errors and warnings never are.
 
 Project > Debug runs the project's debugger, building first if a
 source is newer than the program: the debug command in project.ini,
-GDB MAIN.EXE for DOSDev's C projects.
+GDB MAIN.EXE for DOSDev's C projects. GDB starts under a line saying
+that if the program stops in a graphics mode, GDB's text is hard to
+read there: set the breakpoint before the program sets its mode, or
+after it goes back to text.
 
 Breakpoints: F5 (Project > Toggle breakpoint) sets one on the cursor's
 line, a red square in the gutter, or takes it away. When the debug
@@ -519,7 +536,7 @@ Save as (or give on the command line) is found in its folder so:
   Not at all, longer than 8.3         As you typed it: long_name.c.
 
 Save as asks before it replaces a file ("ALPHA.C exists. Replace
-it?"), and writes nothing else. It asks whenever the folder has the
+it?", No lit: Enter replaces nothing), and writes nothing else. It asks whenever the folder has the
 name in any case, or DOS opens the name as typed: a short name such as
 LONGFI~1.C for a long one, or longfilename.c where DOS has no long
 names and takes it as LONGFILE.C. The question names the file as the
@@ -545,10 +562,14 @@ last line ends with a line break, and a DOS end-of-file mark (Ctrl-Z)
 if it had one. A new file gets the line endings of the files beside
 it (or of the file you were in, for Ctrl-N, which also takes its
 language: a new file in a C project is C at once); with none to go by,
-DOS line endings. A save writes NAME.$$$
-first, then renames it, so a save that fails never leaves half a
-file; if the rename itself fails, DE says so, and the text is safe in
-the .$$$ file.
+DOS line endings. A save writes the whole text to NAME.$$$ first, then
+writes the file itself, in place, by the name it was opened by, and
+deletes the .$$$. It never deletes a file to put another in its place,
+so a file made on Linux while DE was open (which DOS may not see yet)
+can't be lost by a save. Started by DOSDev, DE also has DOSBox-X
+read the folder again (its RESCAN) before it opens or saves a file, so
+it sees such a file, and a twin. If writing the file fails, DE says so, and
+the text is whole in the .$$$ file.
 
 Options and colours
 -------------------

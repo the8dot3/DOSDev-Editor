@@ -809,6 +809,7 @@ void sym_list(void)
     char t[DE_PATH + 40];
     Pick p;
     int i, sel = 0;
+    memset(&p, 0, sizeof p);
     nsyms = sym_scan(b->lang, b->ln, b->n, syms, MAXSYMS);
     if (!nsyms) {
         ed_message(1, "No functions, labels or headings were found in %s.", b->path[0] ? base_name(b->path) : "this file");
@@ -1162,6 +1163,7 @@ void sym_definition(void)
     if (ndefs > 1) {
         Pick k;
         char t[80];
+        memset(&k, 0, sizeof k);
         snprintf(t, sizeof t, "%s is defined in %d places", w, ndefs);
         k.title = t;
         k.keys = " Enter Go to it   Esc Close ";

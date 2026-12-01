@@ -20,7 +20,8 @@
 extern int t_keys[], t_nkeys, t_kpos, t_shift, t_rows, t_cols, t_crow, t_ccol, t_cursor, t_extra;
 extern unsigned short t_screen[], t_snap[];
 extern int t_snapped, t_batch, t_shows, t_repeat, t_execs, t_user_screens;
-extern char t_last_exec[];
+extern char t_last_exec[], t_exec_said[];
+extern int t_rescans;
 extern int t_pal_calls, t_pal_set, t_pal_restores;
 extern unsigned char t_pal[48];
 extern int de_fail_alloc;
@@ -1671,7 +1672,7 @@ static void test_cpp_build(void)
           "required by substitution of 'template<long unsigned int __i, class _Tp> using __tuple_element_t = typename std::tuple_element::type'"));
     CHECK("g++ 12: a note", parsed("TUP.CPP:8:33: note: declared here", M_NOTE, "TUP.CPP", 8, 33, "declared here"));
     CHECK("g++ 12: the linker", parsed("/tmp/ccAnPCIo.o:LNK.CPP:(.text+0x7): undefined reference to `foo()'", M_ERROR, NULL, 0, 0, NULL)
-          && parsed("collect2: error: ld returned 1 exit status", M_ERROR, NULL, 0, 0, NULL));
+          && parsed("collect2: error: ld returned 1 exit status", M_TEXT, NULL, 0, 0, NULL));   /* (0.10.2: not the error) */
     /* g++ 9.3, DJGPP's own, as it printed these inside DOS (test/gpp93-real.txt) */
     CHECK("g++ 9 (real): required from here", parsed("BAD.CPP:8:20:   required from here", M_NOTE, "BAD.CPP", 8, 20, "required from here"));
     CHECK("g++ 9 (real): a note in DJGPP's <vector>", parsed("c:/djgpp/include/cxx/9/bits/stl_vector.h:1184:7: note:   conversion of argument 1 would be ill-formed:",
@@ -1741,7 +1742,7 @@ static void test_cpp_build(void)
         run();
         CHECK("...Shift-F8 goes back the same way", files[cur]->cy == 2 && files[cur]->cx == 46);
         keys(2, DK_F7, DK_HOME);          /* line 7 of the list: the first note in stl_vector.h */
-        keys(6, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);
+        keys(4, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN);   /* (Down passes over the quoted line and its ^) */
         run();
         for (k = 0, ok = 0; k < t_rows; k++) {
             int c = (int)(strstr(snap_row(k), "stl_vector.h(1184)") ? strstr(snap_row(k), "stl_vector.h(1184)") - snap_row(k) : -1);
@@ -1752,7 +1753,7 @@ static void test_cpp_build(void)
         /* (where the header would be depends on the folder the tests run in,
          * so what is checked is where F8 goes next: on from that note) */
         keys(2, DK_F7, DK_HOME);
-            keys(7, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
+            keys(5, DK_DOWN, DK_DOWN, DK_DOWN, DK_DOWN, DK_ENTER);
         keys(1, DK_F8);
         run();
         CHECK("...and Enter still goes to one: F8 then goes on from it, to BAD.CPP 7:17", strstr(files[cur]->path, "BAD.CPP")
@@ -3231,6 +3232,8 @@ static void test_marks(void)
     run();
     CHECK("no breakpoints: Debug as before, and no DE.GDB left", !strcmp(t_last_exec, "GDB MAIN.EXE")
           && access(path("MPROJ/DE.GDB"), F_OK) != 0);
+    CHECK("7 (0.10.2): GDB starts under a line saying its text is hard to read if the program stops in graphics",
+          strstr(t_exec_said, "GDB") && strstr(t_exec_said, "graphics"));
     write_file("MPROJ/project.ini", "[project]\nname = Marks\nbuild_on = dos\nbuild = true\noutput = MAIN.EXE\ndebug = WD MAIN.EXE\n", -1);
     keys(1, DK_F5);
     run();
@@ -3238,6 +3241,7 @@ static void test_marks(void)
     run();
     CHECK("another debugger: the command as it is, and DE says breakpoints are GDB's", !strcmp(t_last_exec, "WD MAIN.EXE")
           && strstr(row_text(24), "GDB"));
+    CHECK("...and no line about GDB above it", t_exec_said[0] == 0);
     /* the session keeps them, closed files too */
     session_find(path("MPROJ/MAIN.C"));
     keys(1, KM_CTRL | 'W');
@@ -5932,6 +5936,280 @@ static void test_fix2_outside_frame(void)
     free(old);
 }
 
+/* ---- 0.10.2: from the second round of walk-throughs ------------------------ */
+
+/* 1 (expert N1): a save writes into the file by the name it was read from;
+ * it never removes a name and renames onto it. Here another name for the
+ * same file (a hard link) stands for DOSBox-X giving, for one name, a file
+ * other than the one its listing shows: the save must reach the file
+ * itself, and leave every other directory entry alone. */
+static void test_save_in_place(void)
+{
+    struct stat a, b;
+    puts("0.10.2: a save writes in place, after a whole copy in NAME.$$$");
+    mkdir(path("SP"), 0777);
+    write_file("SP/A.C", "old\n", -1);
+    remove(path("SP/LINK.C"));
+    if (link(path("SP/A.C"), path("SP/LINK.C")))
+        return;
+    stat(path("SP/A.C"), &a);
+    fresh();
+    ed_open(path("SP/A.C"), 0);
+    type("new ");
+    key(DK_F2);
+    run();
+    stat(path("SP/A.C"), &b);
+    CHECK("the file itself is written (same file: its other name sees the new text)", file_is("SP/LINK.C", "new old\n", -1) && a.st_ino == b.st_ino);
+    CHECK("...the temporary copy is gone, and the status line says saved", !exists_f("SP/A.$$$") && strstr(row_text(24), "Saved A.C"));
+    /* a symbolic link stays a link: nothing removed, nothing renamed */
+    write_file("SP/REAL.C", "r\n", -1);
+    remove(path("SP/SYM.C"));
+    if (symlink("REAL.C", path("SP/SYM.C")))
+        return;
+    fresh();
+    ed_open(path("SP/SYM.C"), 0);
+    type("x");
+    key(DK_F2);
+    run();
+    CHECK("...a name that is a link stays a link, its file written", lstat(path("SP/SYM.C"), &b) == 0 && S_ISLNK(b.st_mode) && file_is("SP/REAL.C", "xr\n", -1));
+    /* the file can't be written: the text is safe in NAME.$$$, the file as it was */
+    write_file("SP/RO.C", "ro\n", -1);
+    fresh();
+    ed_open(path("SP/RO.C"), 0);
+    type("y");
+    remove(path("SP/RO.C"));
+    mkdir(path("SP/RO.C"), 0777);      /* (a folder by its name: can't be opened for writing, even by root) */
+    keys(2, DK_F2, 'k');               /* (changed on disk: Keep mine) */
+    run();
+    CHECK("...a file that can't be written: the text is whole in RO.$$$, and the status line says so",
+          file_is("SP/RO.$$$", "yro\n", -1) && strstr(row_text(24), ".$$$"));
+    rmdir(path("SP/RO.C"));
+    /* In DOSDev, DOSBox-X's listing of a folder can be older than the
+     * folder: DE has it read again (RESCAN) before it opens or saves. */
+    t_rescans = 0;
+    setenv("DOSDEV_BACK", "1", 1);
+    fresh();
+    t_ms += 5000;
+    ed_open(path("SP/A.C"), 0);
+    CHECK("from DOSDev: the drive read again before a file is opened", t_rescans == 1);
+    type("z");
+    t_ms += 5000;
+    key(DK_F2);
+    run();
+    CHECK("...and before a save", t_rescans == 2);
+    key(DK_F2);
+    run();
+    CHECK("...but not twice within a second (a session's files, Save all)", t_rescans == 2);
+    unsetenv("DOSDEV_BACK");
+    t_ms += 5000;
+    key(DK_F2);
+    run();
+    CHECK("...not outside DOSDev (real DOS has no such cache)", t_rescans == 2);
+}
+
+/* 5 (expert 7): Save as onto a name there: No is lit; Enter writes nothing. */
+static void test_replace_no_first(void)
+{
+    puts("0.10.2: Save as's Replace question has No first");
+    write_file("SP/MAIN.C", "mine\n", -1);
+    fresh();
+    type("other");
+    keys(2, KM_ALT | 'F', 'a');
+    type(path("SP/MAIN.C"));
+    keys(2, DK_ENTER, DK_ENTER);
+    run();
+    CHECK("Enter on \"MAIN.C exists. Replace it?\" writes nothing", file_is("SP/MAIN.C", "mine\n", -1));
+    fresh();
+    type("other");
+    keys(2, KM_ALT | 'F', 'a');
+    type(path("SP/MAIN.C"));
+    keys(2, DK_ENTER, 'y');
+    run();
+    CHECK("...Y replaces it", file_is("SP/MAIN.C", "other\r\n", -1) || file_is("SP/MAIN.C", "other\n", -1));
+}
+
+/* 3 (beginner 1, 2; expert 5): the linker's lines carry FILE:LINE (with
+ * DOS's drive, or after the object's name); collect2's line is not the
+ * error; Up and Down in the list pass over quoted source lines. */
+static void test_linker_lines(void)
+{
+    char *a[4], opt[700], main_c[700], log[1600], lines[400];
+    int i;
+    puts("0.10.2: the linker's messages go to their lines; the list's Down skips quoted lines");
+    mkdir(path("LK"), 0777);
+    lines[0] = 0;
+    for (i = 1; i <= 40; i++)
+        snprintf(lines + strlen(lines), sizeof lines - strlen(lines), "l%d\n", i);
+    write_file("LK/MAIN.C", lines, -1);
+    write_file("LK/STATS.C", lines, -1);
+    snprintf(log, sizeof log, "ld: STATS.O: in function `mean':\n"
+             "%s:30: multiple definition of `mean'; MAIN.O:%s:10: first defined here\n"
+             "collect2.exe: error: ld returned 1 exit status\n", path("LK/STATS.C"), path("LK/MAIN.C"));
+    write_file("LK/BUILD.LOG", log, -1);
+    snprintf(main_c, sizeof main_c, "%s", path("LK/MAIN.C"));
+    snprintf(opt, sizeof opt, "/LOG:%s", path("LK/BUILD.LOG"));
+    a[0] = "DE";
+    a[1] = main_c;
+    a[2] = opt;
+    fresh();
+    ed_open_args(3, a);
+    run();
+    CHECK("multiple definition: one error (collect2's line is not one), and a note for where it was first defined",
+          msgs_count(M_ERROR) == 1 && msgs_count(M_NOTE) == 1);
+    keys(2, DK_F7, DK_ENTER);
+    run();
+    CHECK("...Enter in the list on it goes to STATS.C, line 30", !strcmp(base_name(files[cur]->path), "STATS.C") && files[cur]->cy == 29);
+    write_file("LK/BUILD.LOG", "ld: MAIN.O: in function `main':\nMAIN.C:18: undefined reference to `show'\n"
+               "collect2.exe: error: ld returned 1 exit status\n", -1);
+    fresh();
+    ed_open_args(3, a);
+    run();
+    keys(2, DK_F7, DK_ENTER);
+    run();
+    CHECK("undefined reference: the error, and Enter goes to MAIN.C, line 18", msgs_count(M_ERROR) == 1
+          && !strcmp(base_name(files[cur]->path), "MAIN.C") && files[cur]->cy == 17);
+    snprintf(log, sizeof log, "MAIN.O:%s:12: multiple definition of `x'\n", path("LK/MAIN.C"));
+    write_file("LK/BUILD.LOG", log, -1);
+    fresh();
+    ed_open_args(3, a);
+    run();
+    keys(2, DK_F7, DK_ENTER);
+    run();
+    CHECK("...the object's name before the place is passed over", files[cur]->cy == 11);
+    write_file("LK/BUILD.LOG", "MAIN.C:2:1: error: two\n    2 | l2\n      | ^\nMAIN.C:4:1: error: four\n    4 | l4\n      | ^~\n"
+               "MAIN.C:6:1: error: six\n", -1);
+    fresh();
+    ed_open_args(3, a);
+    run();
+    keys(4, DK_F7, DK_HOME, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("Down from the first error goes to the next one, over its quoted line and caret", files[cur]->cy == 3);
+    keys(5, DK_F7, DK_END, DK_UP, DK_UP, DK_ENTER);
+    run();
+    CHECK("...Up twice from the last goes to the first", files[cur]->cy == 1);
+}
+
+/* 6 (expert N3): a build that adds to BUILD.LOG (Free Pascal's -Fe): DE
+ * lists this build's messages only. */
+static void test_log_appended(void)
+{
+    puts("0.10.2: a BUILD.LOG the build adds to: only this build's messages");
+    mkdir(path("PL"), 0777);
+    write_file("PL/project.ini", "[project]\nname = pl\nbuild_on = dos\nbuild = sh -c 'echo \"MAIN.PAS(3,1) Error: new one\" >> BUILD.LOG; exit 1'\n", -1);
+    write_file("PL/MAIN.PAS", "a\nb\nc\nd\n", -1);
+    write_file("PL/BUILD.LOG", "MAIN.PAS(1,1) Error: old one\nMAIN.PAS(2,1) Error: old two\n", -1);
+    set_mtime("PL/BUILD.LOG", 1000000000L);
+    fresh();
+    ed_open(path("PL/MAIN.PAS"), 0);
+    keys(2, DK_F9, DK_ESC);
+    run();
+    CHECK("the build added one error to two old ones: one error listed, line 3's", msgs_count(M_ERROR) == 1 && msgs_at(files[cur], 2) && !msgs_at(files[cur], 0));
+    write_file("PL/project.ini", "[project]\nname = pl\nbuild_on = dos\nbuild = sh -c 'echo \"MAIN.PAS(4,1) Error: anew\" > BUILD.LOG; exit 1'\n", -1);
+    fresh();
+    ed_open(path("PL/MAIN.PAS"), 0);
+    keys(2, DK_F9, DK_ESC);
+    run();
+    CHECK("...a build that writes it afresh: its message", msgs_count(M_ERROR) == 1 && msgs_at(files[cur], 3));
+}
+
+/* 8 (beginner 5): the entries a beginner meets first each show a line of use. */
+static void test_ref_examples(void)
+{
+    static const char *const first[] = { "printf", "scanf", "fgets", "getch", "kbhit", "rand", "strlen", "strcmp", NULL };
+    int i, bad = 0;
+    const Ref *r;
+    puts("0.10.2: the reference's first entries have an example");
+    for (i = 0; first[i]; i++) {
+        r = ref_find(L_C, first[i], (int)strlen(first[i]));
+        if (!r || !strstr(r->desc, "Example: ")) {
+            printf("        %s: no example\n", first[i]);
+            bad++;
+        }
+    }
+    CHECK("printf, scanf, fgets, getch, kbhit, rand, strlen, strcmp: each with an example", bad == 0);
+    r = ref_find(L_C, "scanf", 5);
+    CHECK("...scanf's shows the & (scanf(\"%d\", &n))", r && strstr(r->desc, "scanf(\"%d\", &n);"));
+}
+
+/* 4 (beginner 12, 13): a build's marks fade once their file is saved with
+ * changes (they may be about a line that was only wrong because of
+ * another); the next build clears them. A message too long for the bottom
+ * line says F7 shows it whole. */
+static void test_marks_fade(void)
+{
+    char *a[4], opt[700], main_c[700], log[600];
+    unsigned char k[8];
+    int i;
+    puts("0.10.2: marks fade when their file is saved after a change; the bottom line's long message");
+    mkdir(path("MF"), 0777);
+    write_file("MF/MAIN.C", "a\nb\nc\nd\ne\n", -1);
+    write_file("MF/BUILD.LOG", "MAIN.C:2:1: error: expected ';' before 'c'\nMAIN.C:3:1: error: 'c' undeclared\n", -1);
+    snprintf(main_c, sizeof main_c, "%s", path("MF/MAIN.C"));
+    snprintf(opt, sizeof opt, "/LOG:%s", path("MF/BUILD.LOG"));
+    a[0] = "DE";
+    a[1] = "+2:1";
+    a[2] = main_c;
+    a[3] = opt;
+    fresh();
+    ed_open_args(4, a);
+    run();
+    msgs_marks(files[cur], 0, 5, k);
+    CHECK("two errors marked as the build said", k[1] == M_ERROR && k[2] == M_ERROR);
+    keys(2, DK_END, ';');
+    run();
+    msgs_marks(files[cur], 0, 5, k);
+    CHECK("...line 2 fixed: its mark goes, line 3's stays", k[1] == M_TEXT && k[2] == M_ERROR);
+    key(DK_F2);
+    run();
+    msgs_marks(files[cur], 0, 5, k);
+    CHECK("...saved: line 3's mark fades (the build was before the change)", k[2] == (M_STALE | M_ERROR));
+    keys(1, DK_DOWN);
+    run();
+    CHECK("...on its line the bottom line says it is from before the save", strstr(row_text(24), "before your last save") != NULL);
+    {
+        int c = 0;
+        for (i = 0; i < 4; i++)
+            if ((t_screen[4 * t_cols + i] >> 8) == attr[A_MARKERR])
+                c++;
+        CHECK("...and its number is no longer drawn in the error colour", c == 0);
+    }
+    keys(2, KM_CTRL | DK_HOME, DK_F8);
+    run();
+    CHECK("...F8 still goes to it", files[cur]->cy == 2);
+    fresh();
+    ed_open_args(4, a);
+    run();
+    msgs_marks(files[cur], 0, 5, k);
+    CHECK("...the next build's messages are new marks", k[1] == M_ERROR && k[2] == M_ERROR);
+    snprintf(log, sizeof log, "MAIN.C:4:1: warning: format '%%d' expects argument of type 'int *', but argument 2 has type 'int' and that is the part that matters here [-Wformat=]\n");
+    write_file("MF/BUILD.LOG", log, -1);
+    a[1] = "+4:1";
+    fresh();
+    ed_open_args(4, a);
+    run();
+    CHECK("a message longer than the bottom line: it says F7 shows it whole", strstr(row_text(24), "F7 shows it all") != NULL);
+}
+
+/* 2 (DOSDev 0.21.2's incremental BUILD.BAT): its objects, in OBJ, are not
+ * the project's text: Find in files leaves them out. */
+static void test_obj_left_out(void)
+{
+    puts("0.10.2: OBJ (the incremental build's objects) left out of Find in files");
+    mkdir(path("OB"), 0777);
+    mkdir(path("OB/OBJ"), 0777);
+    write_file("OB/project.ini", "[project]\nname = ob\n", -1);
+    write_file("OB/MAIN.C", "int needle_two;\n", -1);
+    write_file("OB/OBJ/MAIN.D", "OBJ/MAIN.O: MAIN.C needle_two.h\n", -1);
+    write_file("OB/OBJ/NOTES.TXT", "needle_two\n", -1);
+    fresh();
+    ed_open(path("OB/MAIN.C"), 0);
+    keys(1, KM_CTRL | KM_SHIFT | 'F');
+    type("needle_two\n");
+    run();
+    CHECK("found in MAIN.C only, nothing in OBJ", msgs_count(M_FOUND) == 1);
+    msgs_clear(NULL);
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -6012,6 +6290,13 @@ int main(int argc, char **argv)
     test_fix2_open();
     test_fix2_messages();
     test_fix2_outside_frame();
+    test_save_in_place();
+    test_replace_no_first();
+    test_linker_lines();
+    test_log_appended();
+    test_ref_examples();
+    test_marks_fade();
+    test_obj_left_out();
     test_new_files_follow();
     test_fast_drag();
     test_focus_marks();

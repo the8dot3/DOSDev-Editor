@@ -27,10 +27,22 @@ int t_tick_row = -1, t_tick_col;
 char t_tick_seen[16];
 
 /* Commands run in the Linux shell here: the tests give shell commands. */
+int t_rescans;
+void plat_rescan(int letter) { (void)letter; t_rescans++; }
+
+char t_exec_said[200];                 /* the line the last run without a log was shown under */
+static char said_next[200];
+
+void plat_exec_say(const char *line) { snprintf(said_next, sizeof said_next, "%s", line); }
+
 int plat_exec(const char *cmd, const char *log)
 {
     char c[1400];
     int st;
+    if (!log) {
+        snprintf(t_exec_said, sizeof t_exec_said, "%s", said_next);
+        said_next[0] = 0;
+    }
     snprintf(t_last_exec, sizeof t_last_exec, "%s", cmd);
     t_execs++;
     t_tick_seen[0] = 0;
