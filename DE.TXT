@@ -282,10 +282,12 @@ While a build runs, its box counts the seconds it has taken.
 
 DOSDev's BUILD.BAT from 0.21.2 builds only what changed (DJGPP's make,
 objects in OBJ) and says what it did: DE shows it on the status line
-("Built 1 of 9 files", "Nothing to do: MAIN.EXE is up to date.", or
-"Rebuilt all"), takes its word for whether the build went well (a
-build with nothing to do is a good one), and Shift-F9 has it build
-everything (BUILD ALL). A BUILD.BAT of before, which builds everything
+("Built MAIN.EXE, compiled 1 of 9 files", "MAIN.EXE is up to date,
+nothing to compile (9 files)", "Rebuilt all: built MAIN.EXE, compiled 9
+of 9 files"), takes its word for whether the build went well (a build
+with nothing to do is a good one; make's own "*** Error 1" line is not
+counted as one more error), and Shift-F9 has it build everything
+(BUILD ALL). A BUILD.BAT of before, which builds everything
 each time, is built as it always was, and Shift-F9 says F9 is a full
 build. The programs DE runs see DOSDEV_BACK empty: they come back to
 DE, not to DOSDev.

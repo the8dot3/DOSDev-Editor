@@ -513,12 +513,14 @@ void proj_debug(void)
  * Its exit code is not to be trusted under COMMAND.COM (system() gives 0
  * when make failed): the lines it prints say how it went. A BUILD.BAT
  * without the marker is built as before (the program's time says). */
-#define BB_MARKER  "dosdev-build: 2"            /* in a line of BUILD.BAT (a REM) */
+#define BB_MARKER  "REM dosdev-build: 2"        /* a line of BUILD.BAT, in its first BB_LINES */
+#define BB_LINES   5
 #define BB_ALL     " ALL"                       /* added to the build command: build everything */
-#define BB_PREFIX  "dosdev-build: "             /* its own lines start so */
-#define BB_OK      "ok"                         /* ... the last one: how it went */
-#define BB_FAILED  "failed"
-#define BB_NOTHING "nothing to do"              /* ... before it: what it did */
+#define BB_PREFIX  "dosdev-build: "             /* its last line starts so, then: */
+#define BB_OK      "ok, "                       /* ... what it did ("built MAIN.EXE, compiled 1 of 9
+                                                 * files", "MAIN.EXE is up to date, nothing to
+                                                 * compile (9 files)"), shown as it is */
+#define BB_FAILED  "failed"                     /* ... or this */
 
 /* Is the project's build an incremental BUILD.BAT (the marker in it)? */
 static int incremental(const Project *p)
@@ -526,7 +528,7 @@ static int incremental(const Project *p)
     char bat[DE_PATH], line[200];
     const char *s;
     FILE *f;
-    int yes = 0;
+    int yes = 0, n;
     for (s = p->build; *s && !(toupper((unsigned char)s[0]) == 'B' && toupper((unsigned char)s[1]) == 'U'
                                && toupper((unsigned char)s[2]) == 'I' && toupper((unsigned char)s[3]) == 'L'
                                && toupper((unsigned char)s[4]) == 'D'); s++)
@@ -536,14 +538,14 @@ static int incremental(const Project *p)
     path_join(p->dir, "BUILD.BAT", bat);
     if (!(f = fopen(bat, "r")))
         return 0;
-    while (!yes && fgets(line, sizeof line, f))
+    for (n = 0; !yes && n < BB_LINES && fgets(line, sizeof line, f); n++)
         yes = strstr(line, BB_MARKER) != NULL;
     fclose(f);
     return yes;
 }
 
-/* Its lines in a build's log: 1 ok, 2 failed, 0 none; what it did (the
- * last other line of its own) in did, with a capital. */
+/* Its last line in a build's log: 1 ok, 2 failed, 0 none; what it did in
+ * did, as it says it. */
 static int bb_said(const char *log, char *did, int size)
 {
     char line[300];
@@ -558,20 +560,22 @@ static int bb_said(const char *log, char *did, int size)
             continue;
         s += strlen(BB_PREFIX);
         s[strcspn(s, "\r\n")] = 0;
-        if (!strcmp(s, BB_OK))
+        did[0] = 0;
+        if (!strncmp(s, BB_OK, strlen(BB_OK))) {
             how = 1;
-        else if (!strcmp(s, BB_FAILED))
+            snprintf(did, size, "%s", s + strlen(BB_OK));
+        } else if (!strcmp(s, BB_FAILED))
             how = 2;
-        else if (*s) {
-            snprintf(did, size, "%s", s);
-            did[0] = (char)toupper((unsigned char)did[0]);
-        }
+        else
+            how = 0;
     }
     fclose(f);
     return how;
 }
 
 static void build_with(int then_run, int all);
+
+static int msgs_make_lines(void);
 
 void proj_build(int then_run) { build_with(then_run, 0); }
 
@@ -644,6 +648,7 @@ static void build_with(int then_run, int all)
     errors = msgs_count(M_ERROR);
     warnings = msgs_count(M_WARNING);
     if (bb) {                           /* the incremental BUILD.BAT's own word */
+        errors -= msgs_make_lines();    /* (make's "*** Error 1" after a compiler's error: not one more) */
         path_join(p.dir, p.output, t);
         made = bb == 1 && (!p.output[0] || mtime_of(t) >= 0);
         if (bb == 2 && !errors) {
@@ -673,12 +678,13 @@ static void build_with(int then_run, int all)
         return;
     }
     built_well(p.dir);                  /* (only now: a failed build leaves the next Ctrl-F9 building) */
-    if (bb && eq_nocase(did, BB_NOTHING) && !warnings)
-        ed_message(0, "Nothing to do: %s is up to date.", p.output[0] ? p.output : "the program");
-    else if (bb && did[0] && warnings)
-        ed_message(0, "%s, with %d warning%s: F7 lists them, F8 goes to each.", did, warnings, warnings == 1 ? "" : "s");
+    if (bb && did[0] && !all)
+        did[0] = (char)toupper((unsigned char)did[0]);
+    if (bb && did[0] && warnings)
+        ed_message(0, "%s%s, with %d warning%s: F7 lists them, F8 goes to each.", all ? "Rebuilt all: " : "", did,
+                   warnings, warnings == 1 ? "" : "s");
     else if (bb && did[0])
-        ed_message(0, "%s: no errors, no warnings.", did);
+        ed_message(0, "%s%s.", all ? "Rebuilt all: " : "", did);
     else if (warnings)
         ed_message(0, "Built%s%s, with %d warning%s: F7 lists them, F8 goes to each.", p.output[0] ? " " : "",
                    p.output, warnings, warnings == 1 ? "" : "s");
@@ -899,6 +905,19 @@ static int nmsgs, curmsg = -1, dropped;
 static char title[100];
 static char msgdir[DE_PATH];       /* the project the build ran in: F8 keeps to it */
 static int msgdeep;                /* ... and the folders in it: it has a project.ini */
+
+/* make's own "make: *** [OBJ/MAIN.O] Error 1" lines, made text: they
+ * follow the compiler's error, they are not one more. How many. */
+static int msgs_make_lines(void)
+{
+    int i, n = 0;
+    for (i = 0; i < nmsgs; i++)
+        if (msgs[i].kind == M_ERROR && !msgs[i].path && !strncmp(msgs[i].text, "make", 4) && strstr(msgs[i].text, "***")) {
+            msgs[i].kind = M_TEXT;
+            n++;
+        }
+    return n;
+}
 
 void msgs_clear(const char *t)
 {

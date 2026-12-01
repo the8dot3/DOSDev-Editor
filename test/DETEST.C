@@ -6235,11 +6235,11 @@ static void test_incremental_build(void)
     puts("0.10.2: the incremental BUILD.BAT: nothing to do, which build ran, Rebuild all");
     mkdir(path("IB"), 0777);
     write_file("IB/project.ini", "[project]\nname = ib\nbuild_on = dos\nbuild = sh BUILD.BAT\noutput = MAIN.EXE\nrun = true\n", -1);
-    write_file("IB/BUILD.BAT", "# REM dosdev-build: 2\n"
-               "if [ \"$1\" = ALL ]; then echo gcc -c MAIN.C; touch MAIN.EXE; echo 'dosdev-build: rebuilt all'; echo 'dosdev-build: ok'; exit 0; fi\n"
-               "if [ -f NOTHING ]; then echo 'dosdev-build: nothing to do'; echo 'dosdev-build: ok'; exit 0; fi\n"
-               "if [ -f FAIL ]; then echo 'dosdev-build: failed'; exit 0; fi\n"
-               "touch MAIN.EXE; echo 'dosdev-build: built 1 of 9 files'; echo 'dosdev-build: ok'; exit 0\n", -1);
+    write_file("IB/BUILD.BAT", "# @ECHO OFF (as BUILD-CONTRACT's, its last lines)\nREM dosdev-build: 2\n"
+               "if [ \"$1\" = ALL ]; then echo gcc -c MAIN.C; touch MAIN.EXE; echo 'dosdev-build: ok, built MAIN.EXE, compiled 9 of 9 files'; exit 0; fi\n"
+               "if [ -f NOTHING ]; then echo 'dosdev-build: ok, MAIN.EXE is up to date, nothing to compile (9 files)'; exit 0; fi\n"
+               "if [ -f FAIL ]; then echo 'make: *** [OBJ/MAIN.O] Error 1'; echo 'dosdev-build: failed'; exit 0; fi\n"
+               "touch MAIN.EXE; echo 'dosdev-build: ok, built MAIN.EXE, compiled 1 of 9 files'; exit 0\n", -1);
     write_file("IB/MAIN.C", "int main(void) { return 0; }\n", -1);
     write_file("IB/MAIN.EXE", "MZ", -1);
     write_file("IB/NOTHING", "", -1);
@@ -6249,24 +6249,33 @@ static void test_incremental_build(void)
     ed_open(path("IB/MAIN.C"), 0);
     keys(1, DK_F9);
     run();
-    CHECK("nothing to do: a good build, said so (not \"MAIN.EXE wasn't made\")", msgs_count(M_ERROR) == 0 && strstr(row_text(24), "Nothing to do"));
+    CHECK("nothing to do: a good build, said so (not \"MAIN.EXE wasn't made\")", msgs_count(M_ERROR) == 0
+          && strstr(row_text(24), "MAIN.EXE is up to date, nothing to compile (9 files)"));
     remove(path("IB/NOTHING"));
     keys(1, DK_F9);
     run();
-    CHECK("...one file built: \"Built 1 of 9 files\"", msgs_count(M_ERROR) == 0 && strstr(row_text(24), "Built 1 of 9 files"));
+    CHECK("...one file built: \"Built MAIN.EXE, compiled 1 of 9 files\"", msgs_count(M_ERROR) == 0
+          && strstr(row_text(24), "Built MAIN.EXE, compiled 1 of 9 files"));
     write_file("IB/FAIL", "", -1);
     set_mtime("IB/MAIN.EXE", time(NULL));   /* (a program there, even a new one: the build's own word counts) */
     keys(2, DK_F9, DK_ESC);
     run();
-    CHECK("...it says it failed (exit code 0 all the same): a failed build", msgs_count(M_ERROR) == 1 && strstr(row_text(24), "failed"));
+    CHECK("...it says it failed (exit code 0 all the same): a failed build; make's *** line is not counted as an error",
+          msgs_count(M_ERROR) == 1 && strstr(row_text(24), "failed"));
     remove(path("IB/FAIL"));
     t_last_exec[0] = 0;
     keys(1, KM_SHIFT | DK_F9);
     run();
-    CHECK("Shift-F9, Project > Rebuild all: BUILD ALL, and \"Rebuilt all\"", !strcmp(t_last_exec, "sh BUILD.BAT ALL") && strstr(row_text(24), "Rebuilt all"));
+    CHECK("Shift-F9, Project > Rebuild all: BUILD ALL, and \"Rebuilt all\"", !strcmp(t_last_exec, "sh BUILD.BAT ALL")
+          && strstr(row_text(24), "Rebuilt all: built MAIN.EXE, compiled 9 of 9 files"));
     keys(2, KM_ALT | 'P', 'a');
     run();
     CHECK("...in the Project menu", !strcmp(t_last_exec, "sh BUILD.BAT ALL"));
+    write_file("IB/BUILD.BAT", "# 1\n# 2\n# 3\n# 4\n# 5\n# REM dosdev-build: 2\ntouch MAIN.EXE\n", -1);
+    t_last_exec[0] = 0;
+    keys(1, KM_SHIFT | DK_F9);
+    run();
+    CHECK("the marker only counts in the first 5 lines", !t_last_exec[0]);
     write_file("IB/BUILD.BAT", "touch MAIN.EXE\n", -1);   /* the one-line BUILD.BAT of before */
     t_last_exec[0] = 0;
     keys(1, KM_SHIFT | DK_F9);

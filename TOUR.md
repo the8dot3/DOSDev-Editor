@@ -220,14 +220,14 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 | `src/SESSION.C` | 288 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
 | `src/RECOVER.C` | 702 | 24 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
 | `src/MARKS.C` | 523 | 16 KB | Breakpoints and bookmarks: kept as files and lines, moved with their lines, listed, and written into `DE.GDB` for GDB. |
-| `src/DOS.C` | 1,153 | 39 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
+| `src/DOS.C` | 1,154 | 39 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
 | `src/DIALOG.C` | 940 | 34 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
 | `src/SUGGEST.C` | 612 | 18 KB | Suggestions while typing (the dimmed "ghost"), the Ctrl+Space list, each file's word index, and "which call is the cursor in". |
 | `src/REF.C` | 626 | 71 KB | The built-in reference: 492 one-line entries for C, C++, SDL3, PDCurses, DOS, assembly, Pascal and BASIC, and three functions to look them up. |
 | `src/SYMBOLS.C` | 1,178 | 43 KB | Finding functions, labels and types from the shape of lines (for C++, with the braces counted); Go to symbol (Ctrl+L) and Go to definition (F12). |
-| `src/PROJECT.C` | 1,476 | 48 KB | Projects (`project.ini`, `BUILD.BAT`), building and running, reading compiler messages, the Messages window, Find in files. |
+| `src/PROJECT.C` | 1,495 | 49 KB | Projects (`project.ini`, `BUILD.BAT`), building and running, reading compiler messages, the Messages window, Find in files. |
 | `src/HELP.C` | 289 | 10 KB | The manual viewer (F1), the reference list (Shift+F1) and one reference entry (Ctrl+F1). |
-| `src/MANUAL.H` | 808 | 45 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
+| `src/MANUAL.H` | 810 | 45 KB | `DE.TXT` turned into a C array of strings by `make`. It is generated: change `DE.TXT`, not this file. |
 
 The source is about 9,950 lines; 9,430 without `MANUAL.H`.
 
@@ -235,7 +235,7 @@ Around the source:
 
 | File | What it is |
 |------|------------|
-| `test/DETEST.C` (6,377 lines) | The tests: scripted keys played into the real editor code, on Linux. |
+| `test/DETEST.C` (6,386 lines) | The tests: scripted keys played into the real editor code, on Linux. |
 | `test/HOSTPLAT.C` (244 lines) | A stand-in for `DOS.C` that the tests use: keys come from a script, the screen goes into an array. |
 | `test/DOSMOCK.C` (624 lines) | `DOS.C` itself, run against a pretend DOS that logs what it changes and puts back, in order (after TK's). |
 | `test/run.sh` (25 lines) | Compiles and runs the tests (`make test`). |
@@ -1952,7 +1952,7 @@ typedef struct {
 `count`, `item` and `info` are *function pointers*: variables that hold a
 function. `pick_run` calls `p->count(filter)` to know how many lines there
 are and `p->item(i, ...)` to get line `i`, without knowing whether they are
-messages or symbols. `msgs_list` (`PROJECT.C:1294`) and `sym_list`
+messages or symbols. `msgs_list` (`PROJECT.C:1313`) and `sym_list`
 (`SYMBOLS.C:806`) each fill in a `Pick` with their own functions.
 
 ### 8.3 Suggestions and the built-in reference
@@ -2120,7 +2120,7 @@ build command is chosen in this order:
    `gpp -Wall -g -o HELLO.EXE -x c++ HELLO.CPP` (`gpp` is DJGPP's g++; GCC
    takes `.CC` and `.CXX` for C++ only in lower case, hence `-x c++`).
 
-**Building.** `proj_build` (`PROJECT.C:576`, the work in `build_with`, `PROJECT.C:590`):
+**Building.** `proj_build` (`PROJECT.C:580`, the work in `build_with`, `PROJECT.C:594`):
 
 ```
  save every changed file (ed_save_all)      -- stop if any can't be saved
@@ -2133,10 +2133,12 @@ build command is chosen in this order:
  otherwise "Built ...", then run or debug if asked
 ```
 
-An incremental BUILD.BAT (DOSDev 0.21.2's, a `dosdev-build: 2` marker in
-it: `incremental`) is judged by the lines it prints (`bb_said`): its last
-`dosdev-build: ok` or `failed`, and what it did ("nothing to do", "built
-1 of 9 files", "rebuilt all") for the status line. Its exit code is not
+An incremental BUILD.BAT (DOSDev 0.21.2's, `REM dosdev-build: 2` in its
+first 5 lines: `incremental`) is judged by its last line (`bb_said`):
+`dosdev-build: ok, ` and what it did ("built MAIN.EXE, compiled 1 of 9
+files", "MAIN.EXE is up to date, nothing to compile (9 files)") for the
+status line, or `dosdev-build: failed`; make's `*** Error 1` line is then
+made text (`msgs_make_lines`). Its exit code is not
 trusted (COMMAND.COM gives 0 when make failed), nor the program's time
 (nothing to do leaves it old). Rebuild all adds ` ALL` to the command.
 The strings are the `BB_` macros, in one place.
@@ -2145,16 +2147,16 @@ The strings are the `BB_` macros, in one place.
 `output =` with the newest source file (or `.BAT` or `.INI` file) in the
 project (`newest`, up to 3 folders deep).
 
-The build's output goes to a file: `plat_exec(p.build, log)`. In `DOS.C`,
+The build's output goes to a file: `plat_exec(cmd, log)`. In `DOS.C`,
 with a log, `plat_exec` points the standard output and standard error (file
 descriptors 1 and 2) at the log file with `dup2`, runs the command with
-`system`, and points them back (`DOS.C:1055-1086`). The screen stays DE's, and
+`system`, and points them back (`DOS.C:1056-1087`). The screen stays DE's, and
 `busy_box` stays up.
 
 **Reading compiler messages.** Every compiler says "error at line 12" in its
-own way. `msg_parse` (`PROJECT.C:772`) knows three shapes:
+own way. `msg_parse` (`PROJECT.C:778`) knows three shapes:
 
-`src/PROJECT.C:763-771`
+`src/PROJECT.C:769-777`
 ```c
 /* One line of a compiler's output: is it an error, a warning ..., and where?
  * Returns 1 with the file, line and column (0: none) when it says where.
@@ -2177,7 +2179,7 @@ own way. `msg_parse` (`PROJECT.C:772`) knows three shapes:
 Two more things come from GCC 9 and later. Under each message they show the
 source line, as `   12 |     x = y;`, with a line of `^` under it. Those
 lines are text, whatever they say: a C label `error:` in them would
-otherwise count as an error (`PROJECT.C:782-789`). And g++ points into the
+otherwise count as an error (`PROJECT.C:788-795`). And g++ points into the
 C++ library's headers, which have no extension (`.../cxx/9/vector`) or end
 in `.tcc`.
 
@@ -2186,21 +2188,21 @@ a line such as `make: *** ...` is not taken for a place. A drive letter's
 colon (`C:\`) is skipped first. A line that says where nothing is, but has
 `error:` or `undefined reference` in it, still counts as an error. Every
 message that says where is shown the same way, whichever compiler said it:
-`FILE(LINE): text` (`PROJECT.C:1161`).
+`FILE(LINE): text` (`PROJECT.C:1180`).
 
 **The messages.** They are kept in a fixed array, `msgs[2000]`
-(`PROJECT.C:897`). Each `Msg` (`DE.H:266-276`) points at the open buffer
+(`PROJECT.C:903`). Each `Msg` (`DE.H:266-276`) points at the open buffer
 it belongs to, if the file is open. The line number moves with the text:
 when lines are inserted or deleted, `BUFFER.C` calls `msgs_inserted`
-(`PROJECT.C:1024`) or `msgs_shift` (`PROJECT.C:1001`). A message whose line
+(`PROJECT.C:1043`) or `msgs_shift` (`PROJECT.C:1020`). A message whose line
 is deleted waits on the line it joined, remembering how far below it was
 (`gone`), so the undo that puts the line back puts the mark back too; on
 an insert at column 0 a message goes where its line's text went. `msgs_marks` gives `ed_paint` the worst message on each
 visible line, for the error and warning colours in the gutter.
 
-F8 and Shift+F8 (`msgs_next`, `PROJECT.C:1240`) go round the messages that
+F8 and Shift+F8 (`msgs_next`, `PROJECT.C:1259`) go round the messages that
 say where, except notes about files outside the project
-(`f8_stops_at`, `PROJECT.C:1235`): g++'s "candidate" notes in a library
+(`f8_stops_at`, `PROJECT.C:1254`): g++'s "candidate" notes in a library
 header would open that header for editing. They stay in the F7 list. The
 project is the folder with `project.ini` and the folders in it; with no
 `project.ini`, the build ran in the file's own folder, which may be a
@@ -2214,7 +2216,7 @@ modular arithmetic:
 Adding `2 * nmsgs` keeps the number positive before `%`, because in C the
 remainder of a negative number is negative.
 
-**Find in files** (`find_in_files`, `PROJECT.C:1449`) walks the project's
+**Find in files** (`find_in_files`, `PROJECT.C:1468`) walks the project's
 folders (4 deep, leaving `LIBS` out), reads each text file, and adds each
 match as a message of kind `M_FOUND`. For a file that is open, it searches
 the buffer instead, so unsaved changes are found too. Lower case finds any
@@ -2228,7 +2230,7 @@ size, and notice any files the program changed.
 
 **How.** `plat_exec` without a log file gives the program the screen:
 
-`src/DOS.C:1087-1112`
+`src/DOS.C:1088-1113`
 ```c
     /* the program gets the screen, as DOS had it, cleared: one run's
      * output is not read as the last one's */
@@ -2236,6 +2238,11 @@ size, and notice any files the program changed.
     leave_screen();
     ScreenClear();
     ScreenSetCursor(0, 0);
+    if (say_next[0]) {
+        printf("%s\n", say_next);
+        fflush(stdout);
+        say_next[0] = 0;
+    }
     st = system(cmd);
     keep_user_screen();                /* for Alt+F5 */
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
@@ -2822,7 +2829,7 @@ to its buffer when the file is open, or when it opens later.
    (`gpp93-real.txt`).
 
 The program prints each group's name, any failures, and a count at the end
-(821 checks in DE 0.10.2, all passing, and 40 in `DOSMOCK.C`; DE 0.9.1 had
+(822 checks in DE 0.10.2, all passing, and 40 in `DOSMOCK.C`; DE 0.9.1 had
 563, DE 0.7 357, DE 0.6 253).
 
 ### How a test drives the editor
@@ -3353,7 +3360,7 @@ a toolkit DE shares with other programs:
 - Two different types are called `Entry`: the word index entry
   (`SUGGEST.C:82`) and the Open dialog's folder entry (`DIALOG.C:471`). Two
   `static` functions are called `add` (`SUGGEST.C:250`, `SYMBOLS.C:51`) and
-  two `number` (`SYNTAX.C:279`, `PROJECT.C:731`). This is legal, because
+  two `number` (`SYNTAX.C:279`, `PROJECT.C:737`). This is legal, because
   `static` keeps each private to its file, but a search finds both.
 - The current buffer has two macro names: `B` (`EDITOR.C:26`) and `B_CUR`
   (`DE.H:374`). `TH()` (`EDITOR.C:28`) is a function, though its capitals
@@ -3426,7 +3433,7 @@ a toolkit DE shares with other programs:
   `class Foo<int> {`, is not listed, and names carry only their innermost
   class. The manual's C and C++ topic says the same for the user.
 - **Messages and inserted lines.** A message follows its line by the
-  text's hash (`msgs_inserted`, `PROJECT.C:1024`). Where two lines have the
+  text's hash (`msgs_inserted`, `PROJECT.C:1043`). Where two lines have the
   same text (two `}`), a message on the line where lines go in at column
   0 stays put: it may then mark the twin `}`.
 - **Running out of memory inside a multi-line insert.** `raw_insert` opens

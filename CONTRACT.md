@@ -68,14 +68,15 @@ wcc or owcc, is Open Watcom's (`INCLUDE`). With neither, DJGPP's if
 
 ## BUILD.BAT (since 0.10.2)
 
-DOSDev 0.21.2's incremental BUILD.BAT carries a marker line
-(`dosdev-build: 2`, in a REM). For such a BUILD.BAT DE judges a build by
-the lines it prints, not by the program's time nor its exit code: the
-last `dosdev-build: ok` or `dosdev-build: failed`, and before it what was
-done (`dosdev-build: nothing to do`, `dosdev-build: built 1 of 9 files`,
-`dosdev-build: rebuilt all`), shown on the status line. Project > Rebuild
-all (Shift-F9) runs the build command with ` ALL`. Without the marker,
-builds are as before. (The strings are in one place, PROJECT.C, beside
+DOSDev 0.21.2's incremental BUILD.BAT carries the line
+`REM dosdev-build: 2` in its first 5 lines. For such a BUILD.BAT DE judges
+a build by the last line it prints, not by the program's time nor its
+exit code: `dosdev-build: ok, ...` is a good build, and what follows
+`ok, ` (`built MAIN.EXE, compiled 1 of 9 files`, `MAIN.EXE is up to
+date, nothing to compile (9 files)`) is shown on the status line;
+`dosdev-build: failed` is a failed one. make's `make: *** [...] Error 1`
+is then not counted as an error. Project > Rebuild all (Shift-F9) runs
+the build command with ` ALL`. Without the marker, builds are as before. (The strings are in one place, PROJECT.C, beside
 `incremental`, to match DOSDev's BUILD-CONTRACT.)
 
 ## File names

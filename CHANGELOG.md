@@ -13,8 +13,9 @@ and an experienced programmer's.
   the folder again (RESCAN) before it opens or saves a file, so it sees
   such a file and warns about the twin.
 - DOSDev 0.21.2's incremental BUILD.BAT: a build with nothing to do is a
-  good one; the status line says which build ran ("Built 1 of 9 files",
-  "Nothing to do", "Rebuilt all"); Project > Rebuild all, Shift-F9. OBJ is
+  good one; the status line says which build ran, in BUILD.BAT's words
+  ("Built MAIN.EXE, compiled 1 of 9 files", "MAIN.EXE is up to date,
+  nothing to compile"); Project > Rebuild all, Shift-F9 (BUILD ALL). OBJ is
   left out of Find in files. An old one-line BUILD.BAT builds as before.
 - The linker's messages go to their lines: "multiple definition of"
   (with a note for "first defined here") and "undefined reference to",
