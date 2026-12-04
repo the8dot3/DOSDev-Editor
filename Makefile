@@ -52,7 +52,8 @@ test:
 
 # The package, laid out as FreeDOS packages are: APPINFO\DE.LSM describes
 # it, BIN\DE.EXE goes on E:\BIN (the Workbench's PATH), and the manual and
-# the source go to Docs and sources. The packaged DE.EXE is stripped of its
+# the source go to Docs and sources. CWSDPMI.EXE (dos/) goes in BIN beside it,
+# so DE by itself runs on any DOS. The packaged DE.EXE is stripped of its
 # debugging information; the build's own keeps it, for GDB (F6).
 package: $(OUT)/DE.ZIP
 
@@ -63,6 +64,7 @@ $(OUT)/DE.ZIP: $(OUT)/DE.EXE DE.LSM DE.TXT
 > cp $(OUT)/DE.EXE $(OUT)/PKG/BIN/
 > $(STRIP) $(OUT)/PKG/BIN/DE.EXE 2>/dev/null || true
 > cp DE.TXT $(OUT)/PKG/DOC/DE/
+> if [ -f dos/CWSDPMI.EXE ]; then cp dos/CWSDPMI.EXE $(OUT)/PKG/BIN/ && cp dos/CWSDPMI.DOC $(OUT)/PKG/DOC/DE/; fi
 > cp $(SRC) src/DE.H src/MANUAL.H $(OUT)/PKG/SOURCE/DE/SRC/
 > cp Makefile BUILD.BAT DE.LSM DE.TXT project.ini $(OUT)/PKG/SOURCE/DE/
 > cd $(OUT)/PKG && { 7zz a -tzip -bso0 -bsp0 ../DE.ZIP APPINFO BIN DOC SOURCE >/dev/null 2>&1 || zip -qr ../DE.ZIP APPINFO BIN DOC SOURCE 2>/dev/null || python3 -m zipfile -c ../DE.ZIP APPINFO BIN DOC SOURCE; }
@@ -111,8 +113,11 @@ dist: ddev package
     "- \`de-$(VERSION).ddev\`: the package for DOSDev. In DOSDev: Modules > Add a" \
     "  package, pick this file. It takes the place of DOSDev's own DE." \
     "- \`DE.ZIP\`: DE by itself, for any DOS (FreeDOS, MS-DOS) on a 386 or newer," \
-    "  without DOSDev: unzip it, and run BIN\\DE.EXE. It needs CWSDPMI.EXE in the" \
-    "  same folder or on the PATH (FreeDOS has it). The manual is DOC\\DE\\DE.TXT." \
+    "  without DOSDev: unzip it, and run BIN\\DE.EXE. CWSDPMI.EXE, the DPMI server" \
+    "  DE needs, is beside it in BIN: keep the two in one folder, or both in a" \
+    "  folder on the PATH. The manual is DOC\\DE\\DE.TXT. (CWSDPMI r7 is CW" \
+    "  Sandmann's, unchanged, with its notes in DOC\\DE\\CWSDPMI.DOC; its source" \
+    "  is csdpmi7s.zip at www.delorie.com/pub/djgpp/current/v2misc/)" \
     "- \`SHA256SUMS\`: their checksums, to check a download: \`sha256sum -c SHA256SUMS\`." '' \
     "To build it yourself, see the README at the top of the repository." > dist/ABOUT.md
 

@@ -14,7 +14,8 @@ the files of last time again. Breakpoints set in DE are passed to GDB,
 and bookmarks, a column guide and the marking of a name's other uses
 help find your way. It is the editor of DOSDev, a DOS
 development environment for Linux, and it also works on its own in any DOS
-system with a 386 or newer and a DPMI server (CWSDPMI).
+system with a 386 or newer and a DPMI server (CWSDPMI). `dist/DE.ZIP` is DE by
+itself for such a system, with CWSDPMI.EXE beside DE.EXE (see `dos/README.md`).
 
 The manual is `DE.TXT`. It is also inside DE: press F1.
 
