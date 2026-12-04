@@ -98,19 +98,22 @@ $(DDEV): $(OUT)/DE.EXE $(filter-out src test docs,$(PKGSRC)) $(wildcard src/* te
 > mv $(OUT)/ddev/de.part $@
 > rm -rf $(OUT)/ddev
 
-# dist/ holds the .ddev as built from a commit, for people who do not
+# dist/ holds the .ddev and DE.ZIP as built from a commit, for people who do not
 # build it. ABOUT.md names that commit; dist/ is committed after it.
-dist: ddev
+dist: ddev package
 > mkdir -p dist
-> rm -f dist/de-*.ddev
-> cp $(DDEV) dist/
-> cd dist && sha256sum de-$(VERSION).ddev > SHA256SUMS
+> rm -f dist/de-*.ddev dist/DE.ZIP
+> cp $(DDEV) $(OUT)/DE.ZIP dist/
+> cd dist && sha256sum de-$(VERSION).ddev DE.ZIP > SHA256SUMS
 > c="$$(git rev-parse --short HEAD)"; printf '%s\n' "# DE $(VERSION), built" '' \
     "These are the built files of DE $(VERSION), made by \`make dist\` from this" \
     "repository: the source as of commit $$c." '' \
     "- \`de-$(VERSION).ddev\`: the package for DOSDev. In DOSDev: Modules > Add a" \
     "  package, pick this file. It takes the place of DOSDev's own DE." \
-    "- \`SHA256SUMS\`: its checksum, to check a download: \`sha256sum -c SHA256SUMS\`." '' \
+    "- \`DE.ZIP\`: DE by itself, for any DOS (FreeDOS, MS-DOS) on a 386 or newer," \
+    "  without DOSDev: unzip it, and run BIN\\DE.EXE. It needs CWSDPMI.EXE in the" \
+    "  same folder or on the PATH (FreeDOS has it). The manual is DOC\\DE\\DE.TXT." \
+    "- \`SHA256SUMS\`: their checksums, to check a download: \`sha256sum -c SHA256SUMS\`." '' \
     "To build it yourself, see the README at the top of the repository." > dist/ABOUT.md
 
 clean:
