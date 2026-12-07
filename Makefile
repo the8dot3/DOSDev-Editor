@@ -57,7 +57,7 @@ test:
 # debugging information; the build's own keeps it, for GDB (F6).
 package: $(OUT)/DE.ZIP
 
-$(OUT)/DE.ZIP: $(OUT)/DE.EXE DE.LSM DE.TXT
+$(OUT)/DE.ZIP: $(OUT)/DE.EXE DE.LSM DE.TXT $(wildcard dos/CWSDPMI.EXE dos/CWSDPMI.DOC)
 > rm -rf $(OUT)/PKG $@
 > mkdir -p $(OUT)/PKG/APPINFO $(OUT)/PKG/BIN $(OUT)/PKG/DOC/DE $(OUT)/PKG/SOURCE/DE/SRC
 > cp DE.LSM $(OUT)/PKG/APPINFO/
