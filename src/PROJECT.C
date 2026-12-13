@@ -1477,6 +1477,15 @@ static void walk(const char *dir, const char *shown, int depth)
     closedir(d);
 }
 
+/* F8 follows file names and then line numbers, independent of the order
+ * the disk supplies. Only sort search hits, never compiler diagnostics. */
+static int compare_hits(const void *a, const void *b)
+{
+    const Msg *x = a, *y = b;
+    int by_path = strcmp(x->path ? x->path : "", y->path ? y->path : "");
+    return by_path ? by_path : (x->line > y->line) - (x->line < y->line);
+}
+
 void find_in_files(void)
 {
     static char what[80];
@@ -1496,6 +1505,7 @@ void find_in_files(void)
     snprintf(t, sizeof t, "Find in files: \"%.40s\"", what);
     msgs_clear(t);
     walk(p.dir, "", 0);
+    qsort(msgs, nmsgs, sizeof msgs[0], compare_hits);
     attach_all();
     snprintf(title, sizeof title, "\"%.40s\": %d found in %d file%s%s", what, nfound, scanned, scanned == 1 ? "" : "s",
              nfound >= MAXMSGS ? " (stopped there)" : "");
