@@ -74,7 +74,7 @@ plat_done 543635293 DE also puts back the key repeat, the signals and frees its 
 mode_was_set 1808234333 DE has no character shapes to mark lost
 plat_set_size 3052958073 DE's takes rows then columns, and no 0, 0 for DOS's own
 plat_key 110395771 DE gives the wheel's steps at once; TK's tells double presses apart
-plat_pending 1710803597 TK's asks tk_plat_peek, which also moves the pointer
+plat_pending 1004978565 TK's asks tk_plat_peek, which also moves the pointer
 EOF
 
 bad=0; same=0

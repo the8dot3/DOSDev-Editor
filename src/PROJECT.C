@@ -598,7 +598,6 @@ static void build_with(int then_run, int all)
     char log[DE_PATH], old[DE_PATH], other[DE_PATH], t[DE_PATH + 40], cmd[DE_PATH + 8], did[100];
     long start, was, sum, from;
     int st, errors, warnings, made, inc, bb, n0;
-    hint_reset();               /* what was built may say otherwise now */
     session_save();             /* so a crash loses little */
     proj_find(B_CUR, &p);
     if (!p.build[0]) {
@@ -639,7 +638,9 @@ static void build_with(int then_run, int all)
     if (old[0] && chdir(old)) {
         /* carry on */
     }
+    hint_reset();               /* generated headers may have changed */
     ed_check_disk();            /* a build may rewrite a file that is open */
+    if (opt_suggest) sug_headers(B_CUR);
     msgs_set("Build", p.dir, log);
     bb = inc ? bb_said(log, did, sizeof did) : 0;
     remove(log);
@@ -910,38 +911,53 @@ int msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int 
 /* ---- the messages ---------------------------------------------------------------- */
 
 #define MAXMSGS 2000
-static Msg msgs[MAXMSGS];
-static int nmsgs, curmsg = -1, dropped;
+/* F7 switches lists. Both sets stay attached to their buffers, even
+ * while F8 is stepping through the other one. */
+typedef struct {
+    Msg items[MAXMSGS];
+    int count, current, omitted;
+    char label[100];
+} Results;
 
-static int msgs_total(void) { return nmsgs; }
-static char title[100];
-static char msgdir[DE_PATH];       /* the project the build ran in: F8 keeps to it */
-static int msgdeep;                /* ... and the folders in it: it has a project.ini */
+static Results build_log, matches;
+static Results *results = &build_log;
+static char msgdir[DE_PATH];
+static int msgdeep;
+
+static int msgs_total(void) { return results->count; }
 
 /* make's own "make: *** [OBJ/MAIN.O] Error 1" lines, made text: they
  * follow the compiler's error, they are not one more. How many. */
 static int msgs_make_lines(void)
 {
     int i, n = 0;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].kind == M_ERROR && !msgs[i].path && !strncmp(msgs[i].text, "make", 4) && strstr(msgs[i].text, "***")) {
-            msgs[i].kind = M_TEXT;
+    for (i = 0; i < results->count; i++)
+        if (results->items[i].kind == M_ERROR && !results->items[i].path && !strncmp(results->items[i].text, "make", 4) && strstr(results->items[i].text, "***")) {
+            results->items[i].kind = M_TEXT;
             n++;
         }
     return n;
 }
 
-void msgs_clear(const char *t)
+static void clear_list(Results *set, const char *t)
 {
     int i;
-    for (i = 0; i < nmsgs; i++) {
-        free(msgs[i].text);
-        free(msgs[i].path);
+    for (i = 0; i < set->count; i++) {
+        free(set->items[i].text);
+        free(set->items[i].path);
     }
-    nmsgs = dropped = 0;
-    curmsg = -1;
+    set->count = set->omitted = 0;
+    set->current = -1;
+    snprintf(set->label, sizeof set->label, "%.99s", t ? t : "Messages");
+}
+
+void msgs_clear(const char *t)
+{
+    results = &build_log;
     msgdir[0] = 0;
-    snprintf(title, sizeof title, "%s", t ? t : "Messages");
+    clear_list(results, t);
+    if (!t)
+        clear_list(&matches, NULL);
 }
 
 void msgs_add(const char *text, const char *path, int line, int col, int kind)
@@ -949,11 +965,11 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
     Msg *m;
     char *t;
     int i;
-    if (nmsgs == MAXMSGS) {
-        dropped++;
+    if (results->count == MAXMSGS) {
+        results->omitted++;
         return;
     }
-    m = &msgs[nmsgs++];
+    m = &results->items[results->count++];
     t = xstrdup(text);
     if (strlen(t) > MSG_MAX)
         strcpy(t + MSG_MAX - 3, "...");     /* (said whole up to MSG_MAX characters) */
@@ -975,8 +991,8 @@ void msgs_add(const char *text, const char *path, int line, int col, int kind)
 void msgs_shown_columns(void)
 {
     int i;
-    for (i = 0; i < nmsgs; i++)
-        msgs[i].shown = 1;
+    for (i = 0; i < results->count; i++)
+        results->items[i].shown = 1;
 }
 
 static void goto_msg(const Msg *m)
@@ -989,9 +1005,10 @@ static void goto_msg(const Msg *m)
 
 int msgs_count(int kind)
 {
+    const Results *set = kind == M_FOUND ? &matches : &build_log;
     int i, n = 0;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].kind == kind)
+    for (i = 0; i < set->count; i++)
+        if (set->items[i].kind == kind)
             n++;
     return n;
 }
@@ -1006,43 +1023,61 @@ static void attach_all(void)
         msgs_attach(files[i]);
 }
 
-void msgs_attach(Buffer *b)
+static void msgs_attach_in(Results *set, Buffer *b)
 {
     char full[DE_PATH];
     int i;
-    if (!b->path[0] || !nmsgs)
+    if (!b->path[0] || !set->count)
         return;
     plat_fullpath(b->path, full);
-    for (i = 0; i < nmsgs; i++)
-        if (!msgs[i].b && msgs[i].path && ed_same_path(msgs[i].path, full)) {
-            msgs[i].b = b;
-            if (msgs[i].line < b->n)
-                msgs[i].hash = line_hash(b, msgs[i].line);   /* the text it was about */
+    for (i = 0; i < set->count; i++)
+        if (!set->items[i].b && set->items[i].path && ed_same_path(set->items[i].path, full)) {
+            set->items[i].b = b;
+            if (set->items[i].line < b->n)
+                set->items[i].hash = line_hash(b, set->items[i].line);   /* the text it was about */
         }
+}
+
+void msgs_attach(Buffer *b)
+{
+    msgs_attach_in(&build_log, b);
+    msgs_attach_in(&matches, b);
+}
+
+static void msgs_forget_in(Results *set, Buffer *b)
+{
+    int i;
+    for (i = 0; i < set->count; i++)
+        if (set->items[i].b == b)
+            set->items[i].b = NULL;
 }
 
 void msgs_forget(Buffer *b)
 {
-    int i;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b)
-            msgs[i].b = NULL;
+    msgs_forget_in(&build_log, b);
+    msgs_forget_in(&matches, b);
 }
 
-void msgs_shift(Buffer *b, int line, int delta)
+static void msgs_shift_in(Results *set, Buffer *b, int line, int delta)
 {
     int i;
     if (!delta)
         return;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line > line) {
-            int was = msgs[i].line;
-            msgs[i].line += delta;
-            if (msgs[i].line < line) {
-                msgs[i].line = line;     /* its line was deleted: the line it joined */
-                msgs[i].gone = was - line;   /* (and where it was, for an undo) */
+    for (i = 0; i < set->count; i++)
+        if (set->items[i].b == b && set->items[i].line > line) {
+            int was = set->items[i].line;
+            set->items[i].line += delta;
+            if (set->items[i].line < line) {
+                set->items[i].line = line;     /* its line was deleted: the line it joined */
+                set->items[i].gone = was - line;   /* (and where it was, for an undo) */
             }
         }
+}
+
+void msgs_shift(Buffer *b, int line, int delta)
+{
+    msgs_shift_in(&build_log, b, line, delta);
+    msgs_shift_in(&matches, b, line, delta);
 }
 
 static unsigned line_hash(const Buffer *b, int l);
@@ -1052,13 +1087,13 @@ static unsigned line_hash(const Buffer *b, int l);
  * the start of the line) or stayed (an undo putting a deleted line back
  * above it, the message having waited on line l): it goes where its text
  * is, and down when its text is on neither (or on both: kept). */
-void msgs_inserted(Buffer *b, int l, int c, int nl)
+static void msgs_inserted_in(Results *set, Buffer *b, int l, int c, int nl)
 {
     int i;
     if (!nl)
         return;
-    for (i = 0; i < nmsgs; i++) {
-        Msg *m = &msgs[i];
+    for (i = 0; i < set->count; i++) {
+        Msg *m = &set->items[i];
         if (m->b != b || m->line < l)
             continue;
         if (m->line > l)
@@ -1074,6 +1109,12 @@ void msgs_inserted(Buffer *b, int l, int c, int nl)
         }
         m->gone = 0;
     }
+}
+
+void msgs_inserted(Buffer *b, int l, int c, int nl)
+{
+    msgs_inserted_in(&build_log, b, l, c, nl);
+    msgs_inserted_in(&matches, b, l, c, nl);
 }
 
 static int worse(int a, int b)
@@ -1106,9 +1147,9 @@ int msgs_seen_to(const Msg *m)
 void msgs_here(const Buffer *b)
 {
     int i;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line == b->cy && msgs[i].path) {
-            curmsg = i;
+    for (i = 0; i < results->count; i++)
+        if (results->items[i].b == b && results->items[i].line == b->cy && results->items[i].path) {
+            results->current = i;
             return;
         }
 }
@@ -1117,10 +1158,10 @@ const Msg *msgs_at(const Buffer *b, int line)
 {
     const Msg *best = NULL;
     int i;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b && msgs[i].line == line && msgs[i].path && !msgs_seen_to(&msgs[i])
-            && (!best || worse(best->kind, msgs[i].kind) != best->kind))
-            best = &msgs[i];
+    for (i = 0; i < build_log.count; i++)
+        if (build_log.items[i].b == b && build_log.items[i].line == line && build_log.items[i].path && !msgs_seen_to(&build_log.items[i])
+            && (!best || worse(best->kind, build_log.items[i].kind) != best->kind))
+            best = &build_log.items[i];
     return best;
 }
 
@@ -1130,20 +1171,26 @@ const Msg *msgs_at(const Buffer *b, int line)
  * colour on the gutter's, not as a block; F7 and F8 still have them, and
  * the bottom line says they are from before the save. The next build's
  * messages are new. */
-void msgs_saved(Buffer *b)
+static void msgs_saved_in(Results *set, Buffer *b)
 {
     int i;
-    for (i = 0; i < nmsgs; i++)
-        if (msgs[i].b == b)
-            msgs[i].stale = 1;
+    for (i = 0; i < set->count; i++)
+        if (set->items[i].b == b)
+            set->items[i].stale = 1;
+}
+
+void msgs_saved(Buffer *b)
+{
+    msgs_saved_in(&build_log, b);
+    msgs_saved_in(&matches, b);
 }
 
 void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
 {
     int i;
     memset(kinds, M_TEXT, rows);
-    for (i = 0; i < nmsgs; i++) {
-        const Msg *m = &msgs[i];
+    for (i = 0; i < build_log.count; i++) {
+        const Msg *m = &build_log.items[i];
         unsigned char *k;
         if (m->b != b || m->line < top || m->line >= top + rows || (m->kind != M_ERROR && m->kind != M_WARNING) || msgs_seen_to(m))
             continue;
@@ -1216,9 +1263,9 @@ void msgs_set(const char *t, const char *dir, const char *log)
 
 static void go_to(int i)
 {
-    Msg *m = &msgs[i];
+    Msg *m = &results->items[i];
     int k;
-    curmsg = i;
+    results->current = i;
     if (m->b)
         for (k = 0; k < nfiles; k++)
             if (files[k] == m->b) {
@@ -1271,16 +1318,20 @@ static int f8_stops_at(const Msg *m)
 void msgs_next(int dir)
 {
     int i, k;
-    if (!nmsgs) {
+    if (!results->count && matches.count) {
+        ed_message(0, "No build messages. F7 opens the last search.");
+        return;
+    }
+    if (!results->count) {
         ed_message(1, "No messages: F9 builds, Ctrl-Shift-F finds in files.");
         return;
     }
-    for (k = 1; k <= nmsgs; k++) {
-        i = ((curmsg < 0 ? (dir > 0 ? -1 : 0) : curmsg) + dir * k + nmsgs * 2) % nmsgs;
-        if (f8_stops_at(&msgs[i])) {
+    for (k = 1; k <= results->count; k++) {
+        i = ((results->current < 0 ? (dir > 0 ? -1 : 0) : results->current) + dir * k + results->count * 2) % results->count;
+        if (f8_stops_at(&results->items[i])) {
             go_to(i);
-            if (msgs[i].kind == M_FOUND)
-                ed_message(0, "%d of %d: %s", i + 1, nmsgs, msgs[i].text);
+            if (results->items[i].kind == M_FOUND)
+                ed_message(0, "%d of %d: %s", i + 1, results->count, results->items[i].text);
             return;
         }
     }
@@ -1290,12 +1341,12 @@ void msgs_next(int dir)
 static int list_count(const char *f)
 {
     (void)f;
-    return nmsgs;
+    return results->count;
 }
 
 static void list_item(int i, char *tag, char *text, int size, int *role)
 {
-    const Msg *m = &msgs[i];
+    const Msg *m = &results->items[i];
     snprintf(tag, 10, "%s", m->kind == M_ERROR ? "error" : m->kind == M_WARNING ? "warning" : m->kind == M_NOTE ? "note" : "");
     *role = m->kind == M_ERROR ? A_MARKERR : m->kind == M_WARNING ? A_MARKWARN : A_HELP;
     snprintf(text, size, "%s", m->text);
@@ -1305,8 +1356,8 @@ static void list_item(int i, char *tag, char *text, int size, int *role)
  * and the ^ under it (they say nowhere; the message above them does). */
 static int list_skip(int i)
 {
-    const char *s = msgs[i].text;
-    if (msgs[i].path || msgs[i].kind != M_TEXT)
+    const char *s = results->items[i].text;
+    if (results->items[i].path || results->items[i].kind != M_TEXT)
         return 0;
     while (*s == ' ')
         s++;
@@ -1319,38 +1370,63 @@ static int list_skip(int i)
 
 static const char *list_info(int i)
 {
-    return msgs[i].text;
+    return results->items[i].text;
 }
 
-void msgs_list(void)
+static Results *other_list(void)
+{
+    return results == &matches ? &build_log : &matches;
+}
+
+const char *msgs_mode(void)
+{
+    if (!results->count) return NULL;
+    return results == &matches ? " F8 Search " : " F8 Build ";
+}
+
+static int pick_message(void)
 {
     char t[200];
-    int sel = curmsg, i, e = msgs_count(M_ERROR), w = msgs_count(M_WARNING), found = msgs_count(M_FOUND);
+    int sel = results->current, i, e = msgs_count(M_ERROR), w = msgs_count(M_WARNING);
     Pick p;
     memset(&p, 0, sizeof p);
-    if (!nmsgs) {
-        ed_message(1, "No messages: F9 builds, Ctrl-Shift-F finds in files.");
-        return;
-    }
-    if (found)
-        snprintf(t, sizeof t, "%s", title);
+    if (results == &matches)
+        snprintf(t, sizeof t, "%s", results->label);
     else
-        snprintf(t, sizeof t, "%s: %d error%s, %d warning%s%s", title, e, e == 1 ? "" : "s", w, w == 1 ? "" : "s",
-                 dropped ? " (the rest left out)" : "");
+        snprintf(t, sizeof t, "%s: %d error%s, %d warning%s%s", results->label, e, e == 1 ? "" : "s", w, w == 1 ? "" : "s",
+                 results->omitted ? " (the rest left out)" : "");
     if (sel < 0)
-        for (i = 0; i < nmsgs && sel < 0; i++)
-            if (msgs[i].path && msgs[i].kind != M_NOTE)
+        for (i = 0; i < results->count && sel < 0; i++)
+            if (results->items[i].path && results->items[i].kind != M_NOTE)
                 sel = i;
     p.title = t;
-    p.keys = " Enter Go to it   Esc Close   Later: F8 the next, Shift-F8 the one before ";
+    if (other_list()->count) {
+        p.tab = 1;
+        p.keys = results == &matches ? " Tab Build   Enter Go to it   Esc Close   F8 Next "
+                                    : " Tab Search   Enter Go to it   Esc Close   F8 Next ";
+    } else
+        p.keys = " Enter Go to it   Esc Close   Later: F8 the next, Shift-F8 the one before ";
     p.count = list_count;
     p.item = list_item;
     p.info = list_info;
     p.filter = 0;
     p.skip = list_skip;
-    i = pick_run(&p, sel < 0 ? 0 : sel);
+    return pick_run(&p, sel < 0 ? 0 : sel);
+}
+
+void msgs_list(void)
+{
+    int i;
+    if (!results->count && other_list()->count)
+        results = other_list();
+    if (!results->count) {
+        ed_message(1, "No messages: F9 builds, Ctrl-Shift-F finds in files.");
+        return;
+    }
+    while ((i = pick_message()) == PICK_TAB)
+        results = other_list();
     if (i >= 0) {
-        if (msgs[i].path)
+        if (results->items[i].path)
             go_to(i);
         else
             ed_message(1, "That line doesn't say where.");
@@ -1450,7 +1526,10 @@ static void search_file(const char *path, const char *shown)
     free(data);
 }
 
-static void walk(const char *dir, const char *shown, int depth)
+/* Both commands visit exactly the same project files. Quick open
+ * collects relative names only, without reading the files. */
+static void walk(const char *dir, const char *shown, int depth,
+                 void (*visit)(const char *, const char *))
 {
     DIR *d = opendir(dir);
     struct dirent *e;
@@ -1460,6 +1539,8 @@ static void walk(const char *dir, const char *shown, int depth)
     while ((e = readdir(d)) != NULL && nfound < MAXMSGS && scanned < 4000) {
         if (e->d_name[0] == '.')
             continue;
+        if (strlen(dir) + strlen(e->d_name) + 2 > DE_PATH)
+            continue;
         path_join(dir, e->d_name, p);
         if (shown[0])
             snprintf(s, sizeof s, "%s/%s", shown, e->d_name);
@@ -1467,12 +1548,12 @@ static void walk(const char *dir, const char *shown, int depth)
             snprintf(s, sizeof s, "%s", e->d_name);
         if (is_dir(p)) {
             if (depth < 4 && !(depth == 0 && eq_nocase(e->d_name, "LIBS")) && !eq_nocase(e->d_name, "OBJ"))
-                walk(p, s, depth + 1);      /* not the libraries a project keeps in LIBS, nor a build's objects (OBJ) */
-        } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID $$$ ")
+                walk(p, s, depth + 1, visit);      /* not the libraries a project keeps in LIBS, nor a build's objects (OBJ) */
+        } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID ANI $$$ ")
                    && !eq_nocase(e->d_name, "BUILD.LOG") && !eq_nocase(e->d_name, "DE.SES") && !eq_nocase(e->d_name, "DE.GDB")
                    && !eq_nocase(e->d_name, "DE-BP.GDB") && e->d_name[strlen(e->d_name) - 1] != '~'
                    && e->d_name[strlen(e->d_name) - 1] != '$')
-            search_file(p, s);          /* (not DOSDev's and DE's own files, nor recovery copies) */
+            visit(p, s);          /* (not DOSDev's and DE's own files, nor recovery copies) */
     }
     closedir(d);
 }
@@ -1503,15 +1584,71 @@ void find_in_files(void)
     nfound = scanned = 0;
     busy_box("Find in files", what, p.dir);
     snprintf(t, sizeof t, "Find in files: \"%.40s\"", what);
-    msgs_clear(t);
-    walk(p.dir, "", 0);
-    qsort(msgs, nmsgs, sizeof msgs[0], compare_hits);
+    results = &matches;
+    clear_list(results, t);
+    walk(p.dir, "", 0, search_file);
+    qsort(results->items, results->count, sizeof results->items[0], compare_hits);
     attach_all();
-    snprintf(title, sizeof title, "\"%.40s\": %d found in %d file%s%s", what, nfound, scanned, scanned == 1 ? "" : "s",
+    snprintf(results->label, sizeof results->label, "\"%.40s\": %d found in %d file%s%s", what, nfound, scanned, scanned == 1 ? "" : "s",
              nfound >= MAXMSGS ? " (stopped there)" : "");
     if (!nfound) {
+        results = &build_log;
         ed_message(1, "\"%s\" isn't in any file in %s.", what, base_name(p.dir));
         return;
     }
     msgs_list();
+}
+
+static char *names[MAXMSGS];
+static int filtered[MAXMSGS];
+
+static void remember_file(const char *path, const char *shown)
+{
+    (void)path;
+    names[nfound++] = xstrdup(shown);
+}
+
+static int by_name(const void *a, const void *b)
+{
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static int file_count(const char *filter)
+{
+    int i, n = 0;
+    for (i = 0; i < nfound; i++)
+        if (has_text(names[i], filter))
+            filtered[n++] = i;
+    return n;
+}
+
+static void file_item(int i, char *tag, char *text, int size, int *role)
+{
+    tag[0] = 0;
+    *role = A_HELP;
+    snprintf(text, size, "%s", names[filtered[i]]);
+}
+
+void proj_open(void)
+{
+    Project project;
+    char path[DE_PATH];
+    Pick pick = { "Open project file", " Type part of a path   Enter Open   Esc Cancel ",
+                  file_count, file_item, NULL, 1, NULL, NULL, 0 };
+    int i;
+    proj_find(B_CUR, &project);
+    busy_box("Open project file", project.name, project.dir);
+    nfound = scanned = 0;
+    walk(project.dir, "", 0, remember_file);
+    qsort(names, nfound, sizeof names[0], by_name);
+    if (nfound == MAXMSGS)
+        pick.title = "Open project file (first 2000)";
+    i = pick_run(&pick, 0);
+    if (i >= 0) {
+        path_join(project.dir, names[filtered[i]], path);
+        ed_mark();
+        ed_open(path, 0);
+    }
+    while (nfound)
+        free(names[--nfound]);
 }

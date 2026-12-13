@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "DE.H"
 
 int opt_hints = 1;
@@ -118,6 +119,7 @@ static void known_drop(int i)
 /* A build: everything is looked for again, headers read again. */
 void hint_reset(void)
 {
+    sug_invalidate();
     nknown = 0;
     while (nheaders)
         header_drop(0);
@@ -130,6 +132,8 @@ void hint_saved(const Buffer *b)
 {
     char full[DE_PATH];
     int i;
+    if (b->path[0] && ext_is(b->path, " H HH HPP HXX "))
+        sug_invalidate();
     for (i = nknown - 1; i >= 0; i--)
         if (known[i].ctx == b || known[i].from == b || !known[i].found)
             known_drop(i);
@@ -307,6 +311,78 @@ static int search_header(const Buffer *b, const char *inc, const char *name, int
             found = search(h->ln, h->n, name, nlen, sig);
     }
     return found;
+}
+
+/* Copy names, never pointers into the evictable header cache. This is
+ * done on opening/saving a source or asking for the list, never on a key
+ * typed into the editor. Prefer unsaved text in an open header. */
+int hint_prototypes(Buffer *b, Prototype *out, int max)
+{
+    char dir[DE_PATH], full[DE_PATH], inc[DE_PATH], sig[SIG];
+    Project project;
+    int i, j, l, n = 0, tried = 0;
+    plat_fullpath(b->path, dir);
+    dir[base_name(dir) - dir] = 0;
+    project.dir[0] = 0;
+    for (i = 0; i < b->n && tried < HEADERS && n < max; i++) {
+        const char *s = b->ln[i].s, *end;
+        Buffer *h = NULL;
+        s += strspn(s, " \t");
+        if (*s != '#') continue;
+        s++;
+        s += strspn(s, " \t");
+        if (strncmp(s, "include", 7)) continue;
+        s += 7;
+        s += strspn(s, " \t");
+        if (*s != '"') continue;
+        s++;
+        end = strchr(s, '"');
+        if (!end || end == s || end - s >= DE_PATH) continue;
+        buf_state(b, i + 1);
+        colour(b, i);
+        if (role[s - b->ln[i].s - 1] == A_COMMENT) continue;
+        memcpy(inc, s, end - s);
+        inc[end - s] = 0;
+        tried++;
+        for (j = 0; j < 2 && !h; j++) {
+            const char *root;
+            int k;
+            if (j && !project.dir[0]) proj_find(b, &project);
+            root = j ? project.dir : dir;
+            if (strlen(root) + strlen(inc) + 2 > DE_PATH) continue;
+            path_join(root, inc, full);
+            for (k = 0; k < nfiles; k++)
+                if (ed_same_path(files[k]->path, full)) {
+                    h = files[k];
+                    break;
+                }
+            if (!h) {
+                struct stat st;
+                /* Opening a source must never pull in a large generated
+                 * file just to offer completions. */
+                if (!stat(full, &st) && S_ISREG(st.st_mode) && st.st_size <= HEADER_BYTES)
+                    h = header(full);
+            }
+        }
+        if (!h || h == b) continue;
+        for (l = 0; l < h->n && n < max; l++) {
+            const char *line = h->ln[l].s, *open = strchr(line, '('), *start;
+            if (!open || h->ln[l].len > LONGEST) continue;
+            while (open > line && (open[-1] == ' ' || open[-1] == '\t')) open--;
+            for (start = open; start > line && is_id(start[-1]); start--) ;
+            if (start == open || open - start >= (int)sizeof out[n].name) continue;
+            buf_state(h, l + 1);
+            colour(h, l);
+            if (role[start - line] == A_COMMENT || role[start - line] == A_STRING) continue;
+            memcpy(out[n].name, start, open - start);
+            out[n].name[open - start] = 0;
+            if (decl(h->ln, h->n, l, out[n].name, (int)(open - start), sig)) {
+                snprintf(out[n].file, sizeof out[n].file, "%.15s", base_name(inc));
+                n++;
+            }
+        }
+    }
+    return n;
 }
 
 static const Known *lookup(Buffer *b, const char *name, int nlen, int member)

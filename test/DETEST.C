@@ -692,6 +692,17 @@ static void test_build(void)
     run();
     CHECK("F8 goes to the first error, at its column", b->cy == 2 && b->cx == 9);
     CHECK("...and the status line says what's wrong", strstr(row_text(24), "error") && strstr(row_text(24), "expected semicolon"));
+    keys(1, KM_CTRL | KM_SHIFT | 'F');
+    type("util_fn\n");
+    run();
+    CHECK("search keeps the build and its markers", msgs_count(M_FOUND) == 3 && msgs_count(M_ERROR) == 2
+          && attr_at(4, 1) == attr[A_MARKERR] && snap_has("Tab Build"));
+    keys(1, DK_F8);
+    run();
+    CHECK("search navigation starts with its own first match", b->cy == 3 && b->cx == 11);
+    keys(2, DK_F7, DK_TAB);
+    run();
+    CHECK("Tab returns to Build", snap_has("Build: 2 errors") && snap_has("Tab Search"));
     keys(1, DK_F8);
     run();
     CHECK("F8 again: the warning", b->cy == 3);
@@ -719,6 +730,19 @@ static void test_build(void)
     keys(3, DK_F7, DK_END, DK_ENTER);
     run();
     CHECK("...and Enter on one goes to it", strstr(files[cur]->path, "UTIL.C") && files[cur]->cy == 3);
+
+    keys(3, DK_F7, DK_TAB, DK_ESC);
+    key(DK_F8);
+    run();
+    CHECK("back on Search, F8 continues at the second match", strstr(files[cur]->path, "UTIL.C") && files[cur]->cy == 3);
+    keys(1, KM_CTRL | 'P');
+    type("sub/util.h\n");
+    run();
+    CHECK("Ctrl-P opens a project-relative path, any case", strstr(files[cur]->path, "SUB/UTIL.H") != NULL);
+    CHECK("project frame and build shortcuts", strstr(row_text(1), "Demo / UTIL.H") && strstr(row_text(24), "Ctrl-F9 Run"));
+    keys(1, KM_ALT | DK_LEFT);
+    run();
+    CHECK("back from Ctrl-P keeps the cursor", strstr(files[cur]->path, "UTIL.C") && files[cur]->cy == 3);
 
     write_file("PROJ/project.ini", "[project]\nbuild_on = dos\nbuild = printf 'MAIN.C:3: warning: unused x\\n'; touch MAIN.EXE\n"
                "output = MAIN.EXE\nrun = echo ran > RAN.TXT\n", -1);
@@ -951,7 +975,7 @@ static void test_speed(void)
     run();
     t_batch = 0;
     CHECK("keys waiting are all taken before the screen is drawn: drawn once", t_shows == 1);
-    CHECK("...and do what they would one at a time, Tab taking the suggestion", text_is("int counter_value = 0;\ncounter_value = 1;"));
+    CHECK("Tab indents instead of taking an unseen completion", text_is("int counter_value = 0;\ncou  = 1;"));
     CHECK("the word index matches the text", files[cur]->words && words_check(files[cur]));
     keys(2, KM_CTRL | 'A', DK_DEL);
     type("alpha beta alpha\ngamma\n");
@@ -2722,13 +2746,39 @@ static void test_hints(void)
     write_file("HPROJ/MAIN.C", "#include \"GAME.H\"\nvoid go(void)\n{\n    spawn(3, 4);\n    score_add(5);\n}\n", -1);
     fresh();
     hint_reset();
-    ed_open(path("HPROJ/MAIN.C"), 0);
     n = hint_disk_reads;
+    ed_open(path("HPROJ/MAIN.C"), 0);
     at_end_of("spawn(3, ");
     h = hint_of(arg, sizeof arg);
     at_end_of("score_add(");
     CHECK("two names from one header: it is read from disk once", h && hint_of(arg, sizeof arg) && !strcmp(arg, "long points")
           && hint_disk_reads == n + 1);
+    keys(1, KM_CTRL | DK_END);
+    type("\nsco");
+    run();
+    CHECK("quoted header completes without opening it", strstr(row_text(24), "Tab score_add") && nfiles == 1);
+    keys(1, KM_CTRL | ' ');
+    run();
+    CHECK("the completion list names the header and shares the hint cache", snap_has("GAME.H") && hint_disk_reads == n + 1);
+    keys(2, KM_CTRL | 'A', DK_DEL);
+    type("art.st");
+    run();
+    CHECK("no free words or static after a dot", !sug_ghost(files[cur], NULL));
+    keys(2, KM_CTRL | 'A', DK_DEL);
+    type("art->pri");
+    run();
+    CHECK("no printf after an arrow", !sug_ghost(files[cur], NULL));
+    keys(2, KM_CTRL | 'A', DK_DEL);
+    type("/* priority priority priority */\npri");
+    run();
+    CHECK("comment frequency cannot outrank printf", strstr(row_text(24), "Tab printf"));
+    type("o");
+    run();
+    CHECK("prose is quiet while typing", !sug_ghost(files[cur], NULL));
+    keys(1, KM_CTRL | ' ');
+    run();
+    CHECK("prose is still available manually", snap_has("priority"));
+    fresh();
     /* saving another file keeps what was found; saving the file it was found in does not */
     write_file("HS1.C", "static int helper(int a)\n{\n    return a;\n}\nint one(void) { return helper(1); }\n", -1);
     write_file("HS2.C", "static double helper(double x, double y)\n{\n    return x;\n}\nint two(void) { return helper(2, 3); }\n", -1);
@@ -3874,7 +3924,7 @@ static void test_two_exits(void)
     keys(1, KM_ALT | 'F');
     run();
     CHECK("with DOSDEV_BACK=1: File has Exit to DOSDev and Exit to DOS", t_snapped && snap_has("Exit to DOSDev") && snap_has("Exit to DOS "));
-    CHECK("...Alt-X is Exit to DOSDev's key", t_snapped && strstr(snap_row(10), "Exit to DOSDev") && strstr(snap_row(10), "Alt-X"));
+    CHECK("...Alt-X is Exit to DOSDev's key", t_snapped && strstr(snap_row(11), "Exit to DOSDev") && strstr(snap_row(11), "Alt-X"));
     keys(1, KM_ALT | 'X');
     run();
     CHECK("...Alt-X ends DE with exit code 100: DOSDev's IF ERRORLEVEL 100 EXIT", !running && exit_code == 100);

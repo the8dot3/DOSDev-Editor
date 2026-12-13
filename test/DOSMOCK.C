@@ -80,6 +80,7 @@ unsigned long __tb = 0x10000;
 unsigned long ScreenPrimary = 0xB8000;
 
 static int m_pointer = -1;             /* the driver's count of hides: 0 shows it */
+static int m_wheel;
 static int m_mx, m_my, m_buttons, m_presses, m_px, m_py, m_releases, m_rx, m_ry;   /* the mouse, in the driver's pixels: now, and presses not yet asked for */
 static int m_rows = 25, m_cols = 80, m_mode = 3, m_points = 16, m_vga = 1, m_mouse = 1, m_ctrl_c = 1;
 static int m_scan = 2, m_vesa, m_vesa_bios = 1, m_vesa_fail;
@@ -267,7 +268,8 @@ int __dpmi_int(int vec, __dpmi_regs *r)
             note("mouse-");
             m_pointer--;
         } else if (ax == 3) {
-            r->x.bx = (unsigned short)m_buttons;
+            r->x.bx = (unsigned short)(m_buttons | (m_wheel << 8));
+            m_wheel = 0;
             r->x.cx = (unsigned short)m_mx;
             r->x.dx = (unsigned short)m_my;
         } else if (ax == 5) {              /* presses of the left button since last asked, and where the last was */
@@ -284,8 +286,10 @@ int __dpmi_int(int vec, __dpmi_regs *r)
             r->x.dx = (unsigned short)m_ry;
             m_releases = 0;
         }
-        else if (ax == 0x11)
-            r->x.ax = 0;
+        else if (ax == 0x11) {
+            r->x.ax = 0x574D;
+            r->x.cx = 1;
+        }
     } else if (vec == 0x16 && r->h.ah == 0x10) {
         if (khead < ktail)
             r->x.ax = keyq[khead++];
@@ -596,6 +600,7 @@ static void test_quick_click(void)
     fresh();
     plat_init();
     m_buttons = 0;
+    m_wheel = 2;
     m_mx = 20 * 8;                     /* the mouse has moved on since: the click isn't there */
     m_my = 7 * 8;
     m_presses = 1;
@@ -612,6 +617,8 @@ static void test_quick_click(void)
     e2 = mouse.event;
     CHECK(k1 == DK_MOUSE && e1 == M_PRESS && r1 == 5 && c1 == 12, "the press, where it was");
     CHECK(k2 == DK_MOUSE && e2 == M_RELEASE && mouse.row == 5 && mouse.col == 12, "...then the release, where the button came up: a click and a quick move away selects nothing");
+    CHECK(plat_pending() && plat_key() == DK_MOUSE && mouse.event == M_WHEEL && mouse.wheel == 2 && !plat_pending(),
+          "wheel steps behind a quick click are pending and delivered together");
     m_presses = 1;                     /* a fast drag: down at one place, up at another, between two looks */
     m_px = 3 * 8;
     m_py = 2 * 8;

@@ -650,6 +650,14 @@ static int folder_crlf(const Buffer *b)
     return 1;
 }
 
+static void project_label(Buffer *b)
+{
+    Project p;
+    proj_find(b, &p);
+    snprintf(b->project, sizeof b->project, "%s", p.name[0] ? p.name :
+             p.build[0] || p.run[0] ? base_name(p.dir) : "");
+}
+
 int ed_open(const char *named, int line)
 {
     Buffer *b;
@@ -696,6 +704,8 @@ int ed_open(const char *named, int line)
     cur = nfiles++;
     if (opt_suggest)
         words_build(b);          /* now, while a wait is expected, not at the first word typed */
+    project_label(b);
+    if (opt_suggest) sug_headers(b);
     msgs_attach(b);
     marks_attach(b);
     if (r == 1) {
@@ -727,6 +737,8 @@ static int reload_file(Buffer *b)
     b->top = top < b->n ? top : b->n - 1;
     if (opt_suggest)
         words_build(b);
+    project_label(b);
+    if (opt_suggest) sug_headers(b);
     msgs_attach(b);
     marks_fit(b);               /* shorter now: marks past its end go */
     return 0;
@@ -849,6 +861,8 @@ static int save_file(int i, int as)
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
+        project_label(b);
+        if (opt_suggest) sug_headers(b);
         proj_saved(b);              /* its project's next Ctrl-F9 builds first */
         if (changed)
             msgs_saved(b);          /* the build's marks of it fade */
@@ -1884,6 +1898,7 @@ void ed_command(int cmd)
     case C_RUN: proj_build(1); break;
     case C_DEBUG: proj_debug(); break;
     case C_USERSCREEN: plat_user_screen(); scr_sync(); break;
+    case C_PROJECTFILE: proj_open(); break;
     case C_MESSAGES: msgs_list(); break;
     case C_NEXTMSG: msgs_next(1); break;
     case C_PREVMSG: msgs_next(-1); break;
@@ -1909,7 +1924,7 @@ void ed_command(int cmd)
 
 static const struct { int key, cmd; } shortcuts[] = {
     { KM_CTRL | 'N', C_NEW }, { KM_CTRL | 'O', C_OPEN }, { DK_F2, C_SAVE }, { KM_CTRL | 'S', C_SAVE },
-    { KM_CTRL | 'W', C_CLOSE }, { KM_ALT | 'X', C_EXIT }, { KM_CTRL | 'Q', C_EXIT },
+    { KM_CTRL | 'P', C_PROJECTFILE }, { KM_CTRL | 'W', C_CLOSE }, { KM_ALT | 'X', C_EXIT }, { KM_CTRL | 'Q', C_EXIT },
     { KM_CTRL | 'Z', C_UNDO }, { KM_CTRL | KM_SHIFT | 'Z', C_REDO }, { KM_CTRL | 'Y', C_REDO },
     { KM_CTRL | 'X', C_CUT }, { KM_SHIFT | DK_DEL, C_CUT }, { KM_CTRL | 'C', C_COPY }, { KM_CTRL | DK_INS, C_COPY },
     { KM_CTRL | 'V', C_PASTE }, { KM_SHIFT | DK_INS, C_PASTE }, { KM_CTRL | 'A', C_SELALL },
@@ -2350,12 +2365,19 @@ static void scrollbar(Buffer *b, int th)
 
 static void status_line(void)
 {
-    static const struct { const char *label; int cmd; } keys[] = {
+    typedef struct { const char *label; int cmd; } HintKey;
+    static const HintKey project[] = {
+        { " ~F1~ Help ", C_HELP }, { " ~F2~ Save ", C_SAVE }, { " ~Ctrl-P~ Files ", C_PROJECTFILE },
+        { " ~F9~ Build ", C_BUILD }, { " ~Ctrl-F9~ Run ", C_RUN }, { " ~F7~ List ", C_MESSAGES },
+        { NULL, 0 }
+    };
+    static const HintKey plain[] = {
         { " ~F1~ Help ", C_HELP }, { " ~F2~ Save ", C_SAVE }, { " ~Ctrl-O~ Open ", C_OPEN },
-        { " ~Ctrl-F~ Find ", C_FIND }, { " ~F10~ Menu ", C_NONE }, { " ~Alt-X~ Exit ", C_EXIT },
+        { " ~Ctrl-F~ Find ", C_FIND }, { " ~F10~ Menu ", C_NONE }, { " ~Alt-X~ Exit ", C_EXIT }, { NULL, 0 },
     };
     int c = 0, i, r = SR - 1;
     Buffer *b = B;
+    const HintKey *keys = b->project[0] ? project : plain;
     char right[64];
     fill(r, 0, 1, SC, ' ', attr[msg[0] && msg_err ? A_ERROR : A_STATUS]);
     nhints = 0;
@@ -2367,18 +2389,6 @@ static void status_line(void)
         const Ref *ref = NULL;
         const char *g = sug_ghost(b, &ref);
         char t[160];
-        if (g) {
-            int s, x;
-            word_prefix(b, &s);
-            x = hot(r, 0, " ~Tab~ ", attr[A_STATUS], attr[A_STATUSKEY]);
-            snprintf(t, sizeof t, "%.*s%s", b->cx - s, b->ln[b->cy].s + s, g);
-            x += text(r, x, t, attr[A_STATUS], SC - x);
-            if (ref) {
-                snprintf(t, sizeof t, "   %s", ref->sig);
-                text(r, x, t, attr[A_STATUS], SC - x - 1);
-            }
-            return;
-        }
         {
             const Msg *m = msgs_at(b, b->cy);
             if (m && m->kind != M_FOUND) {
@@ -2416,9 +2426,21 @@ static void status_line(void)
                 return;
             }
         }
+        if (g) {
+            int s, x;
+            word_prefix(b, &s);
+            x = hot(r, 0, " ~Tab~ ", attr[A_STATUS], attr[A_STATUSKEY]);
+            snprintf(t, sizeof t, "%.*s%s", b->cx - s, b->ln[b->cy].s + s, g);
+            x += text(r, x, t, attr[A_STATUS], SC - x);
+            if (ref) {
+                snprintf(t, sizeof t, "   %s", ref->sig);
+                text(r, x, t, attr[A_STATUS], SC - x - 1);
+            }
+            return;
+        }
     }
     sprintf(right, "%s %s %s ", lang_name[b->lang], b->crlf ? "CRLF" : "LF", overwrite ? "OVR" : "INS");
-    for (i = 0; i < (int)(sizeof keys / sizeof keys[0]); i++) {
+    for (i = 0; keys[i].label; i++) {
         int w = hotlen(keys[i].label);
         if (c + w > SC - (int)strlen(right) - 1)
             break;
@@ -2463,7 +2485,10 @@ void ed_paint_view(Buffer *b, int is_active)
         put(1, vx + 3, CH_THUMB, attr[A_FRAME]);
         put(1, vx + 4, ']', attr[A_FRAME]);
     }
-    sprintf(t, " %s%s ", buf_modified(b) ? "*" : "", name);
+    if (b->project[0] && (int)(strlen(b->project) + strlen(name)) + 7 <= vw - 20)
+        snprintf(t, sizeof t, " %s / %s%s ", b->project, buf_modified(b) ? "*" : "", name);
+    else
+        sprintf(t, " %s%s ", buf_modified(b) ? "*" : "", name);
     text(1, vx + (vw - (int)strlen(t)) / 2, t, attr[is_active ? A_TITLE : A_FRAME], vw - 10);
     for (i = 0; i < nfiles; i++)
         if (files[i] == b)
@@ -2474,6 +2499,11 @@ void ed_paint_view(Buffer *b, int is_active)
     }
     sprintf(t, " %d:%d ", b->cy + 1, x_of(&b->ln[b->cy], b->cx) + 1);
     text(SR - 2, vx + 2, t, attr[A_FRAME], -1);
+
+    if (is_active && vw >= 40 && msgs_mode()) {
+        const char *mode = msgs_mode();
+        text(SR - 2, vx + vw - 2 - (int)strlen(mode), mode, attr[A_FRAME], -1);
+    }
 
     if (sel)
         sel_range(b, &sl1, &sc1, &sl2, &sc2);

@@ -841,6 +841,8 @@ int plat_pending(void)
 {
     unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), tail = _farpeekw(_dos_ds, BIOS_KBD_TAIL), k;
     int n;
+    if (wheel_left)             /* plat_key will return the buffered steps */
+        return 1;
     for (n = 0; head != tail && n < 16; n++) {
         k = _farpeekw(_dos_ds, 0x400 + head);
         if ((k & 0xFF) == 0xF0 && (k >> 8))

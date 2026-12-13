@@ -17,6 +17,7 @@ typedef struct { const char *label; const char *keys; int cmd; } Item;
 
 static const Item m_file[] = {
     { "~N~ew", "Ctrl-N", C_NEW }, { "~O~pen...", "Ctrl-O", C_OPEN }, { "~S~ave", "F2", C_SAVE },
+    { "Open ~p~roject file...", "Ctrl-P", C_PROJECTFILE },
     { "Save ~a~s...", "", C_SAVEAS }, { "Save a~l~l", "", C_SAVEALL }, SEP,
     { "~C~lose", "Ctrl-W", C_CLOSE }, SEP, { "", "Alt-X", C_EXIT }, { "Exit to ~D~OS", "", C_EXITDOS }, END
 };
@@ -787,6 +788,8 @@ int pick_run(const Pick *p, int sel)
         k = plat_key();
         if (k == DK_ESC)
             return -1;
+        if (p->tab && (k == DK_TAB || k == (KM_SHIFT | DK_TAB)))
+            return PICK_TAB;
         if (k == DK_ENTER)
             return n ? sel : -1;
         if (k == DK_UP || k == DK_DOWN) {
@@ -883,7 +886,7 @@ static const char *size_info(int i)
  * this display can show. The one picked is kept for Save options. */
 void size_box(void)
 {
-    static const Pick p = { "Screen size", " Enter Use it   Esc Cancel ", size_count, size_item, size_info, 0, NULL };
+    static const Pick p = { "Screen size", " Enter Use it   Esc Cancel ", size_count, size_item, size_info, 0, NULL, NULL, 0 };
     int i, now = 0, r, c;
     size_count("");
     for (i = 0; i < nsizes; i++)

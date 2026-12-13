@@ -158,6 +158,7 @@ typedef struct Words Words;   /* a file's words and how often each is used: SUGG
 typedef struct {
     Line *ln; int n, cap;
     char path[DE_PATH];        /* empty: untitled */
+    char project[64];          /* cached display name, no disk access during painting */
     int crlf, final_nl, ctrlz, lang, isnew;
     long disk_size;            /* ... and its size */
     long disk_time;            /* the file's time on disk when loaded or saved; 0: not there then */
@@ -225,7 +226,7 @@ int  ref_in(int lang, const Ref *r);             /* ... is this entry in it? (C+
 const Ref *ref_find(int lang, const char *name, int n);
 
 /* ---- suggestions: SUGGEST.C ------------------------------------------------ */
-typedef struct { char word[40]; int score; const Ref *ref; } Cand;
+typedef struct { char word[40]; int score; const Ref *ref; const char *origin; } Cand;
 extern int opt_suggest;
 int  sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max);
 void sug_update(Buffer *b);                      /* the ghost for what's typed */
@@ -252,6 +253,10 @@ extern int opt_hints;
 const char *hint_now(Buffer *b, int *from, int *to, const char **where);
 void hint_fit(const char *sig, int from, int to, int w, char *out, int *ofrom, int *oto);   /* cut to w */
 #define SIG_MAX 200
+typedef struct { char name[40], file[16]; } Prototype;
+int hint_prototypes(Buffer *b, Prototype *out, int max);
+void sug_headers(Buffer *b);
+void sug_invalidate(void);
 void hint_reset(void);                           /* a build: look every name up again */
 void hint_saved(const Buffer *b);                /* b saved: what came from it is looked up again */
 void hint_forget(const Buffer *b);               /* b closing */
@@ -286,6 +291,7 @@ void path_join(const char *dir, const char *name, char *out);   /* dir/name; an 
 int  is_dir(const char *path);
 void proj_build(int then_run);         /* F9; Ctrl+F9 builds if needed, then runs (2: debugs) */
 void proj_debug(void);                 /* Project > Debug: builds if needed, then debugs */
+void proj_open(void);
 void proj_commands(void);              /* Project > Commands */
 int  msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int *col, const char **text);
 void msgs_set(const char *title, const char *dir, const char *log);   /* a build log; NULL title: add to them */
@@ -293,6 +299,7 @@ void msgs_shown_columns(void);         /* ... DOSDev's: its columns count tabs t
 void msgs_add(const char *text, const char *path, int line, int col, int kind);
 void msgs_clear(const char *title);
 int  msgs_count(int kind);
+const char *msgs_mode(void);
 void msgs_list(void);                  /* the Messages window */
 void msgs_next(int dir);               /* F8 and Shift+F8 */
 void msgs_attach(Buffer *b);           /* a file was opened */
@@ -447,7 +454,7 @@ enum {
     C_FIND, C_FINDNEXT, C_FINDPREV, C_REPLACE, C_GOTO, C_MATCH,
     C_NEXT, C_PREV, C_NUMBERS, C_SPACES, C_INDENTSIZE, C_TABSIZE, C_AUTO,
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
-    C_LOOKUP, C_FASTKEYS, C_BUILD, C_REBUILD, C_RUN, C_USERSCREEN, C_MESSAGES, C_NEXTMSG,
+    C_LOOKUP, C_FASTKEYS, C_BUILD, C_REBUILD, C_RUN, C_USERSCREEN, C_PROJECTFILE, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
@@ -479,7 +486,9 @@ typedef struct {
     int filter;                        /* does typing filter it? */
     int (*del)(int i);                 /* Del on line i: 1 if it went; NULL: Del does nothing */
     int (*skip)(int i);                /* Up and Down pass over line i; NULL: none */
+    int tab;                           /* Tab switches result sets */
 } Pick;
+#define PICK_TAB (-2)
 int  pick_run(const Pick *p, int sel);    /* the line picked, or -1 */
 void busy_box(const char *title, const char *line1, const char *line2);   /* shown, not waited on */
 void busy_seconds(void);                  /* ... with the next build's seconds counting in it */

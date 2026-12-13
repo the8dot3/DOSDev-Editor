@@ -501,8 +501,8 @@ static int list_del(int i)
 
 void marks_list(int kind)
 {
-    static const Pick breaks = { "Breakpoints", " Enter Go there   Del Remove   Esc Close ", list_count, list_item, NULL, 0, list_del };
-    static const Pick books = { "Bookmarks", " Enter Go there   Del Remove   Esc Close ", list_count, list_item, NULL, 0, list_del };
+    static const Pick breaks = { "Breakpoints", " Enter Go there   Del Remove   Esc Close ", list_count, list_item, NULL, 0, list_del, NULL, 0 };
+    static const Pick books = { "Bookmarks", " Enter Go there   Del Remove   Esc Close ", list_count, list_item, NULL, 0, list_del, NULL, 0 };
     int i;
     list_kind = kind;
     i = pick_run(kind == MK_BREAK ? &breaks : &books, 0);

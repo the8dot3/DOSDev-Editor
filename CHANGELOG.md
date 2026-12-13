@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Ctrl-P filters project files by relative path. Alt-Left returns to
+  the previous location. The project frame and status bar show the
+  project name and the build and run keys.
+- F7 keeps Build and Search separately. Tab switches lists. F8 resumes
+  each list independently and searches leave compiler markers intact.
+- C and C++ completion uses common declarations and quoted headers.
+  Ctrl-Space still lists ordinary words. Tab only takes visible suggestions.
+- Buffered mouse wheel steps count as pending input.
+
 ## 0.10.3
 
 The mouse, from the owner's first days with 0.10.2.

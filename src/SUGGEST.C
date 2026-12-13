@@ -13,7 +13,7 @@
 
 int opt_suggest = 1;
 
-static char ghost[40];
+static char ghost[40], offered[40];
 static const Ref *ghost_ref;
 static const Buffer *gb;
 static Buffer *wanted;          /* typed into: the ghost is worked out when it's drawn */
@@ -79,8 +79,10 @@ static unsigned hash(const char *s, int n)
 
 #define WORD_MAX 40             /* longer words aren't suggested */
 
-typedef struct { int off, count, next; unsigned char len; } Entry;
+typedef struct { int off, count, next, declarations; unsigned char len; } Entry;
 struct Words {
+    Prototype *api;
+    int napi;
     int lang;
     Entry *e; int n, cap;       /* every word ever seen; a count of 0 is unused */
     int *slot, mask;            /* hash table: entry + 1, 0 empty */
@@ -109,6 +111,7 @@ static void words_delete(Words *w)
 {
     if (!w)
         return;
+    free(w->api);
     free(w->e);
     free(w->slot);
     free(w->text);
@@ -129,13 +132,14 @@ static int *find_slot(Words *w, const char *s, int n)
     }
 }
 
-static void count_word(Words *w, const char *s, int n, int delta)
+static void count_word(Words *w, const char *s, int n, int delta, int declared)
 {
     int *slot = find_slot(w, s, n);
     Entry *x;
     if (*slot) {
         x = &w->e[*slot - 1];
         x->count += delta;
+        x->declarations += declared * delta;
         if (x->count < 0)
             x->count = 0;       /* can't happen; words_check would say */
         return;
@@ -155,6 +159,7 @@ static void count_word(Words *w, const char *s, int n, int delta)
     x->off = w->used;
     x->len = (unsigned char)n;
     x->count = delta;
+    x->declarations = declared * delta;
     memcpy(w->text + w->used, s, n);
     w->used += n;
     x->next = w->head[letter_of(*s)];
@@ -170,6 +175,27 @@ static void count_word(Words *w, const char *s, int n, int delta)
     }
 }
 
+/* A conservative line-local test for common C declarations. Avoid
+ * treating prose and calls as declarations. Indexing must give the same
+ * result when a line is removed as when it was added. */
+static int declared_here(const char *line, int at)
+{
+    static const char types[] = " int long short unsigned signed char double float void bool size_t FILE auto struct enum union ";
+    char token[32];
+    int end = at, i;
+    while (end && strchr(" \t*&", line[end - 1])) end--;
+    if (!end || end == at) return 0;
+    i = end;
+    while (i && (isalnum((unsigned char)line[i - 1]) || line[i - 1] == '_')) i--;
+    if (end == i || end - i > 28) return 0;
+    snprintf(token, sizeof token, " %.*s ", end - i, line + i);
+    if (!strstr(types, token) && strcmp(token, " define ")) return 0;
+    while (i && (line[i-1] == ' ' || line[i-1] == '\t')) i--;
+    if (!strcmp(token, " define ")) return i > 0 && line[i-1] == '#';
+    return !i || strchr("(,{;", line[i-1]) || (i >= 6 && !memcmp(line+i-6, "static", 6))
+           || (i >= 5 && !memcmp(line+i-5, "const", 5));
+}
+
 static void count_line(Words *w, const Line *L, int delta)
 {
     int i;
@@ -180,7 +206,7 @@ static void count_line(Words *w, const Line *L, int delta)
         while (i < L->len && is_word_char(w->lang, (unsigned char)L->s[i]))
             i++;
         if ((isalpha(ch) || ch == '_') && i - s >= 2 && i - s < WORD_MAX)
-            count_word(w, L->s + s, i - s, delta);
+            count_word(w, L->s + s, i - s, delta, (w->lang == L_C || w->lang == L_CPP) && declared_here(L->s, s));
     }
 }
 
@@ -201,6 +227,28 @@ void words_build(Buffer *b)
         count_line(b->words, &b->ln[l], 1);
 }
 
+void sug_invalidate(void)
+{
+    int i;
+    for (i = 0; i < nfiles; i++)
+        if (files[i]->words)
+            files[i]->words->napi = 0;
+}
+
+void sug_headers(Buffer *b)
+{
+    static Prototype api[256];
+    int n;
+    if (!b->path[0] || (b->lang != L_C && b->lang != L_CPP)) return;
+    words_build(b);
+    n = hint_prototypes(b, api, 256);
+    b->words->napi = n;
+    if (n) {
+        b->words->api = xrealloc(b->words->api, n * sizeof *api);
+        memcpy(b->words->api, api, n * sizeof *api);
+    }
+}
+
 void words_line(Buffer *b, int l, int delta)
 {
     if (!b->words)
@@ -209,6 +257,8 @@ void words_line(Buffer *b, int l, int delta)
         words_free(b);          /* renamed to another language: made again */
         return;
     }
+    if (b->words->napi && b->ln[l].len && strchr(b->ln[l].s, '#'))
+        b->words->napi = 0;
     count_line(b->words, &b->ln[l], delta);
 }
 
@@ -233,7 +283,7 @@ int words_check(Buffer *b)
     for (i = 0; ok && i < fresh->n; i++) {
         const Entry *x = &fresh->e[i];
         int *slot = find_slot(w, fresh->text + x->off, x->len);
-        if (!*slot || w->e[*slot - 1].count != x->count)
+        if (!*slot || w->e[*slot - 1].count != x->count || w->e[*slot - 1].declarations != x->declarations)
             ok = 0;
     }
     words_delete(fresh);
@@ -242,12 +292,15 @@ int words_check(Buffer *b)
 
 /* ---- candidates -------------------------------------------------------------- */
 
+/* For C and C++, ordinary words contribute at most 4 * (4 + 15 * 2)
+ * points across all 16 buffers. They cannot trigger an inline suggestion. */
+enum { KEYWORD = 180, LIBRARY = 250, HEADER = 400, DECLARED = 600 };
 #define POOL 1024               /* candidates gathered, before the best are kept */
 
 static Cand pool[POOL];
 static int npool, pslot[POOL * 2];
 
-static void add(const char *w, int wn, int score, const Ref *ref)
+static void add(const char *w, int wn, int score, const Ref *ref, const char *origin)
 {
     unsigned h;
     if (wn >= WORD_MAX)
@@ -258,6 +311,7 @@ static void add(const char *w, int wn, int score, const Ref *ref)
         if (*slot) {
             c = &pool[*slot - 1];
             if ((int)strlen(c->word) == wn && !memcmp(c->word, w, wn)) {
+                if (origin && score > c->score) c->origin = origin;
                 c->score += score;
                 if (ref && !c->ref)
                     c->ref = ref;
@@ -270,6 +324,7 @@ static void add(const char *w, int wn, int score, const Ref *ref)
         c = &pool[npool];
         memcpy(c->word, w, wn);
         c->word[wn] = 0;
+        c->origin = origin;
         c->score = score;
         c->ref = ref;
         *slot = ++npool;
@@ -313,7 +368,9 @@ static void from_file(Buffer *f, const char *p, int plen, const char *self, int 
             if (self && x->len == selfn && !memcmp(s, self, selfn))
                 n--;
             if (n > 0)
-                add(s, x->len, n * score, NULL);
+                add(s, x->len, (f->lang == L_C || f->lang == L_CPP)
+                    ? (x->declarations && score == 4 ? DECLARED : 0) + (n > 4 ? 4 : n) * score
+                    : n * score, NULL, NULL);
         }
     }
 }
@@ -336,15 +393,15 @@ static int after_std(const Buffer *b, int s)
     return 0;
 }
 
-/* In C++, is the word that starts at s written after . or ->? Then it is
+/* In C or C++, is the word that starts at s written after . or ->? Then it is
  * a member, and the reference's other names (std::find for s.find) are
  * not it: they are neither suggested nor shown. */
 int after_member(const Buffer *b, int s)
 {
     const char *t = b->ln[b->cy].s;
-    if (b->lang != L_CPP)
+    if (b->lang != L_CPP && b->lang != L_C)
         return 0;
-    while (s > 0 && t[s - 1] == ' ')
+    while (s > 0 && (t[s - 1] == ' ' || t[s - 1] == '\t'))
         s--;
     return (s > 0 && t[s - 1] == '.') || (s > 1 && t[s - 1] == '>' && t[s - 2] == '-');
 }
@@ -357,6 +414,7 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
     const Line *L = &b->ln[b->cy];
     /* the word at the cursor: the one being typed */
     word_prefix(b, &s);
+    if (after_member(b, s)) return 0;
     in_std = after_std(b, s);
     if ((plen < 1 && !in_std) || plen >= (int)sizeof pre)
         return 0;
@@ -368,6 +426,13 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
         ;
     self = e > s && (isalpha((unsigned char)L->s[s]) || L->s[s] == '_') ? L->s + s : NULL;
     if (!in_std) {
+        words_build(b);
+        for (i = 0; i < b->words->napi; i++) {
+            const Prototype *api = &b->words->api[i];
+            int len = (int)strlen(api->name);
+            if (starts_like(api->name, len, pre, plen))
+                add(api->name, len, HEADER, NULL, api->file);
+        }
         from_file(b, pre, plen, self, e - s, 4);
         for (k = 0; k < nfiles; k++)
             if (files[k] != b && lang_family(files[k]->lang) == lang_family(b->lang))
@@ -375,7 +440,7 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
     }
     /* the reference: in C++ its own entries first, then C's (add keeps the
      * first entry it is given for a word) */
-    for (pass = 0; rl >= 0 && !after_member(b, s) && pass < (rl == L_CPP && !in_std ? 2 : 1); pass++)
+    for (pass = 0; rl >= 0 && pass < (rl == L_CPP && !in_std ? 2 : 1); pass++)
         for (i = 0; i < nrefs; i++) {
             const Ref *r = &refs[i];
             int rn = (int)strlen(r->name), ok = 1;
@@ -383,7 +448,7 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
                 if (!is_word_char(b->lang, (unsigned char)r->name[k]))
                     ok = 0;              /* string::size: not a word to type */
             if (ok && r->lang == (pass ? L_C : rl) && starts_like(r->name, rn, pre, plen))
-                add(r->name, rn, 3, r);
+                add(r->name, rn, rl == L_C || rl == L_CPP ? LIBRARY : 3, r, NULL);
         }
     nl = in_std ? 0 : lang_lists(b->lang, lists);
     for (k = 0; k < nl; k++) {
@@ -395,7 +460,7 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
             for (z = t; *z && *z != ' '; z++)
                 ;
             if (z > t && starts_like(t, (int)(z - t), pre, plen))
-                add(t, (int)(z - t), 1, NULL);
+                add(t, (int)(z - t), rl == L_C || rl == L_CPP ? KEYWORD : 1, NULL, NULL);
             t = z;
         }
     }
@@ -456,7 +521,7 @@ void sug_update(Buffer *b)
     const Line *L = &b->ln[b->cy];
     int s, plen = word_prefix(b, &s), n;
     sug_clear();
-    if (!opt_suggest || plen < 2 || b->sel)
+    if (!opt_suggest || plen < ((b->lang == L_C || b->lang == L_CPP) ? 3 : 2) || b->sel)
         return;
     if (!isalpha((unsigned char)L->s[s]) && L->s[s] != '_')
         return;
@@ -467,7 +532,11 @@ void sug_update(Buffer *b)
     n = sug_collect(b, L->s + s, plen, v, 64);
     if (!n)
         return;
-    snprintf(ghost, sizeof ghost, "%s", v[0].word + plen);
+    if ((b->lang == L_C || b->lang == L_CPP) &&
+        (v[0].score < KEYWORD || strncmp(v[0].word, L->s + s, plen)))
+        return;                         /* ordinary words are for Ctrl-Space */
+    strcpy(offered, v[0].word);
+    strcpy(ghost, offered + plen);
     ghost_ref = v[0].ref;
     gb = b;
     gl = b->cy;
@@ -485,26 +554,12 @@ const char *sug_ghost(const Buffer *b, const Ref **ref)
 
 int sug_take(Buffer *b)
 {
-    int s, plen;
-    char w[80];
-    const Line *L;
-    if (wanted == b)
-        sug_update(b);          /* typed faster than drawn: the ghost it would show */
-    if (!sug_ghost(b, NULL))
-        return 0;
-    L = &b->ln[b->cy];
-    plen = word_prefix(b, &s);
-    /* the whole word as suggested, in the case it was suggested in */
-    {
-        static Cand v[64];
-        int n = sug_collect(b, L->s + s, plen, v, 64);
-        if (n)
-            snprintf(w, sizeof w, "%s", v[0].word);
-        else
-            snprintf(w, sizeof w, "%.*s%s", plen, L->s + s, ghost);
-    }
+    int s;
+    if (wanted == b || !sug_ghost(b, NULL))
+        return 0;              /* never accept an ending that was not shown */
+    word_prefix(b, &s);
     sug_clear();
-    ed_put_word(s, w);
+    ed_put_word(s, offered);
     return 1;
 }
 
@@ -514,10 +569,15 @@ void sug_popup(Buffer *b)
 {
     static Cand v[200];
     int sel = 0, top = 0;
+    sug_headers(b);
     for (;;) {
         const Line *L = &b->ln[b->cy];
         int s, plen = word_prefix(b, &s), n, i, w = 24, h, r, c, row, col, k, lh;
         char t[120];
+        if (after_member(b, s)) {
+            ed_message(0, "Member type unknown. F12 goes to a definition.");
+            return;
+        }
         if (plen == 0 && !after_std(b, s)) {
             ed_message(1, "Type the start of a word, then Ctrl-Space lists the ways to finish it.");
             return;
@@ -557,7 +617,9 @@ void sug_popup(Buffer *b)
             int on = top + i == sel;
             fill(r + 1 + i, c + 1, 1, w - 2, ' ', attr[on ? A_LISTSEL : A_LIST]);
             text(r + 1 + i, c + 2, x->word, attr[on ? A_LISTSEL : A_LIST], w - 8);
-            if (x->ref)
+            if (x->origin)
+                text(r + 1 + i, c + w - 6, "hdr", attr[on ? A_LISTSEL : A_LIST], 3);
+            else if (x->ref)
                 text(r + 1 + i, c + w - 6, x->ref->lang == L_ASM && strchr(x->ref->where, 'h') ? "int" : "ref", attr[on ? A_LISTSEL : A_LIST], 3);
         }
         if (n > lh) {
@@ -567,7 +629,9 @@ void sug_popup(Buffer *b)
         shadow(r, c, h, w);
         /* the selected word's entry, on the status line */
         fill(SR - 1, 0, 1, SC, ' ', attr[A_STATUS]);
-        if (v[sel].ref)
+        if (v[sel].origin)
+            snprintf(t, sizeof t, " %s   %s", v[sel].word, v[sel].origin);
+        else if (v[sel].ref)
             snprintf(t, sizeof t, " %s   %s", v[sel].ref->sig, v[sel].ref->where);
         else
             snprintf(t, sizeof t, " Enter or Tab: %s    Esc: none", v[sel].word);
