@@ -1,11 +1,9 @@
-# DE 0.10.3, built
+# DE 0.11.0, built
 
-These are the built files of DE 0.10.3, made by `make dist` from this
-repository. The package for DOSDev is as it was made from commit e5fb35b
-(DE 0.10.3's source); DE.ZIP was made after, from a later commit that
-changed only how these files are made: the program is the same.
+These are the built files of DE 0.11.0, made by `make dist` from this
+repository: the source as of commit 8a15ecf.
 
-- `de-0.10.3.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
+- `de-0.11.0.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
   package, pick this file. It takes the place of DOSDev's own DE.
 - `DE.ZIP`: DE by itself, for any DOS (FreeDOS, MS-DOS) on a 386 or newer,
   without DOSDev: unzip it, and run BIN\DE.EXE. CWSDPMI.EXE, the DPMI server
