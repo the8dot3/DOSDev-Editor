@@ -5,7 +5,7 @@ the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
 Everything here was checked against the code at commit `60aa455`, which
-is DE 0.10.3 (0.10.2 with the mouse fixed; 0.10.2: 0.10.1 with fixes from a second round of walk-throughs; 0.10.1: 0.10 with fixes from two walk-throughs; 0.10 had fixes found by a day's use: two ways out, recovery copies,
+is DE 0.11.0 (0.10.3 with quick open, going back, and completion from your headers; 0.10.3: 0.10.2 with the mouse fixed; 0.10.2: 0.10.1 with fixes from a second round of walk-throughs; 0.10.1: 0.10 with fixes from two walk-throughs; 0.10 had fixes found by a day's use: two ways out, recovery copies,
 Replace going round, columns from DOSDev, and more; see CHANGELOG.md),
 on 0.9.1: 0.9's breakpoints for GDB and bookmarks, the word under the
 cursor's uses marked, a column guide, and DOSDev's screen size, on top

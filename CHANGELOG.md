@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
+
+The editor grows towards an IDE: finding your way around a project, and
+completion that knows your own code.
 
 - Ctrl-P filters project files by relative path. Alt-Left returns to
   the previous location. The project frame and status bar show the
