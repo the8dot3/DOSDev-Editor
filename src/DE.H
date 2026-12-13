@@ -226,7 +226,8 @@ int  ref_in(int lang, const Ref *r);             /* ... is this entry in it? (C+
 const Ref *ref_find(int lang, const char *name, int n);
 
 /* ---- suggestions: SUGGEST.C ------------------------------------------------ */
-typedef struct { char word[40]; int score; const Ref *ref; const char *origin; } Cand;
+typedef struct { char name[40], file[16], signature[80]; } Prototype;
+typedef struct { char word[40]; int score; const Ref *ref; const Prototype *origin; } Cand;
 extern int opt_suggest;
 int  sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max);
 void sug_update(Buffer *b);                      /* the ghost for what's typed */
@@ -253,7 +254,6 @@ extern int opt_hints;
 const char *hint_now(Buffer *b, int *from, int *to, const char **where);
 void hint_fit(const char *sig, int from, int to, int w, char *out, int *ofrom, int *oto);   /* cut to w */
 #define SIG_MAX 200
-typedef struct { char name[40], file[16]; } Prototype;
 int hint_prototypes(Buffer *b, Prototype *out, int max);
 void sug_headers(Buffer *b);
 void sug_invalidate(void);

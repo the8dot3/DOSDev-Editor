@@ -300,7 +300,7 @@ enum { KEYWORD = 180, LIBRARY = 250, HEADER = 400, DECLARED = 600 };
 static Cand pool[POOL];
 static int npool, pslot[POOL * 2];
 
-static void add(const char *w, int wn, int score, const Ref *ref, const char *origin)
+static void add(const char *w, int wn, int score, const Ref *ref, const Prototype *origin)
 {
     unsigned h;
     if (wn >= WORD_MAX)
@@ -431,7 +431,7 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
             const Prototype *api = &b->words->api[i];
             int len = (int)strlen(api->name);
             if (starts_like(api->name, len, pre, plen))
-                add(api->name, len, HEADER, NULL, api->file);
+                add(api->name, len, HEADER, NULL, api);
         }
         from_file(b, pre, plen, self, e - s, 4);
         for (k = 0; k < nfiles; k++)
@@ -596,12 +596,12 @@ void sug_popup(Buffer *b)
         if (sel < top) top = sel;
         if (sel >= top + lh) top = sel - lh + 1;
         for (i = 0; i < n; i++) {
-            int iw = (int)strlen(v[i].word) + (v[i].ref ? 8 : 4);
+            int tag = v[i].origin ? (int)strlen(v[i].origin->file) : v[i].ref ? 3 : 0;
+            int iw = (int)strlen(v[i].word) + 4 + (tag ? tag + 2 : 0);
             if (iw > w)
                 w = iw;
         }
-        if (w > 44)
-            w = 44;
+        if (w > SC) w = SC;
         h = lh + 2;
         ed_paint();
         ed_cursor(&row, &col);
@@ -615,12 +615,13 @@ void sug_popup(Buffer *b)
         for (i = 0; i < lh; i++) {
             const Cand *x = &v[top + i];
             int on = top + i == sel;
-            fill(r + 1 + i, c + 1, 1, w - 2, ' ', attr[on ? A_LISTSEL : A_LIST]);
-            text(r + 1 + i, c + 2, x->word, attr[on ? A_LISTSEL : A_LIST], w - 8);
-            if (x->origin)
-                text(r + 1 + i, c + w - 6, "hdr", attr[on ? A_LISTSEL : A_LIST], 3);
-            else if (x->ref)
-                text(r + 1 + i, c + w - 6, x->ref->lang == L_ASM && strchr(x->ref->where, 'h') ? "int" : "ref", attr[on ? A_LISTSEL : A_LIST], 3);
+            const char *tag = x->origin ? x->origin->file : !x->ref ? NULL :
+                              x->ref->lang == L_ASM && strchr(x->ref->where, 'h') ? "int" : "ref";
+            int colour = attr[on ? A_LISTSEL : A_LIST];
+            fill(r + 1 + i, c + 1, 1, w - 2, ' ', colour);
+            text(r + 1 + i, c + 2, x->word, colour, w - 4);
+            if (tag)
+                text(r + 1 + i, c + w - 2 - (int)strlen(tag), tag, colour, (int)strlen(tag));
         }
         if (n > lh) {
             snprintf(t, sizeof t, " %d/%d ", sel + 1, n);
@@ -630,7 +631,7 @@ void sug_popup(Buffer *b)
         /* the selected word's entry, on the status line */
         fill(SR - 1, 0, 1, SC, ' ', attr[A_STATUS]);
         if (v[sel].origin)
-            snprintf(t, sizeof t, " %s   %s", v[sel].word, v[sel].origin);
+            snprintf(t, sizeof t, " %s", v[sel].origin->signature);
         else if (v[sel].ref)
             snprintf(t, sizeof t, " %s   %s", v[sel].ref->sig, v[sel].ref->where);
         else

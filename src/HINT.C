@@ -377,6 +377,9 @@ int hint_prototypes(Buffer *b, Prototype *out, int max)
             memcpy(out[n].name, start, open - start);
             out[n].name[open - start] = 0;
             if (decl(h->ln, h->n, l, out[n].name, (int)(open - start), sig)) {
+                snprintf(out[n].signature, sizeof out[n].signature, "%.79s", sig);
+                if (strlen(sig) >= sizeof out[n].signature)
+                    strcpy(out[n].signature + sizeof out[n].signature - 4, "...");
                 snprintf(out[n].file, sizeof out[n].file, "%.15s", base_name(inc));
                 n++;
             }

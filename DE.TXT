@@ -148,9 +148,10 @@ headers, library names and keywords. Other words from open files are
 available with Ctrl-Space. DE stays quiet after . and -> because it
 cannot tell which members belong to the object.
 
-Ctrl-Space refreshes the header list. A function marked hdr comes from
-one of the first eight direct #include "..." lines. The status line
-names its header. DE keeps up to 256 prototypes per source file.
+Ctrl-Space refreshes the header list. The header appears beside each
+function and its signature appears below. DE checks the first eight
+direct #include "..." lines and keeps up to 256 prototypes per source.
+Unopened headers larger than 64 KB are skipped for completion.
 
 In other languages the list draws on words in open files, the
 reference and language keywords.

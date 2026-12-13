@@ -2759,7 +2759,7 @@ static void test_hints(void)
     CHECK("quoted header completes without opening it", strstr(row_text(24), "Tab score_add") && nfiles == 1);
     keys(1, KM_CTRL | ' ');
     run();
-    CHECK("the completion list names the header and shares the hint cache", snap_has("GAME.H") && hint_disk_reads == n + 1);
+    CHECK("the completion list names the header and shares the hint cache", snap_has("score_add  ") && snap_has("  GAME.H") && snap_has("void score_add(long points)") && hint_disk_reads == n + 1);
     keys(2, KM_CTRL | 'A', DK_DEL);
     type("art.st");
     run();
