@@ -251,7 +251,7 @@ static int locate(void)
     if (!file || !line) return 0;
     full_path(file, path);
     if (ed_jump(path, line, 0)) return 0;
-    snprintf(at_file, sizeof at_file, "%s", path);
+    snprintf(at_file, sizeof at_file, "%s", B_CUR->path);      /* as the editor names the file it opened */
     at_line = line - 1;
     return up ? 2 : 1;
 }
