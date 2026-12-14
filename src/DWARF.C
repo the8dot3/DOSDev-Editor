@@ -937,3 +937,75 @@ void dw_value(const DwVar *v, const DwFunc *f, const DwMachine *m, char *out, in
     if (!k) { add(out, n, "(not kept here)"); return; }
     value(v->type, m, addr, k == 2, out, n, 0);
 }
+
+/* ---- inside a value: fields and elements ----------------------------------------- */
+
+static unsigned long size_of(unsigned long type)
+{
+    Die d;
+    Cur kids;
+    const Unit *u;
+    if (!real_type(type, &d, &kids, &u)) return 0;
+    if (d.tag == T_POINTER) return 4;
+    if (d.tag == T_ARRAY) {
+        return (unsigned long)array_count(kids, u) * size_of(d.type);
+    }
+    return d.size;
+}
+
+int dw_member(unsigned long type, const char *name, unsigned long *mtype, unsigned long *offset)
+{
+    Die d, k;
+    Cur kids;
+    const Unit *u;
+    if (!real_type(type, &d, &kids, &u) || (d.tag != T_STRUCT && d.tag != T_UNION)) return 0;
+    while (kids.p < kids.end && die_read(&kids, u, &k)) {
+        if (k.tag == T_MEMBER && k.name && !strcmp(k.name, name)) {
+            *mtype = k.type;
+            *offset = (unsigned long)k.member;
+            return 1;
+        }
+        if (k.kids) skip_kids(&kids, u, &k);
+    }
+    return 0;
+}
+
+int dw_element(unsigned long type, unsigned long *etype, unsigned long *esize, int *is_pointer)
+{
+    Die d, k;
+    Cur kids;
+    const Unit *u;
+    int ranges = 0;
+    if (!real_type(type, &d, &kids, &u) || !d.type) return 0;
+    if (d.tag == T_ARRAY) {
+        /* int a[3][4] is written as one array with two ranges: its
+         * rows have no type of their own to hand back. One range only. */
+        while (kids.p < kids.end && die_read(&kids, u, &k))
+            if (k.tag == T_SUBRANGE) ranges++;
+        if (ranges != 1) return 0;
+    } else if (d.tag != T_POINTER) {
+        return 0;
+    }
+    *is_pointer = d.tag == T_POINTER;
+    *etype = d.type;
+    *esize = size_of(d.type);
+    return *esize != 0;
+}
+
+int dw_scalar(unsigned long type, int *size)
+{
+    Die d;
+    if (!real_type(type, &d, NULL, NULL)) return 0;
+    if (d.tag == T_POINTER) { *size = 4; return DW_POINTER; }
+    if (d.tag == T_ENUM) { *size = d.size ? (int)d.size : 4; return DW_INT; }
+    if (d.tag != T_BASE || !d.size || d.size > 8) return 0;
+    *size = (int)d.size;
+    if (d.enc == 4) return DW_FLOAT;
+    return d.enc == 7 || d.enc == 8 || d.enc == 2 ? DW_UINT : DW_INT;
+}
+
+void dw_value_at(unsigned long type, const DwMachine *m, unsigned long addr, int in_reg, char *out, int n)
+{
+    if (n > 0) out[0] = 0;
+    value(type, m, addr, in_reg, out, n, 0);
+}

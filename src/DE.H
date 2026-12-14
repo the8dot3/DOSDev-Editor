@@ -304,12 +304,14 @@ void plat_dbg_regs(unsigned long reg[8], unsigned long *pc);   /* EAX ECX EDX EB
 void plat_dbg_set_pc(unsigned long pc);
 int  plat_dbg_read(unsigned long addr, void *buf, int n);      /* 1: read */
 int  plat_dbg_write(unsigned long addr, const void *buf, int n);
+void plat_dbg_on_break(void (*fn)(void));          /* what Ctrl+Break calls while the program runs (set before plat_dbg_start) */
 void plat_dbg_end(void);                               /* the program let go, wherever it was */
 void plat_dbg_screen(int theirs);  /* 1: the program's screen, before it runs. 0: DE's back, the program's kept. 2: it ended: its last screen kept for Alt-F5 */
 void plat_dbg_show(void);          /* the program's screen until a key */
 void dbg_start(const Project *p);  /* Project > Debug, Alt-F9 */
 void dbg_stop(void);
 int  dbg_active(void);
+int  dbg_refuses(int cmd);         /* a command that can't be done while a program is stopped: 1, and says so */
 int  dbg_key(int k);               /* a key while a program is stopped: 1 if it was the debugger's */
 void dbg_command(int cmd);
 void dbg_sync(void);               /* the breakpoints changed: into the program */

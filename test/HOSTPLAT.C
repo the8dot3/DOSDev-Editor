@@ -256,6 +256,7 @@ void plat_dbg_regs(unsigned long reg[8], unsigned long *pc) { memset(reg, 0, 8 *
 void plat_dbg_set_pc(unsigned long pc) { (void)pc; }
 int  plat_dbg_read(unsigned long addr, void *buf, int n) { (void)addr; memset(buf, 0, (size_t)n); return 0; }
 int  plat_dbg_write(unsigned long addr, const void *buf, int n) { (void)addr; (void)buf; (void)n; return 0; }
+void plat_dbg_on_break(void (*fn)(void)) { (void)fn; }
 void plat_dbg_end(void) { }
 void plat_dbg_screen(int theirs) { (void)theirs; }
 void plat_dbg_show(void) { }

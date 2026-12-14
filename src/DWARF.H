@@ -75,4 +75,19 @@ int  dw_where(const DwVar *v, const DwFunc *f, const DwMachine *m, unsigned long
 void dw_value(const DwVar *v, const DwFunc *f, const DwMachine *m, char *out, int n);
 void dw_type_name(unsigned long type, char *out, int n);
 
+/* Inside a value, for p.x, a[3] and q->next: the caller walks the
+ * expression and asks one step at a time.
+ * dw_member: the field of that name in a struct or union: its type and
+ * how many bytes into the struct it starts.
+ * dw_element: what an array holds or a pointer points to: its type and
+ * size in bytes; *is_pointer says which of the two it was.
+ * dw_scalar: 0 if the type is not one plain value; else its *size and
+ * what it is: DW_INT, DW_UINT, DW_FLOAT or DW_POINTER.
+ * dw_value_at: as dw_value, for a type at an address in memory. */
+enum { DW_INT = 1, DW_UINT, DW_FLOAT, DW_POINTER };
+int  dw_member(unsigned long type, const char *name, unsigned long *mtype, unsigned long *offset);
+int  dw_element(unsigned long type, unsigned long *etype, unsigned long *esize, int *is_pointer);
+int  dw_scalar(unsigned long type, int *size);
+void dw_value_at(unsigned long type, const DwMachine *m, unsigned long addr, int in_reg, char *out, int n);
+
 #endif

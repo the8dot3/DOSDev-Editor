@@ -8,6 +8,7 @@
  * (Tried in DOSBox-X: its hardware breakpoints, the debug registers, do
  * not stop a program, so DE never uses them; INT 3 and the trap flag
  * do.) */
+#include <dpmi.h>
 #include <setjmp.h>
 #include <string.h>
 #include <debug/dbgcom.h>
@@ -18,6 +19,54 @@
 static jmp_buf start;
 static int loaded;
 
+/* Ctrl+Break while the program runs.
+ *
+ * A program stuck in a loop never comes back by itself, and nothing in
+ * it is waiting for a key. The keyboard still works: the BIOS answers
+ * every key, and on Ctrl+Break it calls interrupt 1Bh. DE puts a
+ * function of its own there for the session. The BIOS runs in real
+ * mode and DE in protected mode, so what goes in the interrupt table is
+ * a "real mode callback": a small real mode address DPMI makes, which
+ * switches the processor over and calls the function.
+ *
+ * The function can't stop the program then and there. It calls back
+ * into DEBUG.C, which puts a stop on every line: the program meets one
+ * within the line it is running. */
+static void (*on_break)(void);
+static volatile int child_runs;
+static int hooked;
+static _go32_dpmi_seginfo brk_old, brk_new;
+static _go32_dpmi_registers brk_regs;
+
+static void brk_handler(_go32_dpmi_registers *r)
+{
+    (void)r;
+    if (child_runs && on_break) on_break();
+}
+
+static void brk_hook(void)
+{
+    if (hooked || !on_break) return;
+    if (_go32_dpmi_get_real_mode_interrupt_vector(0x1B, &brk_old)) return;
+    brk_new.pm_offset = (unsigned long)brk_handler;
+    if (_go32_dpmi_allocate_real_mode_callback_iret(&brk_new, &brk_regs)) return;
+    if (_go32_dpmi_set_real_mode_interrupt_vector(0x1B, &brk_new)) {
+        _go32_dpmi_free_real_mode_callback(&brk_new);
+        return;
+    }
+    hooked = 1;
+}
+
+static void brk_unhook(void)
+{
+    if (!hooked) return;
+    _go32_dpmi_set_real_mode_interrupt_vector(0x1B, &brk_old);
+    _go32_dpmi_free_real_mode_callback(&brk_new);
+    hooked = 0;
+}
+
+void plat_dbg_on_break(void (*fn)(void)) { on_break = fn; }
+
 int plat_dbg_start(const char *exe)
 {
     char tail[4] = { 0, '\r', 0, 0 };              /* its command line: empty */
@@ -26,6 +75,7 @@ int plat_dbg_start(const char *exe)
     edi_init(start);
     memset(edi.dr, 0, sizeof edi.dr);
     loaded = 1;
+    brk_hook();
     return 0;
 }
 
@@ -34,12 +84,21 @@ int plat_dbg_run(int one, int *code)
     int n;
     if (!loaded) return DBG_EXIT;
     if (one) a_tss.tss_eflags |= 0x100;            /* the trap flag: stop after one instruction */
+    /* Interrupts on. A program stopped by a breakpoint comes back with
+     * the interrupt flag shown as off (the stop itself is an interrupt);
+     * run on like that, its clock would stand still and no key, not
+     * even Ctrl+Break, would reach it. A program that had switched them
+     * off itself (rare: disable()) gets them back at a stop. */
+    a_tss.tss_eflags |= 0x200;
+    child_runs = 1;
     run_child();
+    child_runs = 0;
     a_tss.tss_eflags &= ~0x100;
     n = a_tss.tss_irqn;
     if (n == 0x21) {                               /* DOS's "end the program": its exit code is in AL */
         *code = (int)(a_tss.tss_eax & 0xFF);
         loaded = 0;
+        brk_unhook();
         return DBG_EXIT;
     }
     if (n == 1) return DBG_STEP;
@@ -69,6 +128,7 @@ int plat_dbg_write(unsigned long addr, const void *buf, int n)
 
 void plat_dbg_end(void)
 {
+    brk_unhook();
     if (loaded) cleanup_client();
     loaded = 0;
 }

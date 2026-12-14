@@ -55,6 +55,7 @@ static Bp bps[NBP];
 static int nbps;
 static Bp *stops;                      /* stops for one run: where a step should end (D5) */
 static int nstops, stops_room;
+static volatile int broke;             /* Ctrl+Break was pressed during this run */
 static DwMachine mach;                 /* the program's registers, as it stopped */
 static DwMachine view;                 /* ...and those of the function shown (a caller's, when it stopped in code with no source) */
 static DwFunc fn;
@@ -68,7 +69,7 @@ static Shown shown[NVARS], before[NVARS];
 static int nshown, nbefore;
 
 int dbg_active(void) { return on; }
-int dbg_rows(void) { return on ? DBG_PANEL : 0; }
+int dbg_rows(void) { return !on ? 0 : SR >= 40 ? DBG_PANEL + 4 : DBG_PANEL; }   /* more of it on a tall screen */
 
 static int rd(unsigned long addr, void *buf, int n) { return plat_dbg_read(addr, buf, n); }
 
@@ -126,13 +127,7 @@ static void stop_put(unsigned long addr)
 {
     unsigned char old;
     if (!addr || addr == mach.pc || !plat_dbg_read(addr, &old, 1) || old == INT3) return;
-    if (nstops == stops_room) {
-        int room = stops_room ? stops_room * 2 : 256;
-        Bp *more = realloc(stops, (size_t)room * sizeof *more);
-        if (!more) return;
-        stops = more;
-        stops_room = room;
-    }
+    if (nstops == stops_room) return;                  /* never: there is room for every line (stops_room_for) */
     stops[nstops].addr = addr;
     stops[nstops].old = old;
     nstops++;
@@ -155,6 +150,32 @@ static void stops_take(int gone)
             plat_dbg_write(stops[nstops].addr, &stops[nstops].old, 1);
         }
     nstops = 0;
+}
+
+/* Room for a stop on every line of the program, made once when it is
+ * loaded: Ctrl+Break puts them from inside an interrupt, where memory
+ * can't be asked for. */
+static int stops_room_for(void)
+{
+    unsigned long a;
+    int n = 16;
+    for (a = dw_next(0, ~0UL); a; a = dw_next(a, ~0UL)) n++;
+    free(stops);
+    stops = malloc((size_t)n * sizeof *stops);
+    stops_room = stops ? n : 0;
+    nstops = 0;
+    return stops != NULL;
+}
+
+/* Ctrl+Break, while the program runs (called from the keyboard's
+ * interrupt, DBGDOS.C): a stop on every line, so it comes back at the
+ * next one it reaches. */
+static void on_break(void)
+{
+    unsigned long a;
+    broke = 1;
+    for (a = dw_next(0, ~0UL); a; a = dw_next(a, ~0UL))
+        stop_put(a);
 }
 
 static int line_at(unsigned long pc)
@@ -242,7 +263,7 @@ static int go(unsigned long to, int *code)
             mine = (r == DBG_STEP);
             if (mine) r = DBG_BREAK;
         }
-        if (r != DBG_BREAK || !mine || (to && mach.pc == to)) return r;
+        if (r != DBG_BREAK || !mine || broke || (to && mach.pc == to)) return r;
     }
     stop_put(to);
     return run(code, &mine);
@@ -268,6 +289,7 @@ static int step(int into, int *code)
         r = run(code, &mine);
         if (r != DBG_BREAK || !mine) return r;         /* a breakpoint, its end, or a crash */
         if (into && dw_func(mach.pc, &f) && mach.pc == f.entry) break;
+        if (broke) break;
         if (mach.pc >= f0.low && mach.pc < f0.high && mach.reg[5] < bp0) continue;
         break;
     }
@@ -337,9 +359,13 @@ static int find_var(const char *name, DwVar *v)
 
 /* The panel's lines: the function's parameters and variables, then the
  * names being watched. One that changed since the last stop is marked. */
+static int locate_expr(const char *e, unsigned long *type, unsigned long *addr, const char **end, const char **why);
+
+/* What the panel shows: the watches, then the function's parameters
+ * and locals. A value that is not what it was at the last stop is marked. */
 static void collect(void)
 {
-    DwVar all[NVARS], v;
+    DwVar all[NVARS];
     int i, j, n;
     memcpy(before, shown, sizeof before);
     nbefore = nshown;
@@ -347,16 +373,17 @@ static void collect(void)
     n = in_fn ? dw_locals(&fn, view.pc, all, NVARS) : 0;
     for (i = 0; i < n + nwatch && nshown < NVARS; i++) {
         Shown *s = &shown[nshown];
-        if (i < n) v = all[i];
-        else if (!find_var(watch[i - n], &v)) {
-            snprintf(s->name, sizeof s->name, "%s", watch[i - n]);
-            snprintf(s->value, sizeof s->value, "(no such variable here)");
-            s->changed = 0;
-            nshown++;
-            continue;
+        if (i >= nwatch) {
+            snprintf(s->name, sizeof s->name, "%s", all[i - nwatch].name);
+            dw_value(&all[i - nwatch], &fn, &view, s->value, sizeof s->value);
+        } else {                                       /* the watches first: they were asked for */
+            const char *end = "", *why = "";
+            unsigned long type, addr;
+            int where = locate_expr(watch[i], &type, &addr, &end, &why);
+            snprintf(s->name, sizeof s->name, "%s", watch[i]);
+            if (where) dw_value_at(type, &view, addr, where == 2, s->value, sizeof s->value);
+            else snprintf(s->value, sizeof s->value, "(%s)", why);
         }
-        snprintf(s->name, sizeof s->name, "%s", v.name);
-        dw_value(&v, in_fn ? &fn : NULL, &view, s->value, sizeof s->value);
         s->changed = 0;
         for (j = 0; j < nbefore; j++)
             if (!strcmp(before[j].name, s->name) && strcmp(before[j].value, s->value))
@@ -388,7 +415,7 @@ static const char *fault_name(int n)
     case 6: return "an instruction the processor doesn't have";
     case 12: return "the stack ran out";
     case 13: case 14: return "it used memory that isn't its own";
-    case 0x1B: case 0x79: return "stopped with Ctrl+Break";
+    case 0x1B: case 0x79: return "stopped with Ctrl+C";
     default: return "an error the processor caught";
     }
 }
@@ -412,7 +439,9 @@ static void stopped(int r, int code)
                        where == 2 ? " in a library function called here" : where ? " here" : "", fault_name(code),
                        where == 2 ? "" : " Ctrl-F2 ends it.");
         else
-            ed_message(0, "Stopped with Ctrl+Break%s.", where ? "" : ", in code with no source: F9 runs on");
+            ed_message(0, "Stopped with Ctrl+C%s.", where ? "" : ", in code with no source: F9 runs on");
+    } else if (broke) {
+        ed_message(0, "Stopped with Ctrl+Break.");
     } else if (!where) {
         ed_message(0, "Stopped at address %lX, in code with no source. F9 runs on.", mach.pc);
     } else if (where == 2) {
@@ -439,6 +468,7 @@ static void resume(int how)
             return;
         }
     }
+    broke = 0;
     plat_dbg_screen(1);                                /* D3 */
     switch (how) {
     case OVER: r = step(0, &code); break;
@@ -489,6 +519,8 @@ void dbg_start(const Project *p)
         ed_message(1, "Can't go to %s.", p->dir);
         return;
     }
+    stops_room_for();
+    plat_dbg_on_break(on_break);
     if (plat_dbg_start(exe)) {
         dw_close();
         if (old_dir[0] && chdir(old_dir)) { }
@@ -497,6 +529,7 @@ void dbg_start(const Project *p)
     }
     on = 1;
     dead = 0;
+    broke = 0;
     nbps = nshown = nbefore = 0;
     regs();
     dbg_sync();
@@ -521,14 +554,143 @@ void dbg_stop(void)
 
 /* ---- watching and changing ----------------------------------------------------------- */
 
+/* ---- expressions: total, p.x, a[i], q->next, *q ----------------------------------- */
+
+static const char *spaces(const char *e) { while (*e == ' ') e++; return e; }
+
+static const char *word(const char *e, char *out, int n)
+{
+    int k = 0;
+    while ((*e >= 'a' && *e <= 'z') || (*e >= 'A' && *e <= 'Z') || *e == '_' || (k && *e >= '0' && *e <= '9')) {
+        if (k < n - 1) out[k++] = *e;
+        e++;
+    }
+    out[k] = 0;
+    return e;
+}
+
+/* What is where (1 memory, 2 a register) as a whole number, for an
+ * index or a pointer. */
+static int number_at(unsigned long type, int where, unsigned long addr, long *out)
+{
+    unsigned char raw[8] = { 0 };
+    int size = 4, kind = dw_scalar(type, &size);
+    if (kind != DW_INT && kind != DW_UINT && kind != DW_POINTER) return 0;
+    if (where == 2) {
+        *out = (long)view.reg[addr & 7];
+        return 1;
+    }
+    if (size > 4 || !plat_dbg_read(addr, raw, size)) return 0;
+    if (size == 1) *out = kind == DW_INT ? (signed char)raw[0] : raw[0];
+    else if (size == 2) *out = kind == DW_INT ? (short)(raw[0] | raw[1] << 8) : (raw[0] | raw[1] << 8);
+    else *out = (long)(raw[0] | (unsigned long)raw[1] << 8 | (unsigned long)raw[2] << 16 | (unsigned long)raw[3] << 24);
+    return 1;
+}
+
+/* Finds what an expression names: its type, and where it is. Returns
+ * as dw_where does (0 when it can't be found; *why then says so) and
+ * leaves *end after what was read.
+ *
+ * The expression is read left to right, as C would: a name, then any
+ * number of .field, ->field and [index]; a * in front follows a
+ * pointer at the end. An index is a number or an expression itself. */
+static int locate_expr(const char *e, unsigned long *type, unsigned long *addr, const char **end, const char **why)
+{
+    char name[DW_NAME];
+    DwVar v;
+    unsigned long t, off, size;
+    long n;
+    int where, stars = 0, is_ptr;
+    e = spaces(e);
+    while (*e == '*') { stars++; e = spaces(e + 1); }
+    e = word(e, name, sizeof name);
+    *why = "no variable of that name here";
+    if (!name[0] || !find_var(name, &v)) return 0;
+    *why = "it isn't kept anywhere at this line";
+    where = dw_where(&v, in_fn ? &fn : NULL, &view, addr);
+    if (!where) return 0;
+    *type = v.type;
+    for (;;) {
+        e = spaces(e);
+        if (*e == '.' || (e[0] == '-' && e[1] == '>')) {
+            if (*e == '-') {                           /* through a pointer first */
+                *why = "-> needs a pointer that points somewhere";
+                if (!dw_element(*type, &t, &size, &is_ptr) || !is_ptr || !number_at(*type, where, *addr, &n) || !n) return 0;
+                *addr = (unsigned long)n;
+                *type = t;
+                where = 1;
+                e++;
+            }
+            e = word(spaces(e + 1), name, sizeof name);
+            *why = "it has no field of that name";
+            if (where != 1 || !dw_member(*type, name, &t, &off)) return 0;
+            *addr += off;
+            *type = t;
+        } else if (*e == '[') {
+            unsigned long it, ia;
+            const char *after;
+            int iw;
+            e = spaces(e + 1);
+            if ((*e >= '0' && *e <= '9') || *e == '-') {
+                n = strtol(e, (char **)&after, 0);
+            } else {
+                iw = locate_expr(e, &it, &ia, &after, why);
+                if (!iw) return 0;
+                *why = "the index isn't a whole number";
+                if (!number_at(it, iw, ia, &n)) return 0;
+            }
+            e = spaces(after);
+            *why = "a ] is missing";
+            if (*e != ']') return 0;
+            e++;
+            *why = "[ ] needs an array or a pointer (and one index only)";
+            if (!dw_element(*type, &t, &size, &is_ptr)) return 0;
+            if (is_ptr) {
+                long base;
+                *why = "the pointer points nowhere";
+                if (!number_at(*type, where, *addr, &base) || !base) return 0;
+                *addr = (unsigned long)base;
+            } else if (where != 1) {
+                return 0;
+            }
+            *addr += (unsigned long)(n * (long)size);
+            *type = t;
+            where = 1;
+        } else {
+            break;
+        }
+    }
+    while (stars-- > 0) {
+        *why = "* needs a pointer that points somewhere";
+        if (!dw_element(*type, &t, &size, &is_ptr) || !is_ptr || !number_at(*type, where, *addr, &n) || !n) return 0;
+        *addr = (unsigned long)n;
+        *type = t;
+        where = 1;
+    }
+    *end = e;
+    return where;
+}
+
+static void tidy(char *s)
+{
+    int k = (int)strlen(s);
+    while (k > 0 && s[k - 1] == ' ') s[--k] = 0;
+    memmove(s, spaces(s), strlen(spaces(s)) + 1);
+}
+
 static void add_watch(void)
 {
     char name[DW_NAME] = "";
-    DwVar v;
+    const char *end = "", *why = "";
+    unsigned long type, addr;
     int i;
-    if (!input_box("Watch", "A variable's name:", name, sizeof name) || !name[0]) return;
-    if (!find_var(name, &v)) {
-        ed_message(1, "No variable called %s here, and no global of that name.", name);
+    if (!input_box("Watch", "A variable, or part of one (p.x, a[i], q->next):", name, sizeof name)) return;
+    tidy(name);
+    if (!name[0]) return;
+    if (!locate_expr(name, &type, &addr, &end, &why)) end = "";
+    else why = "";
+    if (why[0] || *end) {
+        ed_message(1, "Can't watch %s: %s.", name, *end ? "it doesn't read as a variable" : why);
         return;
     }
     for (i = 0; i < nwatch; i++)
@@ -541,16 +703,16 @@ static void add_watch(void)
     collect();
 }
 
-/* "name = 12": a number (or 'c') into a variable of 1, 2 or 4 bytes
- * held in memory. Others are refused, in words. */
+/* Alt-F7: "name = value". Whole numbers, characters ('a') and numbers
+ * with a point, into anything locate_expr can find that is one value. */
 static void change_value(void)
 {
-    char line[80] = "", name[DW_NAME], type[64];
+    char line[80] = "", shown[64];
     char *eq, *val;
-    DwVar v;
-    unsigned long addr;
-    long n;
-    int size = 4, k;
+    const char *end = "", *why = "";
+    unsigned long type, addr;
+    unsigned char raw[8];
+    int size = 4, kind, where;
     if (dead) {
         ed_message(1, "%s crashed: its variables can be read, not changed.", prog);
         return;
@@ -558,30 +720,34 @@ static void change_value(void)
     if (!input_box("Change a value", "name = value:", line, sizeof line) || !(eq = strchr(line, '='))) return;
     *eq = 0;
     val = eq + 1;
-    while (*val == ' ') val++;
-    k = (int)strlen(line);
-    while (k > 0 && line[k - 1] == ' ') line[--k] = 0;
-    snprintf(name, sizeof name, "%s", line + strspn(line, " "));
-    if (!find_var(name, &v)) {
-        ed_message(1, "No variable called %s here.", name);
+    tidy(line);
+    tidy(val);
+    where = locate_expr(line, &type, &addr, &end, &why);
+    if (!where || *end) {
+        ed_message(1, "Can't change %s: %s.", line, !where ? why : "it doesn't read as a variable");
         return;
     }
-    dw_type_name(v.type, type, sizeof type);
-    if (strchr(type, '[') || strchr(type, '*') || !strncmp(type, "struct", 6) || !strncmp(type, "union", 5)
-        || strstr(type, "float") || strstr(type, "double")) {
-        ed_message(1, "%s is %s: only whole numbers and characters can be changed here.", name, type);
+    kind = dw_scalar(type, &size);
+    if (!kind || (kind == DW_FLOAT && size != 4 && size != 8) || (kind != DW_FLOAT && size > 4)) {
+        dw_type_name(type, shown, sizeof shown);
+        ed_message(1, "%s is %s: change its parts one at a time (a field, an element).", line, shown);
         return;
     }
-    if (strstr(type, "char")) size = 1;
-    else if (strstr(type, "short")) size = 2;
-    n = val[0] == '\'' && val[1] ? (unsigned char)val[1] : strtol(val, NULL, 0);
-    k = dw_where(&v, in_fn ? &fn : NULL, &view, &addr);
-    if (k != 1 || !plat_dbg_write(addr, &n, size)) {
-        ed_message(1, "%s isn't kept in memory at this line, so it can't be changed here.", name);
+    if (kind == DW_FLOAT) {
+        double d = strtod(val, NULL);
+        float f = (float)d;
+        if (size == 4) memcpy(raw, &f, 4); else memcpy(raw, &d, 8);
+    } else {
+        long n = val[0] == '\'' && val[1] ? (unsigned char)val[1] : strtol(val, NULL, 0);
+        memcpy(raw, &n, 4);
+    }
+    if (where != 1 || !plat_dbg_write(addr, raw, size)) {
+        ed_message(1, "%s is kept in a register at this line, so it can't be changed here.", line);
         return;
     }
     collect();
-    ed_message(0, "%s is now %ld.", name, n);
+    dw_value_at(type, &view, addr, 0, shown, sizeof shown);
+    ed_message(0, "%s is now %s.", line, shown);
 }
 
 /* ---- keys and the screen ---------------------------------------------------------------- */
@@ -602,6 +768,28 @@ void dbg_command(int cmd)
 
 /* A key while a program is stopped: 1 if it was the debugger's. Keys
  * that would change the text are refused; the rest are the editor's. */
+/* Commands, from a menu or a key, that can't be done while a program
+ * is stopped: those that change the text it was built from, and those
+ * that would build or run it again. Leaving DE ends the program first. */
+int dbg_refuses(int cmd)
+{
+    if (!on) return 0;
+    switch (cmd) {
+    case C_EXIT: case C_EXITDOS:
+        dbg_stop();
+        return 0;
+    case C_UNDO: case C_REDO: case C_CUT: case C_PASTE: case C_CUTLINE: case C_DUPLINE:
+    case C_LINEUP: case C_LINEDOWN: case C_COMMENT: case C_INDENT: case C_UNINDENT:
+    case C_REPLACE: case C_TRIM: case C_COMPLETE: case C_RECOVER:
+        ed_message(1, "%s is stopped here: the text can't be changed until it ends (Ctrl-F2).", prog);
+        return 1;
+    case C_BUILD: case C_REBUILD: case C_RUN: case C_DEBUG:
+        ed_message(1, "%s is being debugged: Ctrl-F2 ends it first.", prog);
+        return 1;
+    }
+    return 0;
+}
+
 int dbg_key(int k)
 {
     int base = k & ~(KM_SHIFT | KM_CTRL | KM_ALT), mods = k & (KM_SHIFT | KM_CTRL | KM_ALT);

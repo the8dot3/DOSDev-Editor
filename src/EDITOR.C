@@ -1746,6 +1746,7 @@ void ed_command(int cmd)
     Buffer *b = B;
     int i;
     char t[DE_PATH];
+    if (dbg_refuses(cmd)) return;
     switch (cmd) {
     case C_NONE: return;
     case C_NEW: {
