@@ -205,6 +205,8 @@ static int die_read(Cur *c, const Unit *u, Die *d)
     a.p = ab[code];
     a.end = s_abbrev.end;
     d->tag = uleb(&a);
+    if (d->tag == 0x02) d->tag = T_STRUCT;          /* a C++ class is a struct to look at */
+    if (d->tag == 0x10 || d->tag == 0x42) d->tag = T_POINTER;   /* a C++ reference: shown as where it points */
     d->kids = (int)u8(&a);
     for (;;) {
         unsigned long attr = uleb(&a), form = uleb(&a), v = 0;
@@ -1034,15 +1036,19 @@ void dw_value_at(unsigned long type, const DwMachine *m, unsigned long addr, int
 
 /* Was the program built with the optimiser on? The compiler writes its
  * own name and options into each file's notes ("GNU C17 12.2.0 -g -O1"):
- * the file main is in speaks for the program. */
+ * any of your files built that way counts. (Not "the file main is in":
+ * an optimised main may be described in pieces, with no single first
+ * address, and then this reader has no main to ask about. The libraries
+ * have no such notes, so every unit here is a file of the project's.) */
 int dw_optimised(void)
 {
-    DwFunc m;
-    const Unit *u;
-    const char *o;
-    int on = 0;
-    if (!dw_func_named("main", &m) || !(u = unit_of(m.die)) || !u->producer) return 0;
-    for (o = strstr(u->producer, " -O"); o; o = strstr(o + 1, " -O"))
-        on = o[3] != '0';                          /* the last -O is the one that counted */
-    return on;
+    int i;
+    for (i = 0; i < nunits; i++) {
+        const char *o, *p = units[i].producer;
+        int on = 0;
+        for (o = p ? strstr(p, " -O") : NULL; o; o = strstr(o + 1, " -O"))
+            on = o[3] != '0';                      /* the last -O is the one that counted */
+        if (on) return 1;
+    }
+    return 0;
 }

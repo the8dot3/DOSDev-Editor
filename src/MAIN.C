@@ -66,6 +66,17 @@ static void read_log(const char *log)
         msgs_here(files[cur]);          /* started at an error: F8 goes on to the next */
 }
 
+/* /NAME or -NAME, in any case. */
+static int is_opt(const char *a, const char *name)
+{
+    if (a[0] != '/' && a[0] != '-')
+        return 0;
+    for (a++; *a && *name; a++, name++)
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*name))
+            return 0;
+    return !*a && !*name;
+}
+
 void ed_open_args(int argc, char **argv)
 {
     int i, line = 0, col = 0, opened = 0, last = 0;
@@ -74,10 +85,10 @@ void ed_open_args(int argc, char **argv)
     for (i = 1; i < argc; i++)
         if (opt_value(argv[i], "LOG"))
             log = opt_value(argv[i], "LOG");
-        else
+        else if (!is_opt(argv[i], "DEBUG"))
             last = i;                      /* the last that is a file or a +LINE */
     for (i = 1; i < argc; i++) {
-        if (opt_value(argv[i], "LOG"))
+        if (opt_value(argv[i], "LOG") || is_opt(argv[i], "DEBUG"))
             continue;
         if (argv[i][0] == '+') {
             line_col(argv[i], &line, &col);
@@ -224,21 +235,11 @@ static void usage(void)
          "  DE +LINE FILE        Open FILE at a line (FILE +LINE works too)\n"
          "  DE +LINE:COL FILE    ... at a line and column\n"
          "  DE /LOG:NAME FILE    Read a build log as the build's messages (F7, F8)\n"
+         "  DE /DEBUG [FILE]     Open, then build the project and start it in the debugger\n"
          "  DE /SPEED FILE       Time DE on FILE: how long each kind of key takes here\n"
          "  DE /CHECK FILE       Start and stop without a keyboard; write \"DE n ok\" in FILE\n"
          "\n"
          "Inside DE, F1 lists every key and F10 opens the menus.");
-}
-
-/* /NAME or -NAME, in any case. */
-static int is_opt(const char *a, const char *name)
-{
-    if (a[0] != '/' && a[0] != '-')
-        return 0;
-    for (a++; *a && *name; a++, name++)
-        if (toupper((unsigned char)*a) != toupper((unsigned char)*name))
-            return 0;
-    return !*a && !*name;
 }
 
 /* DE /SPEED FILE: the timings, printed once the screen is back. */
@@ -300,7 +301,7 @@ int main(int argc, char **argv)
     {
         const char *named = NULL;          /* the first file named, if any: its project's session */
         for (i = 1; i < argc && !named; i++)
-            if (argv[i][0] != '+' && !opt_value(argv[i], "LOG"))
+            if (argv[i][0] != '+' && !opt_value(argv[i], "LOG") && !is_opt(argv[i], "DEBUG"))
                 named = argv[i];
         recover_later = 1;             /* recovery copies: asked once the session is back */
         session_start(named);
@@ -309,6 +310,11 @@ int main(int argc, char **argv)
     if (nfiles == 0)
         ed_new();
     ed_recover_start();                /* changes a DE that went had not saved */
+    for (i = 1; i < argc; i++)
+        if (is_opt(argv[i], "DEBUG")) {    /* DOSDev's Debug: straight into the debugger */
+            ed_command(C_DBG);
+            break;
+        }
     while (running)
         ed_step();
     session_save();

@@ -205,7 +205,8 @@ static void stops_on_entries(void)
     DwFunc f;
     int i;
     for (i = 0; dw_funcs(i, &f); i++)
-        stop_put(f.entry);
+        if (strncmp(f.name, "_GLOBAL_", 8))      /* not the ones C++'s compiler writes itself */
+            stop_put(f.entry);
 }
 
 /* ---- running ---------------------------------------------------------------------- */

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.12.0
+
+A debugger inside the editor.
+
+- Alt-F9 (Project > Debug) starts a DJGPP program, C or C++, inside
+  DE. It stops at your breakpoints (F5), or at main's first line, with
+  the line lit and a Variables panel under the text.
+- F8 runs a line, F7 goes into a function, Shift-F8 leaves it, F4 runs
+  to the cursor, F9 runs on, Ctrl-F2 ends the program, Alt-F5 shows
+  its screen. Ctrl-Break stops a program that won't come back.
+- The panel shows parameters, variables and globals: numbers,
+  characters, floats, pointers, strings, arrays and structs. What the
+  last step changed is in another colour.
+- Ctrl-F7 watches a variable or a part of one (`values[i]`,
+  `player.x`, `list->next->value`, `*p`). Alt-F7 changes a value in
+  the stopped program (`i = 0`).
+- A crash stops on the line that did it, with the variables to look
+  at, and DE goes on.
+- A graphics program's screen and palette are kept and put back
+  around each stop.
+- Build for debugging or for speed: the `FOR` line of a DOSDev
+  project's BUILD.MK, changed with Project > Build for... The debugger
+  offers to rebuild a program that was built for speed.
+- `DE /DEBUG FILE` opens a file and starts the debugger.
+- GDB is still there: Project > Debug in GDB.
+- C++ too: a class is shown as its members, a reference as where it
+  points.
+- TOUR.md has a new section, 8.13, on how the debugger works.
+
 ## 0.11.0
 
 The editor grows towards an IDE: finding your way around a project, and

@@ -5,7 +5,8 @@ the source, one chapter at a time. It explains what each part of the program
 does, how it does it, and why it is done that way.
 
 Everything here was checked against the code at commit `60aa455`, which
-is DE 0.11.0 (0.10.3 with quick open, going back, and completion from your headers; 0.10.3: 0.10.2 with the mouse fixed; 0.10.2: 0.10.1 with fixes from a second round of walk-throughs; 0.10.1: 0.10 with fixes from two walk-throughs; 0.10 had fixes found by a day's use: two ways out, recovery copies,
+is DE 0.11.0; section 8.13, the debugger, was written with DE 0.12.0 and
+describes that. (DE 0.11.0 is 0.10.3 with quick open, going back, and completion from your headers; 0.10.3: 0.10.2 with the mouse fixed; 0.10.2: 0.10.1 with fixes from a second round of walk-throughs; 0.10.1: 0.10 with fixes from two walk-throughs; 0.10 had fixes found by a day's use: two ways out, recovery copies,
 Replace going round, columns from DOSDev, and more; see CHANGELOG.md),
 on 0.9.1: 0.9's breakpoints for GDB and bookmarks, the word under the
 cursor's uses marked, a column guide, and DOSDev's screen size, on top
@@ -44,6 +45,7 @@ again, in two sentences.
    - 8.10 [Function hints: counting arguments](#810-function-hints-counting-arguments)
    - 8.11 [Sessions: a small text format, read with care](#811-sessions-a-small-text-format-read-with-care)
    - 8.12 [Breakpoints and bookmarks: marks that follow their lines](#812-breakpoints-and-bookmarks-marks-that-follow-their-lines)
+   - 8.13 [The debugger: running someone else's program a line at a time](#813-the-debugger-running-someone-elses-program-a-line-at-a-time)
 9. [How the tests work, and how to add one](#9-how-the-tests-work-and-how-to-add-one)
 10. [How to change it: exercises](#10-how-to-change-it-exercises)
 11. [Glossary](#11-glossary)
@@ -220,6 +222,9 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 | `src/SESSION.C` | 288 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |
 | `src/RECOVER.C` | 759 | 27 KB | Recovery copies: a file's changes not saved, kept beside it at calm moments and offered by the next DE; its six rules at its top. |
 | `src/MARKS.C` | 523 | 16 KB | Breakpoints and bookmarks: kept as files and lines, moved with their lines, listed, and written into `DE.GDB` for GDB. |
+| `src/DEBUG.C` | 869 | 35 KB | The debugger (0.12): where the program stops, stepping, the Variables panel, watches and changing a value; its five rules at its top. Section 8.13. |
+| `src/DWARF.C` | 1054 | 47 KB | Reads the notes GCC writes into a program with `-g` (the DWARF format): which address is which line, each function, each variable's type and where it lives. |
+| `src/DBGDOS.C` | 134 | 6 KB | The debugger's DOS part, on DJGPP's `libdbg`: loading the program as a child of DE, running it, its registers and memory, its screen, Ctrl+Break. |
 | `src/DOS.C` | 1,141 | 39 KB | The only file that knows it runs on DOS: the BIOS screen and keyboard, the mouse, the VGA colours, the screen's size (VGA and VESA text modes), DOS's critical errors, running other programs. Much of it is shared with TK's `TKDOS.C` (README.md, "DE's DOS layer and TK's"). |
 | `src/DIALOG.C` | 940 | 34 KB | Menus, input boxes, message boxes, the Open dialog, and a general "pick a line from a list" window. |
 | `src/SUGGEST.C` | 612 | 18 KB | Suggestions while typing (the dimmed "ghost"), the Ctrl+Space list, each file's word index, and "which call is the cursor in". |
@@ -2803,6 +2808,117 @@ last.
 **DE.SES.** The marks are written as `breakpoint = MAIN.C:12` and
 `bookmark = GAME.C:40`, and read back with `mark_add`, which attaches each
 to its buffer when the file is open, or when it opens later.
+
+### 8.13 The debugger: running someone else's program a line at a time
+
+*New in DE 0.12. Files: `src/DEBUG.C`, `src/DWARF.C`, `src/DBGDOS.C`.*
+
+**The problem.** 8.12 says DE cannot drive GDB, because DOS runs one
+program at a time. That is true of GDB, a separate program. It is not
+true of a program DE loads *itself*: a DPMI program (which DE is) can
+load a second program into its own memory, give it its own registers and
+stack, and switch to it and back. DJGPP ships a small library that does
+exactly this, `libdbg`, the one its own debuggers are built on. So DE
+0.12 is a debugger: the program being debugged (the *child*) lives
+inside DE's own process.
+
+Three questions have to be answered, and each has a file.
+
+**1. How do you run it and get it back? (`DBGDOS.C`)** `libdbg` gives
+five things: `v2loadimage` loads the EXE, `edi_init` sets its registers
+up to start, `run_child` switches to it until something *stops* it,
+`read_child`/`write_child` copy its memory, and `a_tss` is a struct
+holding all its registers while it is stopped. `run_child` returns for
+an *exception*: the CPU's word for "this instruction needs attention".
+`a_tss.tss_irqn` says which: 3 is the breakpoint instruction, 0x21 is
+the program asking DOS to end it (AL is its exit code), and anything
+else is a crash (13 and 14: memory it may not touch). `DBGDOS.C` is the only
+file that includes `libdbg`'s header; the rest of DE sees ten small
+functions named `plat_dbg_...` (in `DE.H`), which is why the host tests
+can still build the editor on Linux with a stub.
+
+**2. How do you stop it where you want? (`DEBUG.C`)** With a
+*breakpoint*: one byte, CCh, written over the first byte of the
+instruction where the stop should be. CCh is `INT 3`, an instruction the
+386 has for exactly this. When the child runs into it, `run_child`
+comes back with exception 3. The byte that was there is kept in `bps[]`
+(rule D1 at the top of the file), so the real instruction can be put
+back and run (`run`, rule D2: the breakpoint under the place the program
+stands is lifted for the next run, or it would stop on the spot for
+ever).
+
+Stepping is built from the same thing, and this is the part worth
+reading: **`step`** and **`stops_on_lines`**. To run "one line", DE
+asks DWARF.C for the start address of every *other* line in the current
+function, puts a temporary breakpoint (a *stop*) on each, adds one where
+the function will return to, and lets the program run. Wherever it goes
+next (the next line, the top of a loop, out of the function) it hits
+one. Then every stop is taken away again (rule D5) and the screen is
+drawn. *Into* (F7) adds a stop at the entry of every function of yours
+(`stops_on_entries`). *Out* (Shift-F8) is one stop at the return
+address, which the 386 keeps at `[EBP+4]`.
+
+Why not the simple way? The 386 has a *trap flag*: set it, and the CPU
+stops after every single instruction. That is how debuggers classically
+step, and the first version of `step` did. In DOSBox-X, stepping that
+way onto an instruction that crashes kills the debugger too: the trap
+fires inside the DPMI server, where `libdbg` cannot catch it. Stops on
+lines have no such hole, and they are faster as well: a line that calls
+`printf` runs at full speed instead of one instruction at a time.
+
+A function that calls itself needs one more thought: a stop on "line
+19" is hit by the *inner* call too. `step` compares the frame pointer
+(EBP) with the one it started from, and when the program stopped in a
+deeper call it just runs on.
+
+Two more findings from real DOS that the code carries comments for:
+after a stop the child's *interrupt flag* is off, so `DBGDOS.C` turns it
+on before every run, or the child would run with no clock and no
+keyboard; and Ctrl+C cannot interrupt a DJGPP program in a tight loop
+under DOSBox-X at all, so DE hooks the BIOS's Ctrl+Break interrupt
+(1Bh) and, from there, puts a stop on *every* line: the program arrives
+at one within a line (`on_break`).
+
+**3. What do the bytes mean? (`DWARF.C`)** The child is machine code:
+addresses and bytes. That address 0x1D4A is "MAIN.C line 15", and that
+the four bytes at EBP-12 are "an int called total", is written in the
+EXE by GCC when you build with `-g`, in a format called DWARF. DE
+reads three of its sections: `.debug_line` (a small bytecode program
+that, run, prints a table of address/file/line rows: `read_lines`),
+`.debug_info` (a tree of *DIEs*, "debugging information entries": a
+compile unit holds functions, a function holds parameters and
+variables, each points at its type) and `.debug_abbrev` (the shapes of
+those entries, so the tree is compact). `die_read` reads one entry;
+`value` walks a type (base type, pointer, array, struct, typedef) and
+prints the bytes at an address as that type, which is how the panel can
+show `{x = 3, y = 4}`.
+
+Where a variable lives is itself a tiny program in DWARF, a *location
+expression*: `fbreg -12` means "the frame base minus 12". `eval` runs
+the few operations GCC uses at `-O0`. This is also why "built for
+debugging" matters: with the optimiser on, a variable may live in a
+register for six instructions and nowhere afterwards, and the line
+table jumps about. `dw_optimised` reads the compiler's own record of
+its flags (`DW_AT_producer`) so `dbg_start` can offer to rebuild.
+
+**The panel and the keys.** `collect` builds the list shown (watches,
+then the function's variables, then globals), keeping the last values
+to colour what changed. `locate_expr` reads a watch such as
+`pts[i].y`: a name, then any number of `.field`, `->field` and
+`[index]` steps, each moving an address and a type along. `change_value`
+uses the same walk and then writes bytes with `write_child`.
+`dbg_refuses` is the list of editor commands that are refused while a
+program is stopped: everything that changes text.
+
+**What it doesn't do**, and why: no data breakpoints (the 386 has four
+debug registers for them; `libdbg` can set them, DE doesn't yet), no
+stepping by instruction, no call-stack list, and only DJGPP programs
+(Watcom and Free Pascal write other formats).
+
+**Try it.** In `stops_on_lines`, leave out the stop at the return
+address, build DE, and step (F8) off the last line of a function. What
+happens, and why does the program run to its end? Then look at how
+`step_out` finds that address.
 
 ---
 

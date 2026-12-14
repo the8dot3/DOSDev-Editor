@@ -66,7 +66,7 @@ void help_manual(void)
             /* the contents: the introduction, then the topics */
             int intro_end = ntopics ? topics[0] : nlines, row;
             page("DE manual", " Enter Read   Esc Close ", &r, &c, &w, &h);
-            row = r + 2;
+            row = ntopics > h - 6 ? r + 1 : r + 2;   /* many topics: no empty line above, so the first line stays */
             /* the introduction's first paragraph */
             for (i = 3; i < intro_end && MANUAL[i][0] && row < r + h - 3 - ntopics; i++)
                 text(row++, c + 2, MANUAL[i], attr[A_HELP], w - 4);
