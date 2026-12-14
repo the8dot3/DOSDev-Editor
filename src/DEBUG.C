@@ -487,7 +487,7 @@ static void resume(int how)
 /* Project > Debug (Alt-F9), after a build that worked: loads the
  * project's program and runs it to its first breakpoint, or to main's
  * first line when there is none. */
-void dbg_start(const Project *p)
+int dbg_start(const Project *p, int may_ask)
 {
     char exe[DE_PATH];
     DwFunc m;
@@ -496,11 +496,11 @@ void dbg_start(const Project *p)
     unsigned long first = 0;
     if (on) {
         resume(GO);
-        return;
+        return 0;
     }
     if (!p->output[0]) {
         ed_message(1, "The project doesn't say what it makes: add an output = line to project.ini.");
-        return;
+        return 0;
     }
     snprintf(dir, sizeof dir, "%s", p->dir);
     snprintf(prog, sizeof prog, "%s", p->output);
@@ -511,13 +511,30 @@ void dbg_start(const Project *p)
             ed_message(1, "%s isn't there to debug: F9 builds it.", prog);
         else
             ed_message(1, "%s has no debugging notes: build it with -g (CFLAGS in BUILD.MK).", prog);
-        return;
+        return 0;
+    }
+    if (dw_optimised()) {
+        /* Optimised code can be stepped, but not well: lines run out of
+         * order or not at all, and variables live in registers or
+         * nowhere. Better to say so than to look broken. */
+        static const char *const b[] = { "~B~uild for debugging", "~D~ebug as it is", "Cancel" };
+        char q[300];
+        int k = 1;
+        if (may_ask && proj_build_for(p) >= 0) {
+            snprintf(q, sizeof q, "%s was built for speed: the compiler has merged lines and moved variables, so stepping "
+                     "it will look odd.\n\nBuild it for debugging instead? (Project > Build for... changes it back.)", prog);
+            k = msg_box("Debug", q, b, 3, 0);
+        }
+        if (k != 1) {
+            dw_close();
+            return k == 0;
+        }
     }
     if (!getcwd(old_dir, sizeof old_dir)) old_dir[0] = 0;
     if (chdir(p->dir)) {
         dw_close();
         ed_message(1, "Can't go to %s.", p->dir);
-        return;
+        return 0;
     }
     stops_room_for();
     plat_dbg_on_break(on_break);
@@ -525,7 +542,7 @@ void dbg_start(const Project *p)
         dw_close();
         if (old_dir[0] && chdir(old_dir)) { }
         ed_message(1, "Couldn't load %s to debug it.", prog);
-        return;
+        return 0;
     }
     on = 1;
     dead = 0;
@@ -542,6 +559,7 @@ void dbg_start(const Project *p)
         plat_dbg_screen(r == DBG_EXIT ? 2 : 0);
         stopped(r, code);
     }
+    return 0;
 }
 
 void dbg_stop(void)

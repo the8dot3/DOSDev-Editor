@@ -128,7 +128,7 @@ static Cur section(long coff, const char *want)
 
 /* ---- abbreviations and entries ------------------------------------------------ */
 
-typedef struct { unsigned long off, end, abbrev, base; } Unit;
+typedef struct { unsigned long off, end, abbrev, base; const char *producer; } Unit;
 static Unit *units;
 static int nunits, units_room;
 
@@ -177,7 +177,7 @@ static const Unit *unit_of(unsigned long off)
 typedef struct {
     unsigned long tag;
     int kids;
-    const char *name;
+    const char *name, *producer;
     unsigned long low, high, type, size, enc, sibling;
     long upper, value, member;
     int has_low, has_high, has_upper, has_value, has_member;
@@ -190,7 +190,7 @@ enum { T_ARRAY = 0x01, T_ENUM = 0x04, T_PARAM = 0x05, T_BLOCK = 0x0B, T_MEMBER =
        T_STRUCT = 0x13, T_TYPEDEF = 0x16, T_UNION = 0x17, T_INLINED = 0x1D, T_SUBRANGE = 0x21, T_BASE = 0x24,
        T_CONST = 0x26, T_ENUMERATOR = 0x28, T_FUNC = 0x2E, T_VAR = 0x34, T_VOLATILE = 0x35 };
 enum { A_SIBLING = 0x01, A_LOCATION = 0x02, A_NAME = 0x03, A_BYTE_SIZE = 0x0B, A_LOW = 0x11, A_HIGH = 0x12,
-       A_CONST = 0x1C, A_UPPER = 0x2F, A_MEMBER = 0x38, A_ENCODING = 0x3E, A_FRAME = 0x40, A_TYPE = 0x49 };
+       A_CONST = 0x1C, A_PRODUCER = 0x25, A_UPPER = 0x2F, A_MEMBER = 0x38, A_ENCODING = 0x3E, A_FRAME = 0x40, A_TYPE = 0x49 };
 
 /* Reads the entry at c (which moves past it). 0 at the mark that ends a
  * list of children. Every value is read, or stepped over, by its form. */
@@ -246,6 +246,7 @@ static int die_read(Cur *c, const Unit *u, Die *d)
         }
         switch (attr) {
         case A_NAME: d->name = str; break;
+        case A_PRODUCER: d->producer = str; break;
         case A_LOW: d->low = v; d->has_low = 1; break;
         case A_HIGH: d->high = v; d->has_high = is_addr ? 1 : 2; break;   /* 2: counted from low */
         case A_TYPE: if (is_ref) d->type = v; break;
@@ -484,6 +485,7 @@ static void read_info(void)
         u.abbrev = u32(&d);
         u8(&d);                                    /* the size of an address: 4 */
         u.base = 0;
+        u.producer = NULL;
         units = grow(units, &units_room, nunits, sizeof *units);
         if (nunits >= units_room) return;
         abbrevs(u.abbrev);
@@ -495,6 +497,7 @@ static void read_info(void)
             }
             if (e.tag == T_UNIT) {
                 u.base = e.low;
+                u.producer = e.producer;
             } else if (e.tag == T_FUNC && e.has_low && e.has_high && e.name) {
                 funcs = grow(funcs, &funcs_room, nfuncs, sizeof *funcs);
                 if (nfuncs < funcs_room) {
@@ -720,10 +723,15 @@ static int from_list(long off, unsigned long base, unsigned long pc, const unsig
     return 0;
 }
 
+/* Works out a location: DWARF writes it as a few steps for a small
+ * stack machine. Nearly always one step says it all (EBP - 12; the
+ * address 0x4F20; "in ESI"). The steps after it that GCC uses are read
+ * too: main's frame, whose stack GCC lines up on 16 bytes, is "the word
+ * at EBP - 4", which is one step more (deref). */
 static int eval(const DwVar *v, const DwFunc *f, const DwMachine *m, unsigned long *addr, int depth)
 {
     const unsigned char *loc = v->loc;
-    int len = v->loc_len;
+    int len = v->loc_len, kind;
     unsigned long op;
     Cur c;
     if (!loc && !from_list(v->loc_list, v->cu_base, m->pc, &loc, &len))
@@ -732,22 +740,36 @@ static int eval(const DwVar *v, const DwFunc *f, const DwMachine *m, unsigned lo
     c.p = loc;
     c.end = loc + len;
     op = u8(&c);
-    if (op == 0x03) { *addr = u32(&c); return 1; }                 /* a fixed address: a global or a static */
-    if (op >= 0x70 && op <= 0x77) {                                /* a register's value, plus so much: on the stack */
+    if (op == 0x03) { *addr = u32(&c); kind = 1; }                 /* a fixed address: a global or a static */
+    else if (op >= 0x70 && op <= 0x77) {                           /* a register's value, plus so much: on the stack */
         *addr = m->reg[op - 0x70] + (unsigned long)sleb(&c);
-        return 1;
+        kind = 1;
     }
-    if (op >= 0x50 && op <= 0x57) { *addr = op - 0x50; return 2; } /* in a register itself */
-    if (op == 0x9C) { *addr = m->reg[5] + 8; return 1; }           /* the frame as the caller left it: EBP + 8 */
-    if (op == 0x91 && f && depth == 0) {                           /* the function's frame, plus so much */
+    else if (op >= 0x50 && op <= 0x57) { *addr = op - 0x50; kind = 2; }   /* in a register itself */
+    else if (op == 0x9C) { *addr = m->reg[5] + 8; kind = 1; }      /* the frame as the caller left it: EBP + 8 */
+    else if (op == 0x91 && f && depth == 0) {                      /* the function's frame, plus so much */
         unsigned long base;
         int k = eval(&f->frame, f, m, &base, 1);
         if (k == 2) base = m->reg[base];
         else if (k != 1) return 0;
         *addr = base + (unsigned long)sleb(&c);
-        return 1;
+        kind = 1;
     }
-    return 0;
+    else return 0;
+    while (c.p < c.end) {                                          /* the steps after the first */
+        unsigned char raw[4];
+        op = u8(&c);
+        if (kind != 1) return 0;
+        if (op == 0x06) {                                          /* deref: the word there */
+            if (!m->read(*addr, raw, 4)) return 0;
+            *addr = raw[0] | (unsigned long)raw[1] << 8 | (unsigned long)raw[2] << 16 | (unsigned long)raw[3] << 24;
+        } else if (op == 0x23) {                                   /* plus so much */
+            *addr += uleb(&c);
+        } else {
+            return 0;                                              /* a step this reader doesn't know: not shown */
+        }
+    }
+    return kind;
 }
 
 int dw_where(const DwVar *v, const DwFunc *f, const DwMachine *m, unsigned long *addr)
@@ -1008,4 +1030,19 @@ void dw_value_at(unsigned long type, const DwMachine *m, unsigned long addr, int
 {
     if (n > 0) out[0] = 0;
     value(type, m, addr, in_reg, out, n, 0);
+}
+
+/* Was the program built with the optimiser on? The compiler writes its
+ * own name and options into each file's notes ("GNU C17 12.2.0 -g -O1"):
+ * the file main is in speaks for the program. */
+int dw_optimised(void)
+{
+    DwFunc m;
+    const Unit *u;
+    const char *o;
+    int on = 0;
+    if (!dw_func_named("main", &m) || !(u = unit_of(m.die)) || !u->producer) return 0;
+    for (o = strstr(u->producer, " -O"); o; o = strstr(o + 1, " -O"))
+        on = o[3] != '0';                          /* the last -O is the one that counted */
+    return on;
 }

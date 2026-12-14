@@ -486,13 +486,117 @@ static void run_cmd(const Project *p, const char *cmd)
 static void run_it(const Project *p) { run_cmd(p, p->run); }
 
 /* What comes after a build: 1 runs the program, 2 debugs it. */
+/* ---- what the build is for: BUILD.MK's FOR line ---------------------------------
+ *
+ * FOR = debugging: DOSDev's build adds -O0, so nothing is optimised and
+ * a debugger finds every variable and every line. FOR = speed, or no
+ * FOR line: the -O in the project's flags counts. The line is the
+ * project's own, in a file of its own: DE only reads and rewrites it. */
+
+/* 1: debugging. 0: speed, or not said. -1: the project has no BUILD.MK. */
+int proj_build_for(const Project *p)
+{
+    char path[DE_PATH], line[200], key[8], val[32];
+    FILE *f;
+    int r = 0;
+    path_join(p->dir, "BUILD.MK", path);
+    if (!(f = fopen(path, "rb"))) return -1;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, " %7[A-Za-z] = %31s", key, val) == 2 && !strcmp(key, "FOR"))
+            r = !strcmp(val, "debugging");
+    fclose(f);
+    return r;
+}
+
+/* Writes the FOR line: in place of the one there, or as a new last line.
+ * 1 if BUILD.MK now says it. */
+int proj_set_build_for(const Project *p, int debugging)
+{
+    char path[DE_PATH], line[200], key[8];
+    char *all, *out;
+    const char *nl = "\n";
+    FILE *f;
+    long size;
+    int done = 0;
+    path_join(p->dir, "BUILD.MK", path);
+    if (!(f = fopen(path, "rb"))) return 0;
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    rewind(f);
+    all = malloc((size_t)size + 1);
+    out = malloc((size_t)size + 80);
+    if (!all || !out || size < 0) {
+        free(all); free(out); fclose(f);
+        return 0;
+    }
+    all[fread(all, 1, (size_t)size, f)] = 0;
+    if (strstr(all, "\r\n")) nl = "\r\n";
+    rewind(f);
+    out[0] = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, " %7[A-Za-z] =", key) == 1 && !strcmp(key, "FOR") && strchr(line, '=')) {
+            if (!done) sprintf(out + strlen(out), "FOR    = %s%s", debugging ? "debugging" : "speed", nl);
+            done = 1;
+        } else {
+            strcat(out, line);
+        }
+    }
+    fclose(f);
+    if (!done) {
+        if (out[0] && out[strlen(out) - 1] != '\n') strcat(out, nl);
+        sprintf(out + strlen(out), "FOR    = %s%s", debugging ? "debugging" : "speed", nl);
+    }
+    done = 0;
+    if ((f = fopen(path, "wb")) != NULL) {
+        done = fwrite(out, 1, strlen(out), f) == strlen(out);
+        if (fclose(f)) done = 0;
+    }
+    free(all);
+    free(out);
+    return done;
+}
+
+/* Project > Build for...: the choice, by hand. */
+void proj_build_for_ask(void)
+{
+    static const char *const b[] = { "~D~ebugging", "~S~peed", "Cancel" };
+    Project p;
+    char q[300];
+    int now, k;
+    proj_find(B_CUR, &p);
+    now = p.dir[0] ? proj_build_for(&p) : -1;
+    if (now < 0) {
+        ed_message(1, "This project has no BUILD.MK: its own build command and flags decide how it is built.");
+        return;
+    }
+    snprintf(q, sizeof q, "This project is built for %s.\n\nDebugging: nothing optimised, so the debugger (Alt-F9) shows every "
+             "variable and line. Speed: the compiler's optimiser on, for the program you hand on.",
+             now ? "debugging" : "speed");
+    k = msg_box("Build for", q, b, 3, 0);
+    if ((k != 0 && k != 1) || (k == 0) == now) return;
+    if (!proj_set_build_for(&p, k == 0)) {
+        ed_message(1, "BUILD.MK couldn't be written.");
+        return;
+    }
+    ed_message(0, "Built for %s from now on: F9 builds it.", k == 0 ? "debugging" : "speed");
+}
+
+static int no_ask, force_build;
+static void build_with(int then_run, int all);
+
 static void after(const Project *p, int then)
 {
     char cmd[200], what[64];
     if (then == 3) {                    /* DE's own debugger; the program is DE's child, not DOSDev's */
+        int again;
         back_off();
-        dbg_start(p);
+        again = dbg_start(p, !no_ask);
         back_on();
+        if (again && proj_set_build_for(p, 1)) {       /* built for speed: once more, for debugging */
+            no_ask = force_build = 1;
+            build_with(3, 0);
+            no_ask = force_build = 0;
+        }
         return;
     }
     first_word(p->debug, what, sizeof what);
@@ -620,7 +724,7 @@ static void build_with(int then_run, int all)
         ed_message(1, "Not every file could be saved, so nothing was built.");
         return;
     }
-    if ((then_run >= 2 || (then_run && p.run[0])) && up_to_date(&p) && saved_since(p.dir) < 0) {
+    if (!force_build && (then_run >= 2 || (then_run && p.run[0])) && up_to_date(&p) && saved_since(p.dir) < 0) {
         after(&p, then_run);
         return;
     }

@@ -1899,6 +1899,7 @@ void ed_command(int cmd)
     case C_REBUILD: proj_rebuild(); break;
     case C_RUN: proj_build(1); break;
     case C_DEBUG: proj_debug(); break;
+    case C_BUILDFOR: proj_build_for_ask(); break;
     case C_DBG: if (dbg_active()) dbg_command(C_DBGGO); else proj_build(3); break;
     case C_DBGGO: case C_DBGOVER: case C_DBGINTO: case C_DBGOUT: case C_DBGCURSOR: case C_DBGSTOP: case C_DBGWATCH: case C_DBGSET:
         dbg_command(cmd);

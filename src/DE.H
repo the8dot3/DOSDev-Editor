@@ -308,7 +308,7 @@ void plat_dbg_on_break(void (*fn)(void));          /* what Ctrl+Break calls whil
 void plat_dbg_end(void);                               /* the program let go, wherever it was */
 void plat_dbg_screen(int theirs);  /* 1: the program's screen, before it runs. 0: DE's back, the program's kept. 2: it ended: its last screen kept for Alt-F5 */
 void plat_dbg_show(void);          /* the program's screen until a key */
-void dbg_start(const Project *p);  /* Project > Debug, Alt-F9 */
+int  dbg_start(const Project *p, int may_ask);     /* Project > Debug, Alt-F9. 1: not started, it wants a build for debugging first */
 void dbg_stop(void);
 int  dbg_active(void);
 int  dbg_refuses(int cmd);         /* a command that can't be done while a program is stopped: 1, and says so */
@@ -335,6 +335,9 @@ void msgs_shift(Buffer *b, int line, int delta);   /* lines after `line` moved *
 void msgs_inserted(Buffer *b, int l, int c, int nl);   /* nl lines inserted at (l, c) */
 int  msgs_seen_to(const Msg *m);                   /* its line's text is not what it was: no mark, F8 passes it */
 void msgs_here(const Buffer *b);                   /* the message at b's cursor is the current one (F8 goes on from it) */
+int  proj_build_for(const Project *p);             /* BUILD.MK's FOR line: 1 debugging, 0 speed, -1 no BUILD.MK */
+int  proj_set_build_for(const Project *p, int debugging);
+void proj_build_for_ask(void);                     /* Project > Build for... */
 void proj_rebuild(void);                           /* Project > Rebuild all */
 void proj_saved(Buffer *b);                        /* b was saved: its project's next Ctrl-F9 builds first */
 void msgs_saved(Buffer *b);                        /* ... with changes: its marks fade until the next build */
@@ -486,7 +489,7 @@ enum {
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */
-    C_DBG, C_DBGGO, C_DBGOVER, C_DBGINTO, C_DBGOUT, C_DBGCURSOR, C_DBGSTOP, C_DBGWATCH, C_DBGSET,   /* the debugger (DEBUG.C) */
+    C_DBG, C_DBGGO, C_DBGOVER, C_DBGINTO, C_DBGOUT, C_DBGCURSOR, C_DBGSTOP, C_DBGWATCH, C_DBGSET, C_BUILDFOR,   /* the debugger (DEBUG.C) */
     C_RECOVER, C_OVERTYPE,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };

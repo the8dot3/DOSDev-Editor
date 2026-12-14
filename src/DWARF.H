@@ -47,6 +47,7 @@ typedef struct {
 
 int  dw_open(const char *exe);     /* 0: read; -1: no file, not a DJGPP program, or no -g notes */
 void dw_close(void);
+int  dw_optimised(void);           /* 1: built with -O1 or more: variables and lines will be missing */
 
 /* Lines. dw_line: the file and line that address belongs to (0 if none).
  * dw_addr: the address to stop at for that line, 0 if the line made no
