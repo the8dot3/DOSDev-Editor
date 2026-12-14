@@ -25,14 +25,14 @@ DDEV    = $(OUT)/de-$(VERSION).ddev
 # DE's source in the .ddev, as DOSDev's own DE module has it: enough to
 # build it, test it and read it with TOUR.md.
 PKGSRC  = src test docs Makefile BUILD.BAT DE.LSM DE.TXT project.ini README.md CHANGELOG.md CONTRACT.md TOUR.md LICENSE
-SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C HINT.C SESSION.C MARKS.C RECOVER.C DOS.C)
+SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C HINT.C SESSION.C MARKS.C RECOVER.C DEBUG.C DWARF.C DBGDOS.C DOS.C)
 
 all: $(OUT)/DE.EXE
 
 $(OUT)/DE.EXE: $(SRC) src/DE.H $(OUT)/MANUAL.H
 > mkdir -p $(OUT)
 > cmp -s $(OUT)/MANUAL.H src/MANUAL.H || cp $(OUT)/MANUAL.H src/MANUAL.H
-> $(CC) $(CFLAGS) -o $@ -x c $(SRC)
+> $(CC) $(CFLAGS) -o $@ -x c $(SRC) -x none -ldbg
 
 # The manual inside DE (F1) is DE.TXT, as C strings. src/MANUAL.H is kept
 # in the repository, so BUILD.BAT, in DOS, has it too. It is made in OUT

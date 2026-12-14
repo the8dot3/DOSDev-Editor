@@ -290,7 +290,32 @@ void proj_find(Buffer *b, Project *p);
 void path_join(const char *dir, const char *name, char *out);   /* dir/name; an absolute name as it is */
 int  is_dir(const char *path);
 void proj_build(int then_run);         /* F9; Ctrl+F9 builds if needed, then runs (2: debugs) */
-void proj_debug(void);                 /* Project > Debug: builds if needed, then debugs */
+void proj_debug(void);                 /* Project > Debug in GDB: builds if needed, then runs the debug command */
+
+/* ---- the debugger: DEBUG.C, DWARF.C, and the platform's part (DBGDOS.C) ----
+ * See DEBUG.C. The platform loads the program as DE's child and runs it;
+ * what stopped it is one of these, with the exit code or the processor's
+ * exception number in *code. */
+enum { DBG_STEP = 1, DBG_BREAK, DBG_EXIT, DBG_FAULT };
+#define DBG_PANEL 8                /* rows of the variables panel, under the text */
+int  plat_dbg_start(const char *exe);                  /* loaded, stopped before its first instruction: 0; or -1 */
+int  plat_dbg_run(int one, int *code);                 /* run on, or one instruction: what stopped it */
+void plat_dbg_regs(unsigned long reg[8], unsigned long *pc);   /* EAX ECX EDX EBX ESP EBP ESI EDI */
+void plat_dbg_set_pc(unsigned long pc);
+int  plat_dbg_read(unsigned long addr, void *buf, int n);      /* 1: read */
+int  plat_dbg_write(unsigned long addr, const void *buf, int n);
+void plat_dbg_end(void);                               /* the program let go, wherever it was */
+void plat_dbg_screen(int theirs);  /* 1: the program's screen, before it runs. 0: DE's back, the program's kept. 2: it ended: its last screen kept for Alt-F5 */
+void plat_dbg_show(void);          /* the program's screen until a key */
+void dbg_start(const Project *p);  /* Project > Debug, Alt-F9 */
+void dbg_stop(void);
+int  dbg_active(void);
+int  dbg_key(int k);               /* a key while a program is stopped: 1 if it was the debugger's */
+void dbg_command(int cmd);
+void dbg_sync(void);               /* the breakpoints changed: into the program */
+int  dbg_rows(void);               /* the rows its panel takes */
+void dbg_paint(int row, int h);
+int  dbg_line(const Buffer *b);    /* the line the program is stopped at in b, or -1 */
 void proj_open(void);
 void proj_commands(void);              /* Project > Commands */
 int  msg_parse(const char *line, int *kind, char *file, int fsize, int *lno, int *col, const char **text);
@@ -459,6 +484,7 @@ enum {
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */
+    C_DBG, C_DBGGO, C_DBGOVER, C_DBGINTO, C_DBGOUT, C_DBGCURSOR, C_DBGSTOP, C_DBGWATCH, C_DBGSET,   /* the debugger (DEBUG.C) */
     C_RECOVER, C_OVERTYPE,
     C_FILE1                    /* ... and one for each open file: keep it last */
 };

@@ -489,6 +489,12 @@ static void run_it(const Project *p) { run_cmd(p, p->run); }
 static void after(const Project *p, int then)
 {
     char cmd[200], what[64];
+    if (then == 3) {                    /* DE's own debugger; the program is DE's child, not DOSDev's */
+        back_off();
+        dbg_start(p);
+        back_on();
+        return;
+    }
     first_word(p->debug, what, sizeof what);
     if (then == 2 && (strstr(what, "gdb") || strstr(what, "GDB")))
         plat_exec_say("DE: if the program stops in a graphics mode, GDB's text is hard to read there.");
@@ -601,7 +607,7 @@ static void build_with(int then_run, int all)
     session_save();             /* so a crash loses little */
     proj_find(B_CUR, &p);
     if (!p.build[0]) {
-        if (then_run == 2 || (then_run && p.run[0])) {
+        if (then_run >= 2 || (then_run && p.run[0])) {
             after(&p, then_run);    /* nothing to build: just run it */
             return;
         }
@@ -614,7 +620,7 @@ static void build_with(int then_run, int all)
         ed_message(1, "Not every file could be saved, so nothing was built.");
         return;
     }
-    if ((then_run == 2 || (then_run && p.run[0])) && up_to_date(&p) && saved_since(p.dir) < 0) {
+    if ((then_run >= 2 || (then_run && p.run[0])) && up_to_date(&p) && saved_since(p.dir) < 0) {
         after(&p, then_run);
         return;
     }
@@ -702,8 +708,8 @@ static void build_with(int then_run, int all)
     else
         ed_message(0, "Built%s%s: no errors, no warnings.", p.output[0] ? " " : "", p.output);
     ran_after = "Built, then ran: ";
-    if (then_run == 2)
-        after(&p, then_run);
+    if (then_run >= 2)
+        after(&p, then_run);            /* 2: the debug command; 3: DE's debugger */
     else if (then_run) {
         if (!p.run[0]) {
             proj_commands();

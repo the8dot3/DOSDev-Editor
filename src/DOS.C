@@ -1157,6 +1157,81 @@ void plat_user_screen(void)
     take_screen();
 }
 
+/* ---- the debugger's two screens -------------------------------------------------
+ * The program being debugged and DE share one screen. While the program
+ * runs it has its own; when it stops, that is kept and DE's is put back.
+ * A text screen is kept whole (keep_user_screen). Of a graphics screen,
+ * the mode is kept, and for the VGA's 320x200 mode (13h) its picture and
+ * colours too; another graphics mode is set again, blank. */
+static int dbg_mode = -1;              /* the program's video mode while DE has the screen; -1: a text screen, kept in user */
+static unsigned char *dbg_pic;         /* mode 13h: its 64000 pixels, then its 256 colours */
+#define PIC_SIZE (64000 + 768)
+
+static void dbg_keep(void)
+{
+    int m = _farpeekb(_dos_ds, BIOS_MODE) & 0x7F;
+    keep_user_screen();
+    dbg_mode = user_ok ? -1 : m;
+    if (dbg_mode == 0x13) {
+        int i;
+        if (!dbg_pic) dbg_pic = malloc(PIC_SIZE);
+        if (dbg_pic) {
+            dosmemget(0xA0000, 64000, dbg_pic);
+            for (i = 0; i < 256; i++) {        /* each colour, asked of the BIOS as pal_learn asks */
+                __dpmi_regs r;
+                memset(&r, 0, sizeof r);
+                r.x.ax = 0x1015;
+                r.x.bx = (unsigned short)i;
+                bios(0x10, &r);
+                dbg_pic[64000 + 3 * i] = r.h.dh;
+                dbg_pic[64000 + 3 * i + 1] = r.h.ch;
+                dbg_pic[64000 + 3 * i + 2] = r.h.cl;
+            }
+        }
+    }
+}
+
+static void dbg_put(void)
+{
+    if (dbg_mode < 0) return;          /* a text screen: give_screen put it back */
+    {
+        __dpmi_regs r;
+        memset(&r, 0, sizeof r);
+        r.h.al = (unsigned char)dbg_mode;
+        bios(0x10, &r);
+    }
+    if (dbg_mode == 0x13 && dbg_pic) {
+        int i;
+        for (i = 0; i < 256; i++)
+            dac_set(i, dbg_pic[64000 + 3 * i], dbg_pic[64000 + 3 * i + 1], dbg_pic[64000 + 3 * i + 2]);
+        dosmemput(dbg_pic, 64000, 0xA0000);
+    }
+}
+
+void plat_dbg_screen(int theirs)
+{
+    if (theirs == 1) {
+        leave_screen();                /* DOS's screen as the program left it (a new run: as DOS had it) */
+        dbg_put();
+    } else {
+        dbg_keep();
+        if (theirs == 2 && dbg_mode >= 0) {
+            user_ok = 0;               /* it ended in a graphics mode: nothing to show for Alt-F5 */
+            dbg_mode = -1;
+        }
+        come_back();
+    }
+}
+
+void plat_dbg_show(void)
+{
+    leave_screen();
+    dbg_put();
+    wait_key();
+    dbg_keep();
+    come_back();
+}
+
 int plat_mtime(const char *path, long *out)
 {
     struct stat st;

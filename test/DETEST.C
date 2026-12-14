@@ -941,13 +941,13 @@ static void test_libraries(void)
     run();
     CHECK("Find in files leaves the libraries in LIBS out", msgs_count(M_FOUND) == 1);
     t_last_exec[0] = 0;
-    keys(2, KM_ALT | 'P', 'd');
+    keys(2, KM_ALT | 'P', 'g');
     run();
-    CHECK("Project > Debug runs the project's debug command", !strcmp(t_last_exec, "echo debugging > DBG.TXT") && stat(path("SDLP/DBG.TXT"), &st) == 0);
+    CHECK("Project > Debug in GDB runs the project's debug command", !strcmp(t_last_exec, "echo debugging > DBG.TXT") && stat(path("SDLP/DBG.TXT"), &st) == 0);
     fresh();
     ed_open(path("PROJ/MAIN.C"), 0);
     t_last_exec[0] = 0;
-    keys(2, KM_ALT | 'P', 'd');
+    keys(2, KM_ALT | 'P', 'g');
     run();
     CHECK("...and with none, says where to set it", !t_last_exec[0] && strstr(row_text(24), "debug =") != NULL);
     fresh();
@@ -5363,7 +5363,15 @@ static void test_small_ones(void)
     t_last_exec[0] = 0;
     keys(1, KM_ALT | DK_F9);
     run();
-    CHECK("Alt-F9 is Project > Debug", !strcmp(t_last_exec, "echo dbg > DBG.TXT"));
+    CHECK("Alt-F9 is DE's own debugger, not the debug command: a program that isn't built is refused in words",
+          !t_last_exec[0] && strstr(row_text(24), "isn't there to debug") != NULL && !dbg_active());
+    write_file("DK/NONE.EXE", "MZ not a program with notes", -1);
+    keys(1, KM_ALT | DK_F9);
+    run();
+    CHECK("...one that is there, without -g notes, too", strstr(row_text(24), "no debugging notes") != NULL && !dbg_active());
+    keys(2, KM_ALT | 'P', 'g');
+    run();
+    CHECK("...Project > Debug in GDB still runs the debug command", !strcmp(t_last_exec, "echo dbg > DBG.TXT"));
     keys(1, KM_ALT | 'P');
     run();
     CHECK("...the menu says so", t_snapped && snap_has("Alt-F9"));

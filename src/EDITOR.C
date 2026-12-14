@@ -25,7 +25,7 @@ static int dragging;
 #define TY 2                    /* the first row of text */
 #define B (files[cur])
 
-static int TH(void) { return SR - 4; }
+static int TH(void) { return SR - 4 - dbg_rows(); }   /* (the debugger's panel takes rows under the text) */
 
 static int gutter(const Buffer *b)
 {
@@ -1848,6 +1848,7 @@ void ed_command(int cmd)
     case C_BREAK:
         ed_message(0, mark_toggle(b, b->cy, MK_BREAK) ? "A breakpoint at line %d: Project > Debug stops there."
                    : "The breakpoint at line %d is gone.", b->cy + 1);
+        dbg_sync();
         break;
     case C_BOOKMARK:
         ed_message(0, mark_toggle(b, b->cy, MK_BOOK) ? "A bookmark at line %d: Shift-F2 and Alt-F2 go from one to the next."
@@ -1897,6 +1898,10 @@ void ed_command(int cmd)
     case C_REBUILD: proj_rebuild(); break;
     case C_RUN: proj_build(1); break;
     case C_DEBUG: proj_debug(); break;
+    case C_DBG: if (dbg_active()) dbg_command(C_DBGGO); else proj_build(3); break;
+    case C_DBGGO: case C_DBGOVER: case C_DBGINTO: case C_DBGOUT: case C_DBGCURSOR: case C_DBGSTOP: case C_DBGWATCH: case C_DBGSET:
+        dbg_command(cmd);
+        break;
     case C_USERSCREEN: plat_user_screen(); scr_sync(); break;
     case C_PROJECTFILE: proj_open(); break;
     case C_MESSAGES: msgs_list(); break;
@@ -1938,7 +1943,7 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
-    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DEBUG }, { 0, 0 }
+    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { 0, 0 }
 };
 
 int ed_shortcut(int i, int *key)
@@ -2071,6 +2076,8 @@ void ed_key(int k)
     cut_chain = 0;
     if (k != DK_MOUSE)
         msg[0] = 0;
+    if (dbg_key(k))                     /* a program is stopped in the debugger: its keys first */
+        return;
     if (k == DK_TAB && sug_take(b))
         return;
     sug_clear();
@@ -2375,9 +2382,13 @@ static void status_line(void)
         { " ~F1~ Help ", C_HELP }, { " ~F2~ Save ", C_SAVE }, { " ~Ctrl-O~ Open ", C_OPEN },
         { " ~Ctrl-F~ Find ", C_FIND }, { " ~F10~ Menu ", C_NONE }, { " ~Alt-X~ Exit ", C_EXIT }, { NULL, 0 },
     };
+    static const HintKey debugging[] = {
+        { " ~F8~ Step ", C_DBGOVER }, { " ~F7~ Into ", C_DBGINTO }, { " ~Shift-F8~ Out ", C_DBGOUT }, { " ~F4~ To cursor ", C_DBGCURSOR },
+        { " ~F9~ Run on ", C_DBGGO }, { " ~Alt-F5~ Its screen ", C_USERSCREEN }, { " ~Ctrl-F2~ End ", C_DBGSTOP }, { NULL, 0 }
+    };
     int c = 0, i, r = SR - 1;
     Buffer *b = B;
-    const HintKey *keys = b->project[0] ? project : plain;
+    const HintKey *keys = dbg_active() ? debugging : b->project[0] ? project : plain;
     char right[64];
     fill(r, 0, 1, SC, ' ', attr[msg[0] && msg_err ? A_ERROR : A_STATUS]);
     nhints = 0;
@@ -2463,6 +2474,7 @@ void ed_paint(void)
     if (opt_uses)
         find_use_word(B);
     view_paint();               /* calls ed_paint_view for each view */
+    dbg_paint(TY + TH(), dbg_rows());
     status_line();
 }
 
@@ -2532,9 +2544,14 @@ void ed_paint_view(Buffer *b, int is_active)
             } else
                 fill(row, vx + 1, 1, g, ' ', attr[A_GUTTER]);
         }
-        if (l < b->n)
+        if (l < b->n) {
             cached_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
-        else {
+            if (l == dbg_line(b)) {     /* the line the program is stopped at: lit, with an arrow */
+                for (i = tx; i < tx + tw; i++)
+                    scr[row * SC + i] = (unsigned short)((scr[row * SC + i] & 0xFF) | attr[A_MENUSEL] << 8);
+                put(row, vx + g, 0x10, attr[A_MENUSEL]);
+            }
+        } else {
             fill(row, tx, 1, tw, ' ', attr[A_TEXT]);
             guide(row, tx, tw, b->left, 0);
         }
