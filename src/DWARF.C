@@ -1038,14 +1038,16 @@ void dw_value_at(unsigned long type, const DwMachine *m, unsigned long addr, int
  * own name and options into each file's notes ("GNU C17 12.2.0 -g -O1"):
  * any of your files built that way counts. (Not "the file main is in":
  * an optimised main may be described in pieces, with no single first
- * address, and then this reader has no main to ask about. The libraries
- * have no such notes, so every unit here is a file of the project's.) */
+ * address, and then this reader has no main to ask about.) The C
+ * library has no such notes, but GCC's own helper library, libgcc, has:
+ * its files say -fbuilding-libgcc, and are passed over. */
 int dw_optimised(void)
 {
     int i;
     for (i = 0; i < nunits; i++) {
         const char *o, *p = units[i].producer;
         int on = 0;
+        if (p && strstr(p, "-fbuilding-libgcc")) continue;
         for (o = p ? strstr(p, " -O") : NULL; o; o = strstr(o + 1, " -O"))
             on = o[3] != '0';                      /* the last -O is the one that counted */
         if (on) return 1;

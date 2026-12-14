@@ -17,6 +17,7 @@
  *     active = 0                 the one keys go to: 0 left, 1 right
  *     other = 2                  the file the other view shows
  *     other_line = 40            ... and where in it
+ *     files = 1                  the Files panel is showing
  *
  * Read defensively: a file that does not start with that first line is
  * not a session and is ignored; a line DE doesn't know is skipped; a
@@ -141,6 +142,8 @@ void session_save(void)
             if (mp[0] && short_path(mp) != mp)     /* this project's files only: another's are not this session's */
                 fprintf(f, "%s = %s:%d\n", mk == MK_BREAK ? "breakpoint" : "bookmark", short_path(mp), ml + 1);
     }
+    if (opt_files)
+        fprintf(f, "files = 1\n");
     if (ob && other_k) {
         const Place *p = view_other_place();
         fprintf(f, "split = 1\nactive = %d\nother = %d\n", active, other_k);
@@ -231,6 +234,8 @@ static int load(int room)
             current = clamp(v, 0, MAXSES);
         else if (!strcmp(key, "split"))
             want_split = v == 1;
+        else if (!strcmp(key, "files"))
+            opt_files = v == 1;
         else if (!strcmp(key, "active"))
             want_active = v == 1;
         else if (!strcmp(key, "other"))

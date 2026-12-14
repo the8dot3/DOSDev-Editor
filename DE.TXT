@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.12.0. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.13.0. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.12.0 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.13.0 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -226,6 +226,23 @@ Finding your way around
                 is kept, up to 32.
   Ctrl-Shift-F  Find in files: every line in the project with the
                 text, as messages. F8 goes to each.
+
+The Files panel. Ctrl-E (Window > Files panel) shows the project's
+folder as a list down the left side of the screen, and puts the keys
+in it: folders first, then files, by name. Up and Down move, and a
+letter goes to the next name that starts with it. Enter opens the file
+lit, and the keys are the text's again; on a folder, Enter (or Right
+and Left) opens and closes it. Esc or Tab goes back to the text and
+leaves the panel showing; Ctrl-E from inside it takes it away. The
+mouse works too: a press opens, the wheel scrolls. The file you are
+editing is marked with an arrow, and a file with changes not saved
+with a star. Programs, objects and pictures are listed, dimmed, but
+DE doesn't open them. LIBS, OBJ and SHOTS start closed. The menus and
+the keys for building and running work while the panel has the keys;
+typing doesn't reach the text. The panel only shows the folder: it
+never renames or deletes (DS does that). It is read again when you
+save, build or run, and DE remembers in the project's DE.SES that it
+was showing. With no project.ini it lists the file's own folder.
 
 Symbols are found by the shape of each language's definitions, not by
 compiling: in C, a name and ( at the start of a line that doesn't end
@@ -811,7 +828,7 @@ Keys at a glance
   F7 Messages       F8 Next message       Shift-F8 Message before
   Ctrl-L Symbols    F12 Definition        Alt-Left Back
   Ctrl-Shift-F Find in files              Ctrl-P Project file
-  Ctrl-\ Split      Alt-F6 Other view
+  Ctrl-\ Split      Alt-F6 Other view     Ctrl-E Files panel
   F5 Breakpoint     Ctrl-F2 Bookmark      Shift-F2/Alt-F2 Next/before
 
 Speed
@@ -833,7 +850,7 @@ the time each takes. A key held down repeats every 33 ms; anything
 under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.12.0 ok" and a line break in
+does at a start, puts it back, writes "DE 0.13.0 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 

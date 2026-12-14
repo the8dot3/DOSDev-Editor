@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0
+
+The Files panel.
+
+- Ctrl-E (Window > Files panel) lists the project's folder down the
+  left side: folders that open and close, the file being edited
+  marked, files with unsaved changes starred. Enter or a mouse press
+  opens a file; Esc goes back to the text; Ctrl-E again closes it.
+- The text, the split and the debugger's panel share the screen with
+  it. The project's session remembers that it was showing.
+- Fixed, from 0.12.0: the debugger said every program was "built for
+  speed" and offered to rebuild it, because the compiler's own helper
+  library (libgcc), which is optimised, was counted with your files.
+
 ## 0.12.0
 
 A debugger inside the editor.

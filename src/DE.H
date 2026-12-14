@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.12.0"
+#define DE_VERSION "0.13.0"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -366,6 +366,18 @@ int  has_text(const char *s, const char *f);      /* f in s, any case */
 typedef struct { int cy, cx, want, top, left, sel, sy, sx; } Place;
 #define MIN_VIEW 38                /* the narrowest a view's text may be, line numbers included */
 extern int split, active;          /* split in two; the active view: 0 left, 1 right */
+/* FILES.C: the Files panel, the project's folder down the left side. */
+extern int opt_files;              /* it was showing when DE last ended (DE.CFG) */
+int  fp_width(void);               /* the columns it takes; 0 when it isn't showing */
+int  fp_focused(void);             /* the keys go to it */
+void fp_toggle(void);              /* Ctrl-E: show it with the keys in it; from inside it, take it away */
+void fp_restore(void);             /* at the start: showing again if it was */
+void fp_changed(void);             /* files may have come or gone: read the folder again */
+int  fp_key(int k);                /* 1: the key was the panel's */
+int  fp_mouse(void);               /* 1: the mouse event was the panel's */
+int  fp_cursor(int *row, int *col);/* 1: the cursor belongs on its lit line */
+void fp_paint(void);
+
 void view_init(void);
 void view_split(void);             /* Window > Split, and Unsplit */
 void view_other(void);             /* Window > Other view: the other one is active */
@@ -485,7 +497,7 @@ enum {
     C_NEXT, C_PREV, C_NUMBERS, C_SPACES, C_INDENTSIZE, C_TABSIZE, C_AUTO,
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_REBUILD, C_RUN, C_USERSCREEN, C_PROJECTFILE, C_MESSAGES, C_NEXTMSG,
-    C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE,
+    C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE, C_FILES,
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */

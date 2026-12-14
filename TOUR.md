@@ -217,6 +217,7 @@ in 4; `Line` and `Buffer` in 5; `enum` in 6; `Pick` in 8.2;
 | `src/BUFFER.C` | 779 | 21 KB | One file in memory: its array of lines, the two basic changes (insert and delete), undo and redo, loading and saving, and running out of memory. |
 | `src/SYNTAX.C` | 1,169 | 41 KB | Syntax colours: which language a file is in (a `.H` by its text too), and a colour role for every byte of a line, with a state carried from one line to the next, C++'s raw strings included. |
 | `src/SCREEN.C` | 360 | 11 KB | The screen as an array of cells, simple drawing (text, boxes, shadows), the colour roles and the five themes. |
+| `src/FILES.C` | 380 | 14 KB | The Files panel (0.13): the project's folder listed down the left side, read from disk into `all[]`, with `vis[]` the lines on show; its three rules at its top. A good first file to read whole. |
 | `src/VIEW.C` | 214 | 6 KB | Two views side by side: where each view is, which one keys go to, the other view's place, and keeping it on its text when the file changes. |
 | `src/HINT.C` | 518 | 17 KB | Function hints: the call the cursor is in, which argument, and the function's signature from the open files, included headers or the reference. |
 | `src/SESSION.C` | 288 | 10 KB | `DE.SES`: writing the open files and the split when DE ends, and reading them back, defensively, when it starts. |

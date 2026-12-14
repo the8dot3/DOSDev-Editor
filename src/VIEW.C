@@ -65,12 +65,16 @@ const Place *view_other_place(void) { return &other; }
 /* Where a view is: the left one is the first half of the screen, the
  * right one the rest. Each has its own frame. */
 static int which(void) { return drawing >= 0 ? drawing : active; }
-int view_x(void) { return split && which() ? SC / 2 : 0; }
-int view_w(void) { return !split ? SC : which() ? SC - SC / 2 : SC / 2; }
+/* The Files panel, when it shows, has the screen's first columns (FILES.C,
+ * rule F2): the views share what is left. */
+static int room(void) { return SC - fp_width(); }
+static int mid(void) { return fp_width() + room() / 2; }     /* the right view's first column */
+int view_x(void) { return split && which() ? mid() : fp_width(); }
+int view_w(void) { return !split ? room() : which() ? room() - room() / 2 : room() / 2; }
 
 static int fits(void)
 {
-    return SC / 2 - 2 >= MIN_VIEW;
+    return room() / 2 - 2 >= MIN_VIEW;
 }
 
 void view_split(void)
@@ -120,7 +124,7 @@ void view_other(void)
  * the press lands on the line under the pointer. */
 int view_hit(int row, int col)
 {
-    if (!split || row < 1 || row > SR - 2 || (col >= SC / 2) == active)
+    if (!split || row < 1 || row > SR - 2 || (col >= mid()) == active)
         return 0;
     swap_views();
     clamp_place(files[cur]);
@@ -131,7 +135,7 @@ int view_hit(int row, int col)
  * was; the active view stays the active one. */
 int view_wheel(int col, int lines)
 {
-    if (!split || (col >= SC / 2) == active)
+    if (!split || (col >= mid()) == active)
         return 0;
     other.top += lines;                /* only the view moves, as in the active one */
     if (other.top > other_b->n - 1)

@@ -1747,6 +1747,8 @@ void ed_command(int cmd)
     int i;
     char t[DE_PATH];
     if (dbg_refuses(cmd)) return;
+    if (cmd == C_SAVE || cmd == C_SAVEAS || cmd == C_BUILD || cmd == C_REBUILD || cmd == C_RUN || cmd == C_DBG)
+        fp_changed();                   /* files may come of it: the Files panel reads the folder again */
     switch (cmd) {
     case C_NONE: return;
     case C_NEW: {
@@ -1846,6 +1848,7 @@ void ed_command(int cmd)
     case C_THEME: theme_set((theme + 1) % NTHEMES); break;
     case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SPLIT: view_split(); break;
+    case C_FILES: fp_toggle(); break;
     case C_BREAK:
         ed_message(0, mark_toggle(b, b->cy, MK_BREAK) ? "A breakpoint at line %d: Project > Debug stops there."
                    : "The breakpoint at line %d is gone.", b->cy + 1);
@@ -1945,7 +1948,7 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
-    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { 0, 0 }
+    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { KM_CTRL | 'E', C_FILES }, { 0, 0 }
 };
 
 int ed_shortcut(int i, int *key)
@@ -1972,6 +1975,8 @@ static int nhints;
 static void mouse_key(Buffer *b)
 {
     int r = mouse.row, c = mouse.col, th = TH(), vx, vw, tx, i;
+    if (fp_mouse())
+        return;                          /* in the Files panel */
     if (mouse.event == M_WHEEL) {
         int lines = 3 * mouse.wheel;     /* three lines a step, as most programs scroll */
         if (view_wheel(c, lines))
@@ -2079,6 +2084,8 @@ void ed_key(int k)
     if (k != DK_MOUSE)
         msg[0] = 0;
     if (dbg_key(k))                     /* a program is stopped in the debugger: its keys first */
+        return;
+    if (fp_key(k))                      /* the Files panel has the keys */
         return;
     if (k == DK_TAB && sug_take(b))
         return;
@@ -2376,7 +2383,7 @@ static void status_line(void)
 {
     typedef struct { const char *label; int cmd; } HintKey;
     static const HintKey project[] = {
-        { " ~F1~ Help ", C_HELP }, { " ~F2~ Save ", C_SAVE }, { " ~Ctrl-P~ Files ", C_PROJECTFILE },
+        { " ~F1~ Help ", C_HELP }, { " ~F2~ Save ", C_SAVE }, { " ~Ctrl-E~ Files ", C_FILES },
         { " ~F9~ Build ", C_BUILD }, { " ~Ctrl-F9~ Run ", C_RUN }, { " ~F7~ List ", C_MESSAGES },
         { NULL, 0 }
     };
@@ -2475,6 +2482,7 @@ void ed_paint(void)
     menu_bar();
     if (opt_uses)
         find_use_word(B);
+    fp_paint();                 /* first: the views take the columns it leaves */
     view_paint();               /* calls ed_paint_view for each view */
     dbg_paint(TY + TH(), dbg_rows());
     status_line();
@@ -2582,6 +2590,8 @@ int ed_cursor(int *row, int *col)
 {
     Buffer *b = B;
     int g = gutter(b);
+    if (fp_cursor(row, col))            /* the Files panel has the keys: on its lit line */
+        return 1;
     *row = TY + b->cy - b->top;
     *col = view_x() + 1 + g + x_of(&b->ln[b->cy], b->cx) - b->left;
     return *row >= TY && *row < TY + TH() && *col >= view_x() + 1 + g && *col < view_x() + view_w() - 1;

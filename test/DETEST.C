@@ -461,7 +461,7 @@ static void test_menus_dialogs_files(void)
             CHECK("Alt-2 to the second", cur == 1);
             keys(2, KM_ALT | 'W', DK_END);
             run();
-            CHECK("the Window menu lists them", t_snapped && strstr(snap_row(9), "1 ONE.TXT") && strstr(snap_row(10), "2 TWO.TXT"));
+            CHECK("the Window menu lists them", t_snapped && strstr(snap_row(10), "1 ONE.TXT") && strstr(snap_row(11), "2 TWO.TXT"));
             keys(1, KM_CTRL | 'O');
             keys(3, DK_TAB, DK_HOME, DK_DOWN);
             run();
@@ -950,11 +950,39 @@ static void test_libraries(void)
     keys(2, KM_ALT | 'P', 'g');
     run();
     CHECK("...and with none, says where to set it", !t_last_exec[0] && strstr(row_text(24), "debug =") != NULL);
+    /* The Files panel (FILES.C): PROJ has the folder SUB and MAIN.C. */
+    fresh();
+    ed_open(path("PROJ/MAIN.C"), 0);
+    keys(1, KM_CTRL | 'E');
+    run();
+    ed_paint();
+    CHECK("Ctrl-E shows the Files panel, and the text moves over", fp_width() == 22 && fp_focused() && view_x() == 22 && view_w() == SC - 22);
+    CHECK("...a folder first, open, with what is in it", strstr(row_text(2), "SUB") && strstr(row_text(3), "UTIL.C") && strstr(row_text(4), "UTIL.H"));
+    keys(3, 'x', DK_DEL, ' ');
+    run();
+    CHECK("typing there doesn't reach the text", !buf_modified(B_CUR) && fp_focused());
+    keys(2, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("Enter opens the file lit, and the keys are the text's again", strstr(B_CUR->path, "UTIL.C") && !fp_focused() && fp_width() == 22);
+    keys(2, KM_CTRL | 'E', DK_HOME);
+    run();
+    keys(1, DK_ENTER);
+    run();
+    ed_paint();
+    CHECK("Enter on a folder closes it", strstr(row_text(2), "SUB") && !strstr(row_text(3), "UTIL.C") && fp_focused());
+    keys(1, DK_ENTER);
+    run();
+    keys(1, DK_ESC);
+    run();
+    CHECK("Esc gives the keys back; the panel stays", !fp_focused() && fp_width() == 22);
+    keys(2, KM_CTRL | 'E', KM_CTRL | 'E');
+    run();
+    CHECK("Ctrl-E from inside takes it away", fp_width() == 0 && view_x() == 0 && view_w() == SC);
     fresh();
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.12.0", t_snapped && snap_has("Version 0.12.0."));
+    CHECK("...and it says it's 0.13.0", t_snapped && snap_has("Version 0.13.0."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2003,7 +2031,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.12.0", !strcmp(DE_VERSION, "0.12.0"));
+    CHECK("DE 0.13.0", !strcmp(DE_VERSION, "0.13.0"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3893,7 +3921,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.12.0 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.13.0 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

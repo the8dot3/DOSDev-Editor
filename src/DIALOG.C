@@ -51,7 +51,7 @@ static const Item m_project[] = {
 };
 static const Item m_window[] = {
     { "~N~ext", "F6", C_NEXT }, { "~P~revious", "Shift-F6", C_PREV }, { "~C~lose", "Ctrl-W", C_CLOSE }, SEP,
-    { "", "Ctrl-\\", C_SPLIT }, { "~O~ther view", "Alt-F6", C_OTHERVIEW }, END
+    { "", "Ctrl-\\", C_SPLIT }, { "~O~ther view", "Alt-F6", C_OTHERVIEW }, { "~F~iles panel", "Ctrl-E", C_FILES }, END
 };
 static const Item m_options[] = {
     { "", "", C_NUMBERS }, { "", "", C_SPACES }, { "", "", C_INDENTSIZE }, { "", "", C_TABSIZE },
