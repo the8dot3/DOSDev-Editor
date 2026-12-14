@@ -12,10 +12,12 @@
  * A breakpoint is one byte written into the program's own code: INT 3
  * (CCh), the instruction the 386 has for debuggers. When the program
  * runs into it, control comes back here, and the byte that was there is
- * put back before that instruction is run. To step a line, the program
- * is run one machine instruction at a time (the processor's trap flag)
- * until the notes say the address belongs to another line; a call is
- * run through to the place it returns to.
+ * put back before that instruction is run. To step a line, DE puts
+ * breakpoints of its own on the lines the program could reach next, lets
+ * it run, and takes them away again when it stops (step). The 386 can
+ * also stop after every single instruction (its trap flag), the classic
+ * way to step; DE keeps off it, because in DOSBox-X an instruction that
+ * crashes while the flag is set brings the debugger down with it.
  *
  * While a program is stopped, DE is in debug mode: the text can be looked
  * at and breakpoints set, but not changed (the program was built from the
@@ -25,7 +27,9 @@
  *  D1 Whenever the program is not running, every breakpoint's byte in
  *     memory is DE's INT 3, and DE has the program's own byte kept (bps).
  *  D2 The program's own instruction under a breakpoint is run with its
- *     own byte in place, and the INT 3 put back straight after (go).
+ *     own byte in place, and the INT 3 put back straight after (run, go).
+ *  D5 A stop DE puts for one run (stop_put) is gone again before
+ *     anything is shown: only the editor's breakpoints outlast a stop.
  *  D3 DE's screen is on show only while the program is stopped; the
  *     program runs on its own screen, kept between runs (plat_dbg_screen).
  *  D4 A program that ended or crashed is never run again: ended, the
@@ -41,7 +45,6 @@
 #define NBP 64
 #define NWATCH 8
 #define NVARS 40
-#define STEPS 400000L              /* instructions a single step may take before DE gives up on it */
 
 typedef struct { unsigned long addr; unsigned char old; } Bp;
 typedef struct { char name[DW_NAME], value[96]; int changed; } Shown;
@@ -50,7 +53,8 @@ static const unsigned char INT3 = 0xCC;
 static int on, dead;
 static Bp bps[NBP];
 static int nbps;
-static unsigned long temp;             /* a breakpoint for one run (run_to), or 0 */
+static Bp *stops;                      /* stops for one run: where a step should end (D5) */
+static int nstops, stops_room;
 static DwMachine mach;                 /* the program's registers, as it stopped */
 static DwMachine view;                 /* ...and those of the function shown (a caller's, when it stopped in code with no source) */
 static DwFunc fn;
@@ -114,48 +118,43 @@ void dbg_sync(void)
             bp_put(dw_addr(path, line + 1, &real));
 }
 
-/* ---- running ---------------------------------------------------------------------- */
-
-/* Runs the program on: one instruction, or until something stops it. */
-static int go(int one, int *code)
-{
-    int r, i = bp_find(mach.pc);
-    if (i >= 0) {                                      /* D2: standing on a breakpoint */
-        plat_dbg_write(bps[i].addr, &bps[i].old, 1);
-        r = plat_dbg_run(1, code);
-        plat_dbg_write(bps[i].addr, &INT3, 1);
-        regs();
-        if (one || r != DBG_STEP) return r;
-    } else if (one) {
-        r = plat_dbg_run(1, code);
-        regs();
-        return r;
-    }
-    r = plat_dbg_run(0, code);
-    regs();
-    /* An INT 3 has been run when it stops: back onto the instruction
-     * it stood for, if it is one of DE's. */
-    if (r == DBG_BREAK && mach.pc && (bp_find(mach.pc - 1) >= 0 || mach.pc - 1 == temp)) {
-        plat_dbg_set_pc(mach.pc - 1);
-        regs();
-    }
-    return r;
-}
-
-/* Runs until addr is reached, or something else stops it first. */
-static int run_to(unsigned long addr, int *code)
+/* Stops for one run: DE's own, put where a step should end and taken
+ * away as soon as the program stops again (D5). Never on the address
+ * the program stands at, and never over a breakpoint that is there
+ * already. */
+static void stop_put(unsigned long addr)
 {
     unsigned char old;
-    int r;
-    if (bp_find(addr) >= 0 || !plat_dbg_read(addr, &old, 1))
-        return go(0, code);
+    if (!addr || addr == mach.pc || !plat_dbg_read(addr, &old, 1) || old == INT3) return;
+    if (nstops == stops_room) {
+        int room = stops_room ? stops_room * 2 : 256;
+        Bp *more = realloc(stops, (size_t)room * sizeof *more);
+        if (!more) return;
+        stops = more;
+        stops_room = room;
+    }
+    stops[nstops].addr = addr;
+    stops[nstops].old = old;
+    nstops++;
     plat_dbg_write(addr, &INT3, 1);
-    temp = addr;
-    r = go(0, code);
-    temp = 0;
-    if (r != DBG_EXIT)
-        plat_dbg_write(addr, &old, 1);
-    return r;
+}
+
+static int stop_find(unsigned long addr)
+{
+    int i;
+    for (i = 0; i < nstops; i++)
+        if (stops[i].addr == addr) return 1;
+    return 0;
+}
+
+static void stops_take(int gone)
+{
+    if (!gone)
+        while (nstops > 0) {
+            nstops--;
+            plat_dbg_write(stops[nstops].addr, &stops[nstops].old, 1);
+        }
+    nstops = 0;
 }
 
 static int line_at(unsigned long pc)
@@ -165,57 +164,123 @@ static int line_at(unsigned long pc)
     return dw_line(pc, &f, &l) ? l : 0;
 }
 
-/* To the next line. A call is run through (F8), or gone into when the
- * function called has source (F7, into). */
+/* A stop on every line of f but the line `but`, and on the line f goes
+ * back to when it returns: its frame says where, the return address is
+ * the word above the saved EBP. Wherever the program goes next inside
+ * f, or back out of it, it meets one of these. */
+static void stops_on_lines(const DwFunc *f, int but)
+{
+    unsigned long a, ret = 0;
+    for (a = dw_next(f->low, f->high); a; a = dw_next(a, f->high))
+        if (!but || line_at(a) != but)
+            stop_put(a);
+    if (plat_dbg_read(mach.reg[5] + 4, &ret, 4) && ret && line_at(ret))
+        stop_put(ret);
+}
+
+/* A stop on the way into every function that has source. */
+static void stops_on_entries(void)
+{
+    DwFunc f;
+    int i;
+    for (i = 0; dw_funcs(i, &f); i++)
+        stop_put(f.entry);
+}
+
+/* ---- running ---------------------------------------------------------------------- */
+
+/* Lets the program run until something stops it. *mine says the stop
+ * was one of this run's own (stop_put). A breakpoint under the address
+ * it stands at is lifted for the run (D2): its instruction has to be
+ * run. */
+static int run(int *code, int *mine)
+{
+    int r, i = bp_find(mach.pc);
+    if (i >= 0) plat_dbg_write(bps[i].addr, &bps[i].old, 1);
+    r = plat_dbg_run(0, code);
+    regs();
+    *mine = 0;
+    /* An INT 3 has been run when it stops: back onto the instruction
+     * it stood for, if it is one of DE's. */
+    if (r == DBG_BREAK && mach.pc) {
+        *mine = stop_find(mach.pc - 1);
+        if (*mine || bp_find(mach.pc - 1) >= 0) {
+            plat_dbg_set_pc(mach.pc - 1);
+            regs();
+        }
+    }
+    stops_take(r == DBG_EXIT);
+    if (i >= 0 && r != DBG_EXIT) plat_dbg_write(bps[i].addr, &INT3, 1);
+    return r;
+}
+
+/* Runs on (F9), to `to` when there is one (F4, Shift-F8) and nothing
+ * stops it sooner.
+ *
+ * Standing on a breakpoint, the program first has to get off it with
+ * the breakpoint lifted, and then have it back in case a loop comes
+ * round to it again. So that run is a short one: to the next line, or
+ * into the next function, where the breakpoint is put back (D2). */
+static int go(unsigned long to, int *code)
+{
+    DwFunc f;
+    int r, mine;
+    if (bp_find(mach.pc) >= 0) {
+        if (dw_func(mach.pc, &f)) {
+            stops_on_lines(&f, 0);
+            stops_on_entries();
+            stop_put(to);
+            r = run(code, &mine);
+        } else {
+            /* In code with no source there are no lines to go by: one
+             * instruction, by the processor's trap flag. */
+            int i = bp_find(mach.pc);
+            plat_dbg_write(bps[i].addr, &bps[i].old, 1);
+            r = plat_dbg_run(1, code);
+            regs();
+            if (r != DBG_EXIT) plat_dbg_write(bps[i].addr, &INT3, 1);
+            mine = (r == DBG_STEP);
+            if (mine) r = DBG_BREAK;
+        }
+        if (r != DBG_BREAK || !mine || (to && mach.pc == to)) return r;
+    }
+    stop_put(to);
+    return run(code, &mine);
+}
+
+/* To the next line (F8); F7, into: or to the first line of a function
+ * this line calls, when it has source.
+ *
+ * Nothing is run an instruction at a time. Stops go on every other line
+ * of this function and on the line it returns to, and the program runs:
+ * a call on the way is simply run through. A function that calls itself
+ * meets these stops in the inner call too; the frame pointer tells the
+ * calls apart, and an inner one is run on from. */
 static int step(int into, int *code)
 {
     DwFunc f0, f;
-    int have0 = dw_func(mach.pc, &f0), l0 = line_at(mach.pc), r;
-    unsigned long sp_start = mach.reg[4];
-    long n;
-    for (n = 0; n < STEPS; n++) {
-        unsigned long pc0 = mach.pc, sp0 = mach.reg[4], ret = 0;
-        r = go(1, code);
-        if (r != DBG_STEP) return r;
-        /* A call was made if the stack is one word deeper and that word
-         * is the address just after the instruction: where it returns. */
-        if (mach.reg[4] == sp0 - 4 && plat_dbg_read(mach.reg[4], &ret, 4) && ret > pc0 && ret <= pc0 + 7) {
-            if (into && dw_func(mach.pc, &f) && line_at(mach.pc)) {
-                const char *file;
-                int l, real;
-                unsigned long a;
-                dw_line(mach.pc, &file, &l);
-                a = dw_addr(file, l, &real);           /* past its opening, where its variables can be read */
-                if (a > mach.pc && a < f.high) {
-                    r = run_to(a, code);
-                    return r == DBG_BREAK ? DBG_STEP : r;
-                }
-                return DBG_STEP;
-            }
-            r = run_to(ret, code);
-            if (r != DBG_BREAK || mach.pc != ret) return r;    /* a breakpoint inside it, its end, or a crash */
-            continue;
-        }
-        if (have0 && mach.pc >= f0.low && mach.pc < f0.high) {
-            int l = line_at(mach.pc);
-            if (l && l != l0) return DBG_STEP;
-        } else if (line_at(mach.pc)) {
-            return DBG_STEP;                           /* back in the function that called this one */
-        } else if (mach.reg[4] > sp_start) {
-            return go(0, code);                        /* out of main, into the C library: run on to the end */
-        }
+    unsigned long bp0 = mach.reg[5];
+    int l0 = line_at(mach.pc), r, mine, n;
+    if (!dw_func(mach.pc, &f0)) return go(0, code);    /* no source here: run on */
+    for (n = 0; n < 100000; n++) {
+        stops_on_lines(&f0, n ? 0 : l0);
+        if (into) stops_on_entries();
+        r = run(code, &mine);
+        if (r != DBG_BREAK || !mine) return r;         /* a breakpoint, its end, or a crash */
+        if (into && dw_func(mach.pc, &f) && mach.pc == f.entry) break;
+        if (mach.pc >= f0.low && mach.pc < f0.high && mach.reg[5] < bp0) continue;
+        break;
     }
     return DBG_STEP;
 }
 
-/* Out of this function: to where it was called from. Its frame says
- * where: the return address is the word above the saved EBP. */
+/* Out of this function: to where it was called from. */
 static int step_out(int *code)
 {
     unsigned long ret = 0;
     if (!plat_dbg_read(mach.reg[5] + 4, &ret, 4) || !ret || !line_at(ret))
         return go(0, code);
-    return run_to(ret, code);
+    return go(ret, code);
 }
 
 /* ---- where it is, and what is there --------------------------------------------- */
@@ -307,7 +372,7 @@ static void finish(void)
     plat_dbg_end();
     dw_close();
     on = dead = nbps = nshown = nbefore = 0;
-    temp = 0;
+    stops_take(1);
     at_line = -1;
     at_file[0] = 0;
     if (old_dir[0] && chdir(old_dir)) {
@@ -322,7 +387,7 @@ static const char *fault_name(int n)
     case 0: return "a division by zero";
     case 6: return "an instruction the processor doesn't have";
     case 12: return "the stack ran out";
-    case 13: case 14: return "it read or wrote memory that isn't its own";
+    case 13: case 14: return "it used memory that isn't its own";
     case 0x1B: case 0x79: return "stopped with Ctrl+Break";
     default: return "an error the processor caught";
     }
@@ -343,8 +408,9 @@ static void stopped(int r, int code)
     if (r == DBG_FAULT) {
         dead = (code != 0x1B && code != 0x79);         /* D4 */
         if (dead)
-            ed_message(1, "%s crashed%s: %s. Its variables are as they were. Ctrl-F2 ends it.", prog,
-                       where == 2 ? " in a library function called here" : where ? " here" : "", fault_name(code));
+            ed_message(1, "%s crashed%s: %s.%s", prog,
+                       where == 2 ? " in a library function called here" : where ? " here" : "", fault_name(code),
+                       where == 2 ? "" : " Ctrl-F2 ends it.");
         else
             ed_message(0, "Stopped with Ctrl+Break%s.", where ? "" : ", in code with no source: F9 runs on");
     } else if (!where) {
@@ -378,7 +444,7 @@ static void resume(int how)
     case OVER: r = step(0, &code); break;
     case INTO: r = step(1, &code); break;
     case OUT: r = step_out(&code); break;
-    case CURSOR: r = run_to(a, &code); break;
+    case CURSOR: r = go(a, &code); break;
     default: r = go(0, &code); break;
     }
     if (r != DBG_EXIT)
@@ -439,7 +505,7 @@ void dbg_start(const Project *p)
     {
         int r, code = 0;
         plat_dbg_screen(1);
-        r = nbps || !first ? go(0, &code) : run_to(first, &code);
+        r = go(nbps ? 0 : first, &code);
         plat_dbg_screen(r == DBG_EXIT ? 2 : 0);
         stopped(r, code);
     }

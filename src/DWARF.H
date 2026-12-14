@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     char name[DW_NAME];
     unsigned long low, high;       /* its first address, and the one after its last */
+    unsigned long entry;           /* where to stop on entering it: past its opening, when its frame is set up */
     unsigned long die;             /* where it is described (for dw_locals) */
     DwVar frame;                   /* how to find its frame: what its locals are measured from */
 } DwFunc;
@@ -53,10 +54,13 @@ void dw_close(void);
 int  dw_line(unsigned long pc, const char **file, int *line);
 unsigned long dw_addr(const char *file, int line, int *real);
 int  dw_files(int i, const char **name);   /* the i-th source file with lines; 0 past the last */
+/* The next address after `after`, and below `end`, where a line starts; 0 when there is none. */
+unsigned long dw_next(unsigned long after, unsigned long end);
 
 /* Functions and variables. */
 int  dw_func(unsigned long pc, DwFunc *f);                        /* the function holding pc */
 int  dw_func_named(const char *name, DwFunc *f);
+int  dw_funcs(int i, DwFunc *f);                                  /* the i-th function; 0 past the last */
 int  dw_locals(const DwFunc *f, unsigned long pc, DwVar *out, int max);   /* its parameters, then the locals in scope at pc */
 int  dw_global(const char *name, DwVar *out);
 int  dw_globals(int i, DwVar *out);                               /* the i-th global or static; 0 past the last */

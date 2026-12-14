@@ -538,6 +538,8 @@ void dw_close(void)
     s_abbrev = s_line = s_str = s_loc = s_info;
 }
 
+static void entries(void);
+
 int dw_open(const char *exe)
 {
     FILE *f = fopen(exe, "rb");
@@ -568,6 +570,7 @@ int dw_open(const char *exe)
     read_lines();
     qsort(rows, (size_t)nrows, sizeof *rows, by_addr);
     read_info();
+    entries();
     return nrows ? 0 : -1;
 }
 
@@ -598,16 +601,36 @@ unsigned long dw_addr(const char *file, int line, int *real)
     }
     if (best < 0) return 0;
     if (real) *real = rows[best].line;
-    /* A function's first line is its opening, before its frame is set up:
-     * its variables can't be read there yet. Stop at its next row instead. */
     for (j = 0; j < nfuncs; j++)
-        if (funcs[j].low == rows[best].addr) {
-            for (i = best + 1; i < nrows && rows[i].addr < funcs[j].high; i++)
-                if (rows[i].addr > rows[best].addr && !rows[i].end)
-                    return rows[i].addr;
-            break;
-        }
+        if (funcs[j].low == rows[best].addr)
+            return funcs[j].entry;
     return rows[best].addr;
+}
+
+unsigned long dw_next(unsigned long after, unsigned long end)
+{
+    int lo = 0, hi = nrows - 1, first = nrows;
+    while (lo <= hi) {                             /* the first row past `after` */
+        int mid = (lo + hi) / 2;
+        if (rows[mid].addr > after) { first = mid; hi = mid - 1; }
+        else lo = mid + 1;
+    }
+    for (; first < nrows && rows[first].addr < end; first++)
+        if (rows[first].stmt && !rows[first].end && rows[first].line)
+            return rows[first].addr;
+    return 0;
+}
+
+/* A function's first line is its opening, before its frame is set up:
+ * its variables can't be read there yet. The place to stop is its next
+ * line row. */
+static void entries(void)
+{
+    int j;
+    for (j = 0; j < nfuncs; j++) {
+        unsigned long a = dw_next(funcs[j].low, funcs[j].high);
+        funcs[j].entry = a ? a : funcs[j].low;
+    }
 }
 
 int dw_files(int i, const char **name)
@@ -625,6 +648,13 @@ int dw_func(unsigned long pc, DwFunc *f)
     for (i = 0; i < nfuncs; i++)
         if (pc >= funcs[i].low && pc < funcs[i].high) { *f = funcs[i]; return 1; }
     return 0;
+}
+
+int dw_funcs(int i, DwFunc *f)
+{
+    if (i < 0 || i >= nfuncs) return 0;
+    *f = funcs[i];
+    return 1;
 }
 
 int dw_func_named(const char *name, DwFunc *f)
