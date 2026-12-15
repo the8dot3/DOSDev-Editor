@@ -862,7 +862,10 @@ static int save_file(int i, int as)
         return 0;
     }
     r = buf_save(b, p);
-    proj_forget();              /* (it may be project.ini or BUILD.BAT that was saved) */
+    disk_changed();
+    sym_saved(p);
+    if (eq_nocase(base_name(p), "project.ini") || eq_nocase(base_name(p), "BUILD.BAT"))
+        proj_forget();          /* (what proj_find read is out of date) */
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
@@ -2310,6 +2313,25 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
         put(row, tx + x - b->left, ' ', attr[A_SELECT]);
 }
 
+/* Is the word under the cursor in this line, as a whole word? (In any
+ * case, in code or not: at least what uses_on would mark.) A line without
+ * it is drawn the same whatever the word is, so the word is no part of
+ * what that line was drawn from. Before 0.13.2 it was, for every line:
+ * each letter typed made a new word, and so drew the whole screen again. */
+static int has_use_word(const Buffer *b, const Line *L)
+{
+    int i, k, first = toupper((unsigned char)use_word[0]);
+    for (i = 0; i + use_len <= L->len; i++) {
+        if (toupper((unsigned char)L->s[i]) != first || (i > 0 && is_word_char(b->lang, (unsigned char)L->s[i - 1])))
+            continue;
+        for (k = 1; k < use_len && toupper((unsigned char)L->s[i + k]) == toupper((unsigned char)use_word[k]); k++)
+            ;
+        if (k == use_len && (i + use_len == L->len || !is_word_char(b->lang, (unsigned char)L->s[i + use_len])))
+            return 1;
+    }
+    return 0;
+}
+
 /* Lines as drawn before, kept with what each was drawn from: the line's
  * stamp (new for each change to it), the syntax state it starts in, the
  * view, and the selection and bracket marks on it. A line drawn from the
@@ -2360,7 +2382,7 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
     }
     k.m1 = l == bl ? bc : -1;
     k.m2 = l == ml ? mc : -1;
-    if (opt_uses && use_len)
+    if (opt_uses && use_len && has_use_word(b, L))
         memcpy(k.uses, use_word, use_len);   /* the word itself: two words may share a hash */
     k.guide = opt_guide;
     k.ws = opt_ws;

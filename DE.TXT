@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.13.1. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.13.2. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.13.1 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.13.2 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -851,7 +851,7 @@ and prints the time each takes. A key held down repeats every 33 ms;
 anything under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.13.1 ok" and a line break in
+does at a start, puts it back, writes "DE 0.13.2 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 
@@ -898,7 +898,18 @@ while none of that has changed, so moving and scrolling draw only the
 lines that weren't showing, and typing only the line typed in. Each
 kept line may sit in either of two places, so two lines that want the
 same place don't push each other out: that matters with two views on a
-tall screen. The
+tall screen.
+
+The word under the cursor is lit wherever else it is used. Only the
+lines that have that word are drawn again when the cursor comes to
+another word, not the whole screen.
+
+F12 (go to definition) reads each file of the project once and keeps
+every definition it found there. The next F12 looks through what is
+kept. A file is read again only when its time or size on disk has
+changed, which DE checks once DE has saved something, a program has
+run, or five seconds have passed. A file you saved in DE is always read
+again. The
 colouring state at the start of each line is kept too: after a change,
 it's worked out again only until it comes out as it was.
 

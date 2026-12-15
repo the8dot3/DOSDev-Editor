@@ -182,7 +182,14 @@ static int find_ini(const char *start, char *dir, char *ini)
  * run: the only ways the answer changes while DE is running. */
 static struct { char start[DE_PATH]; Project p; long at; int ok; } kept;
 
-void proj_forget(void) { kept.ok = 0; }
+/* A count of the times DE itself changed the disk, or a program it ran
+ * may have: what is remembered of other files (SYMBOLS.C's definitions)
+ * is checked against the disk again once it has moved on. */
+unsigned disk_gen;
+
+void disk_changed(void) { disk_gen++; }
+
+void proj_forget(void) { kept.ok = 0; disk_gen++; }
 
 void proj_find(Buffer *b, Project *p)
 {

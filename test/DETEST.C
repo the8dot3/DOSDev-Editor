@@ -827,6 +827,63 @@ static int scan(int lang, const char *text, Sym *s)
     return n;
 }
 
+/* 0.13.2 keeps each file's definitions between one F12 and the next: what
+ * is kept must never be older than the file. */
+static void test_kept_definitions(void)
+{
+    puts("0.13.2: definitions kept between F12s follow the files");
+    mkdir(path("KEEP"), 0777);
+    write_file("KEEP/project.ini", "[project]\nname = KEEP\n", -1);
+    write_file("KEEP/MAIN.C", "int far_fn(void);\nint main(void)\n{\n    return far_fn();\n}\n", -1);
+    write_file("KEEP/FAR.C", "/* far */\n\nint far_fn(void)\n{\n    return 1;\n}\n", -1);
+    fresh();
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("F12 finds it in a file that isn't open", strstr(files[cur]->path, "FAR.C") && files[cur]->cy == 2);
+    ed_command(C_CLOSE);
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("...and again, from what was kept", strstr(files[cur]->path, "FAR.C") && files[cur]->cy == 2);
+    ed_command(C_CLOSE);
+    /* changed behind DE's back: three lines lower, and longer */
+    write_file("KEEP/FAR.C", "/* far */\n\n/* moved */\n\n\nint far_fn(void)\n{\n    return 1;\n}\n", -1);
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("the file changed on disk: its new line", strstr(files[cur]->path, "FAR.C") && files[cur]->cy == 5);
+    /* changed in DE and not saved: the text as it is */
+    ed_goto(1, 1);
+    keys(2, DK_ENTER, DK_ENTER);
+    run();
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("the file open and changed: where it is now", strstr(files[cur]->path, "FAR.C") && files[cur]->cy == 7);
+    /* saved by DE, closed: the disk's, not what was kept before the save */
+    keys(1, DK_F2);
+    run();
+    ed_command(C_CLOSE);
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("saved in DE and closed: the saved line", strstr(files[cur]->path, "FAR.C") && files[cur]->cy == 7);
+    ed_command(C_CLOSE);
+    remove(path("KEEP/FAR.C"));
+    proj_forget();
+    ed_open(path("KEEP/MAIN.C"), 0);
+    ed_goto(4, 13);
+    keys(1, DK_F12);
+    run();
+    CHECK("the file gone: no definition there, only the declaration here", strstr(files[cur]->path, "MAIN.C") != NULL);
+}
+
 static void test_symbols(void)
 {
     static Sym s[64];
@@ -983,7 +1040,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.13.1", t_snapped && snap_has("Version 0.13.1."));
+    CHECK("...and it says it's 0.13.2", t_snapped && snap_has("Version 0.13.2."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2032,7 +2089,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.13.1", !strcmp(DE_VERSION, "0.13.1"));
+    CHECK("DE 0.13.2", !strcmp(DE_VERSION, "0.13.2"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3922,7 +3979,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.13.1 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.13.2 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
@@ -6598,6 +6655,7 @@ int main(int argc, char **argv)
     test_build();
     test_find_files();
     test_symbols();
+    test_kept_definitions();
     test_libraries();
     test_cpp_language();
     test_syntax_rules();

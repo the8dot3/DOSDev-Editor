@@ -58,7 +58,7 @@ int fp_width(void)
 }
 
 int fp_focused(void) { return shown && focus; }
-void fp_changed(void) { stale = 1; proj_forget(); }
+void fp_changed(void) { stale = 1; }
 
 static const char *leaf(const char *rel)
 {

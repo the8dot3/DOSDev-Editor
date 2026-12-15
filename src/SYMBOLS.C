@@ -870,28 +870,236 @@ static void defs_from(Buffer *f, const char *path, const char *name, int nocase)
         }
 }
 
+/* The open files' whole paths, worked out once for a search (open_paths):
+ * asking DOS for each of them again at every file of the project was a
+ * fifth of a second F12's time. */
+static char open_full[MAXFILES][DE_PATH];
+static int nopen;
+
+static void open_paths(void)
+{
+    int i;
+    nopen = 0;
+    for (i = 0; i < nfiles; i++)
+        if (files[i]->path[0])
+            plat_fullpath(files[i]->path, open_full[nopen++]);
+}
+
 static int is_open(const char *full)
 {
     int i;
-    char t[DE_PATH];
-    for (i = 0; i < nfiles; i++) {
-        if (!files[i]->path[0])
-            continue;
-        plat_fullpath(files[i]->path, t);
-        if (ed_same_path(t, full))
+    for (i = 0; i < nopen; i++)
+        if (ed_same_path(open_full[i], full))
             return 1;
-    }
     return 0;
 }
 
 static int nscanned;
+
+/* The definitions in the project's files that aren't open in DE, kept from
+ * one F12 to the next. Before 0.13.2 every F12 read and parsed every
+ * source file of the project again: over a second for forty files under
+ * DOSBox-X. Now a file is read once, and all its definitions kept (not
+ * only the name asked for); the next F12 looks through what is kept.
+ *
+ * Is what is kept still true? For five seconds after it was last checked,
+ * and while DE hasn't saved anything or run a program (disk_gen), it is
+ * taken to be. After that the disk is asked for the file's time and size
+ * (stat, some 3 ms each), and only a file that changed is read again.
+ *
+ * 128 files and 20,000 definitions at most (2.6 MB if ever full; DE's own
+ * 40 files have 7,000); when there is no room, the file checked longest
+ * ago makes way. A file too big for that
+ * is read each time, as before. */
+#define SHELVES 128
+#define KEPT_MOST 20000
+typedef struct { char name[40]; int line, col; char kind; char text[80]; } Kept;
+static struct {
+    char path[DE_PATH];
+    long time, size, seen;      /* the file's time and size when read; when last checked */
+    unsigned gen;
+    const Buffer *b;            /* made from a file open in DE (below), not from the disk */
+    unsigned edits;
+    int lang, n;
+    Kept *k;
+} shelf[SHELVES];
+static int nkept;
+
+static void shelf_drop(int i)
+{
+    nkept -= shelf[i].n;
+    free(shelf[i].k);
+    memset(&shelf[i], 0, sizeof shelf[i]);
+}
+
+/* DE has just written this file: what is kept of it goes, whatever its
+ * time and size say (two saves in one of DOS's two-second steps can
+ * leave both the same). */
+void sym_saved(const char *path)
+{
+    char full[DE_PATH];
+    int i;
+    plat_fullpath(path, full);
+    for (i = 0; i < SHELVES; i++)
+        if (shelf[i].path[0] && ed_same_path(shelf[i].path, full))
+            shelf_drop(i);
+}
+
+/* A place for n definitions of a new file: an empty one, or the one
+ * checked longest ago. -1: they don't fit at all. */
+static int shelf_room(int n)
+{
+    int i, at;
+    if (n > KEPT_MOST)
+        return -1;
+    for (;;) {
+        int oldest = -1;
+        at = -1;
+        for (i = 0; i < SHELVES; i++) {
+            if (!shelf[i].path[0])
+                at = i;
+            else if (oldest < 0 || shelf[i].seen < shelf[oldest].seen)
+                oldest = i;
+        }
+        if (at >= 0 && nkept + n <= KEPT_MOST)
+            return at;
+        if (oldest < 0)
+            return -1;
+        shelf_drop(oldest);
+    }
+}
+
+/* Every definition in f, onto the shelf at i. */
+static void shelf_fill(int i, Buffer *f, const char *full, long time, long size)
+{
+    static Sym s[MAXSYMS];
+    int n = sym_scan(f->lang, f->ln, f->n, s, MAXSYMS), j, k;
+    Kept *v = n ? malloc(sizeof *v * n) : NULL;
+    if (n && !v)
+        return;
+    for (j = 0; j < n; j++) {
+        const Line *L = &f->ln[s[j].line];
+        memcpy(v[j].name, s[j].name, sizeof v[j].name);
+        v[j].line = s[j].line;
+        v[j].col = col_of_name(f, s[j].line, s[j].name);
+        v[j].kind = s[j].kind;
+        for (k = 0; k < L->len && (L->s[k] == ' ' || L->s[k] == '\t'); k++)
+            ;
+        snprintf(v[j].text, sizeof v[j].text, "%.79s", L->s + k);
+    }
+    snprintf(shelf[i].path, DE_PATH, "%s", full);
+    shelf[i].time = time;
+    shelf[i].size = size;
+    shelf[i].seen = plat_ms();
+    shelf[i].gen = disk_gen;
+    shelf[i].n = n;
+    shelf[i].k = v;
+    nkept += n;
+}
+
+/* Those of the definitions kept at i that are of name, into defs[]. */
+static void defs_kept(int i, const char *full, const char *name, int nocase)
+{
+    int j, k;
+    for (j = 0; j < shelf[i].n && ndefs < MAXDEFS; j++) {
+        const Kept *v = &shelf[i].k[j];
+        if (!same_name(v->name, name, nocase) && !same_name(last_part(v->name), name, nocase))
+            continue;
+        for (k = 0; k < ndefs; k++)
+            if (defs[k].line == v->line && ed_same_path(defs[k].path, full))
+                break;
+        if (k < ndefs)
+            continue;
+        snprintf(defs[ndefs].path, DE_PATH, "%s", full);
+        defs[ndefs].line = v->line;
+        defs[ndefs].col = v->col;
+        defs[ndefs].kind = v->kind;
+        snprintf(defs[ndefs].text, sizeof defs[ndefs].text, "%s", v->text);
+        ndefs++;
+    }
+}
+
+/* The definitions of name in the file p (full: its whole path), which is
+ * not open in DE: from the shelf when it is there and still true. */
+static void defs_of_file(const char *p, const char *full, const char *name, int nocase)
+{
+    struct stat st;
+    long now = plat_ms();
+    int i;
+    for (i = 0; i < SHELVES && strcmp(shelf[i].path, full); i++)
+        ;
+    if (i < SHELVES && shelf[i].b) {
+        shelf_drop(i);                      /* kept from when it was open in DE: the disk's is another text */
+        i = SHELVES;
+    }
+    if (i < SHELVES && !(shelf[i].gen == disk_gen && now >= shelf[i].seen && now - shelf[i].seen < 5000)) {
+        if (stat(p, &st) || (long)st.st_mtime != shelf[i].time || (long)st.st_size != shelf[i].size) {
+            shelf_drop(i);
+            i = SHELVES;                    /* changed, or gone: read below */
+        } else {
+            shelf[i].seen = now;
+            shelf[i].gen = disk_gen;
+        }
+    }
+    if (i == SHELVES) {
+        Buffer *f;
+        if (stat(p, &st) || st.st_size > 1024L * 1024)
+            return;
+        f = buf_new();
+        if (buf_load(f, p) == 0) {
+            static Sym s[MAXSYMS];
+            i = shelf_room(sym_scan(f->lang, f->ln, f->n, s, MAXSYMS));
+            if (i >= 0)
+                shelf_fill(i, f, full, (long)st.st_mtime, (long)st.st_size);
+            if (i < 0 || !shelf[i].path[0]) {
+                defs_from(f, full, name, nocase);   /* no room to keep it: as before */
+                i = SHELVES;
+            }
+        } else
+            i = SHELVES;
+        buf_free(f);
+    }
+    if (i == SHELVES)
+        return;
+    defs_kept(i, full, name, nocase);
+}
+
+/* The same for a file open in DE, from its text as it is now. What is
+ * kept of it holds until the text changes (edits), or another file takes
+ * the buffer's place. Parsing the open files again at each F12 was the
+ * other half of its wait: 160 ms for five files of 10,000 lines. */
+static void defs_of_buffer(Buffer *f, const char *full, const char *name, int nocase)
+{
+    int i;
+    for (i = 0; i < SHELVES && strcmp(shelf[i].path, full); i++)
+        ;
+    if (i < SHELVES && !(shelf[i].b == f && shelf[i].edits == f->edits && shelf[i].lang == f->lang
+                         && shelf[i].time == f->disk_time && shelf[i].size == f->disk_size)) {
+        shelf_drop(i);
+        i = SHELVES;
+    }
+    if (i == SHELVES) {
+        static Sym s[MAXSYMS];
+        i = shelf_room(sym_scan(f->lang, f->ln, f->n, s, MAXSYMS));
+        if (i >= 0)
+            shelf_fill(i, f, full, f->disk_time, f->disk_size);
+        if (i < 0 || !shelf[i].path[0]) {
+            defs_from(f, full, name, nocase);
+            return;
+        }
+        shelf[i].b = f;
+        shelf[i].edits = f->edits;
+        shelf[i].lang = f->lang;
+    }
+    shelf[i].seen = plat_ms();
+    defs_kept(i, full, name, nocase);
+}
 
 static void defs_walk(const char *dir, int lang, const char *name, int nocase, int depth)
 {
     DIR *d = opendir(dir);
     struct dirent *e;
     char p[DE_PATH], full[DE_PATH];
-    struct stat st;
     if (!d)
         return;
     while ((e = readdir(d)) != NULL && ndefs < MAXDEFS && nscanned < 1000) {
@@ -903,19 +1111,13 @@ static void defs_walk(const char *dir, int lang, const char *name, int nocase, i
                 defs_walk(p, lang, name, nocase, depth + 1);
             continue;
         }
-        /* (the name first: the disk is asked only about files of this language) */
-        if (lang_family(lang_of(e->d_name)) != lang_family(lang) || stat(p, &st) || st.st_size > 1024L * 1024)
+        if (lang_family(lang_of(e->d_name)) != lang_family(lang))
             continue;
         plat_fullpath(p, full);
         if (is_open(full))
             continue;                       /* looked at already, as it is in DE */
         nscanned++;
-        {
-            Buffer *f = buf_new();
-            if (buf_load(f, p) == 0)
-                defs_from(f, full, name, nocase);
-            buf_free(f);
-        }
+        defs_of_file(p, full, name, nocase);
     }
     closedir(d);
 }
@@ -1138,13 +1340,17 @@ void sym_definition(void)
     busy_box("Go to definition", w, "Looking in the open files and the project...");
     /* this file, the other open files, then the project's files on disk */
     plat_fullpath(b->path[0] ? b->path : "UNTITLED", full);
-    defs_from(b, full, w, nocase);
+    if (b->path[0])
+        defs_of_buffer(b, full, w, nocase);
+    else
+        defs_from(b, full, w, nocase);     /* (no name to keep it under) */
     for (i = 0; i < nfiles; i++)
         if (files[i] != b && lang_family(files[i]->lang) == lang_family(b->lang) && files[i]->path[0]) {
             plat_fullpath(files[i]->path, path);
-            defs_from(files[i], path, w, nocase);
+            defs_of_buffer(files[i], path, w, nocase);
         }
     proj_find(b, &p);
+    open_paths();
     defs_walk(p.dir, b->lang, w, nocase, 0);
     if (ndefs == 0) {
         const Ref *r = ref_find(b->lang, w, (int)strlen(w));

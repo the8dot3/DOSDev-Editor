@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.13.1"
+#define DE_VERSION "0.13.2"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -288,6 +288,8 @@ typedef struct {
 } Project;
 void proj_find(Buffer *b, Project *p);
 void proj_forget(void);     /* the disk may say otherwise now: proj_find reads it again */
+extern unsigned disk_gen;   /* goes up whenever DE saves a file or has run a program */
+void disk_changed(void);
 void path_join(const char *dir, const char *name, char *out);   /* dir/name; an absolute name as it is */
 int  is_dir(const char *path);
 struct dirent;
@@ -350,6 +352,7 @@ void find_in_files(void);              /* Ctrl+Shift+F */
 
 /* ---- symbols and definitions: SYMBOLS.C ------------------------------------- */
 typedef struct { char name[40]; int line; char kind; } Sym;  /* kind: f d t l s v n (namespace) */
+void sym_saved(const char *path);      /* DE wrote this file: its remembered definitions go */
 int  sym_scan(int lang, const Line *ln, int n, Sym *out, int max);
 void sym_list(void);                   /* Ctrl+L */
 void sym_definition(void);             /* F12 */

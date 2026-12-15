@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.13.2
+
+Speed, all through the program. Every kind of key and every command
+was timed in DOSBox-X and profiled; these are the ones that were doing
+work they had no need to do. Times are on a 2,800-line file in a
+project of 40 files, on a 132x60 screen.
+
+- Typing drew the whole screen again at every letter. The word under
+  the cursor is lit wherever else it is used, and each letter typed
+  makes a new word; now only lines that have the word are drawn again.
+  Typing with suggestions: 2.4 ms a key to 1.2.
+- The search for suggestions tested every letter of all 1,400 names in
+  the reference before asking whether a name began like the word. Now
+  it asks that first: the search is four times quicker.
+- Opening a file: 209 ms to 16. DE asked the disk for each of the 22
+  names a recovery copy could have. One look at the folder now says
+  whether any is there. The same at a start, where it asked for 200.
+- F12 (go to definition) took over a second every time: it read and
+  parsed every file of the project. It now keeps what it found. The
+  first F12 in a project still takes that second; after that, 50 ms.
+  What is kept is checked against the disk, and a file DE saves is
+  always read again.
+- Saving a small file: 50 ms to 35. Save no longer reads project.ini
+  again, nor asks the disk about headers it already holds.
+- Looked at and left alone, because they are already quick: moving and
+  scrolling (0.9 ms a key, of which DE's own work is a quarter), the
+  menus and dialogs (2 to 7 ms), the Symbols list (16 ms).
+
 ## 0.13.1
 
 Speed. Nothing new to learn: the same DE, quicker where it was slow.

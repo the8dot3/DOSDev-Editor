@@ -443,11 +443,19 @@ int sug_collect(Buffer *b, const char *p, int plen, Cand *v, int max)
     for (pass = 0; rl >= 0 && pass < (rl == L_CPP && !in_std ? 2 : 1); pass++)
         for (i = 0; i < nrefs; i++) {
             const Ref *r = &refs[i];
-            int rn = (int)strlen(r->name), ok = 1;
+            int rn, ok = 1;
+            /* (the cheap questions first: of some 1,400 names, few are of
+             * this language and begin like the word. Asked last, the test
+             * of every letter of every name was most of a key's work) */
+            if (r->lang != (pass ? L_C : rl))
+                continue;
+            rn = (int)strlen(r->name);
+            if (!starts_like(r->name, rn, pre, plen))
+                continue;
             for (k = 0; k < rn; k++)
                 if (!is_word_char(b->lang, (unsigned char)r->name[k]))
                     ok = 0;              /* string::size: not a word to type */
-            if (ok && r->lang == (pass ? L_C : rl) && starts_like(r->name, rn, pre, plen))
+            if (ok)
                 add(r->name, rn, rl == L_C || rl == L_CPP ? LIBRARY : 3, r, NULL);
         }
     nl = in_std ? 0 : lang_lists(b->lang, lists);

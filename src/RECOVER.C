@@ -50,6 +50,7 @@
  * '\n' REC_TAIL bytes checksum '\n', the checksum being s = s * 31 + byte
  * over the text, 32 bits. */
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -118,6 +119,28 @@ static void file_copy_name(const char *full, int k, char *out)
     }
     out[n++] = '~';
     out[n] = 0;
+}
+
+/* Could the folder hold a recovery copy? Every copy's name ends in ~, and
+ * one being written in $ (NAME.EX~, UNTITL01.~, NAME.EX$): one listing of
+ * the folder says whether any name there does. None, as nearly always:
+ * nothing to look for. Before 0.13.2 DE asked the disk for each of the 22
+ * names a copy could have at every file opened (a tenth of a second under
+ * DOSBox-X), and for 200 at every start. A folder that can't be listed
+ * counts as "it could". */
+static int folder_may_hold_copies(const char *dir)
+{
+    DIR *d = opendir(dir[0] ? dir : ".");
+    struct dirent *e;
+    int found = 0;
+    if (!d)
+        return 1;
+    while (!found && (e = readdir(d)) != NULL) {
+        size_t n = strlen(e->d_name);
+        found = n > 0 && (e->d_name[n - 1] == '~' || e->d_name[n - 1] == '$');
+    }
+    closedir(d);
+    return found;
 }
 
 static void untitled_name(int nn, char *out)
@@ -603,6 +626,10 @@ static void offer_now(Buffer *b)
     long n, tf, tr;
     int k, a, r;
     plat_fullpath(b->path, full);
+    snprintf(name, sizeof name, "%s", full);
+    name[base_name(name) - name] = 0;          /* (the file's folder, its last slash kept) */
+    if (!folder_may_hold_copies(name))
+        return;
     if (ed_case_twins(full)) {                 /* I1: not sure whose text the buffer holds */
         for (k = 0; k <= 10; k++) {
             file_copy_name(full, k, name);
@@ -694,6 +721,10 @@ void ed_recover_untitled(void)
     long n;
     int k, a, r;
     if (!opt_recover)
+        return;
+    untitled_name(1, name);
+    name[base_name(name) - name] = 0;
+    if (!folder_may_hold_copies(name))
         return;
     for (k = 1; k < 100; k++) {
         untitled_name(k, name);

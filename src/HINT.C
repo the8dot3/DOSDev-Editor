@@ -356,6 +356,9 @@ int hint_prototypes(Buffer *b, Prototype *out, int max)
                     h = files[k];
                     break;
                 }
+            for (k = 0; !h && k < nheaders; k++)
+                if (!strcmp(headers[k].path, full))
+                    h = headers[k].b;   /* kept from before: the disk isn't asked (it was, at every save) */
             if (!h) {
                 struct stat st;
                 /* Opening a source must never pull in a large generated
