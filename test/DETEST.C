@@ -125,6 +125,7 @@ static void write_file(const char *name, const char *content, int n)
         n = (int)strlen(content);
     fwrite(content, 1, n, f);
     fclose(f);
+    proj_forget();      /* (the tests write project.ini behind DE's back, and ask at once) */
 }
 
 static int file_is(const char *name, const char *want, int n)
@@ -982,7 +983,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.13.0", t_snapped && snap_has("Version 0.13.0."));
+    CHECK("...and it says it's 0.13.1", t_snapped && snap_has("Version 0.13.1."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -1032,10 +1033,10 @@ static void test_speed(void)
         type("    total = count_lines(buffer) + i;\n");
     run();
     n = ed_speed(what, ms, 8);
-    for (ok = n == 5, i = 0; i < n; i++)
+    for (ok = n >= 7, i = 0; i < n; i++)
         if (!(ms[i] > 0) || !what[i][0])
             ok = 0;
-    CHECK("DE /SPEED: five timings", ok);
+    CHECK("DE /SPEED: its timings, the Files panel and another file among them", ok);
     for (ok = 1, n = 0; n < 4; n++) {
         if (n == 2) {
             fresh();
@@ -2031,7 +2032,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.13.0", !strcmp(DE_VERSION, "0.13.0"));
+    CHECK("DE 0.13.1", !strcmp(DE_VERSION, "0.13.1"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3921,7 +3922,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.13.0 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.13.1 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

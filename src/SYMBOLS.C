@@ -898,14 +898,13 @@ static void defs_walk(const char *dir, int lang, const char *name, int nocase, i
         if (e->d_name[0] == '.')
             continue;
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-        if (stat(p, &st))
-            continue;
-        if (S_ISDIR(st.st_mode)) {
+        if (is_dir_entry(e, p)) {
             if (depth < 3)
                 defs_walk(p, lang, name, nocase, depth + 1);
             continue;
         }
-        if (lang_family(lang_of(e->d_name)) != lang_family(lang) || st.st_size > 1024L * 1024)
+        /* (the name first: the disk is asked only about files of this language) */
+        if (lang_family(lang_of(e->d_name)) != lang_family(lang) || stat(p, &st) || st.st_size > 1024L * 1024)
             continue;
         plat_fullpath(p, full);
         if (is_open(full))

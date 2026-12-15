@@ -396,22 +396,26 @@ int ed_from_dosdev(void)
  * DOSBox-X read the drive again (RESCAN, quietly, as TK's tk_rescan), at
  * most once a second (a session's files). Not for a plain save: it writes
  * in place the file it read (W1), nothing to look up. It costs a program's
- * start: 20 ms at DOSDev's 486 speed, 0.2 to 0.5 s at cycles=max. With
- * DOSDev 0.21.2's drives mounted -nocachedir it is only a belt. Outside
- * DOSDev nothing: real DOS has no such cache. */
+ * start: 20 ms at DOSDev's 486 speed, 0.2 to 0.5 s at cycles=max. A
+ * DOSDev that mounts its drives -nocachedir (0.21.2 on) has no cache to
+ * go stale, and from 0.28.1 says so with DOSDEV_FRESH=1: then DE doesn't
+ * pay for the program, and File > Open comes up at once. Outside DOSDev
+ * nothing: real DOS has no such cache. */
 static void rescan_for(const char *path)
 {
     static long last = -100000;
     char full[DE_PATH], cmd[32], log[DE_PATH];
     const char *tmp = getenv("TMP");
     long now = plat_ms();
-    if (!ed_from_dosdev() || (now >= last && now - last < 1000))
+    const char *fresh = getenv("DOSDEV_FRESH");
+    if (!ed_from_dosdev() || (fresh && fresh[0] == '1') || (now >= last && now - last < 1000))
         return;
     last = now;
     plat_fullpath(path, full);
     snprintf(cmd, sizeof cmd, "RESCAN %c: /Q", isalpha((unsigned char)full[0]) && full[1] == ':' ? toupper((unsigned char)full[0]) : 'D');
     snprintf(log, sizeof log, "%s/DERESCAN.TMP", tmp && *tmp ? tmp : ".");
     plat_exec(cmd, log);               /* (as a build's: what it says into a log, the screen marked as written over) */
+    proj_forget();
     remove(log);
 }
 
@@ -858,6 +862,7 @@ static int save_file(int i, int as)
         return 0;
     }
     r = buf_save(b, p);
+    proj_forget();              /* (it may be project.ini or BUILD.BAT that was saved) */
     hint_saved(b);              /* a signature in it may have changed */
     if (r == 0) {
         rec_saved(b);               /* saved: its recovery copy goes */
@@ -2310,13 +2315,21 @@ static void draw_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl
  * view, and the selection and bracket marks on it. A line drawn from the
  * same is copied, not drawn again, wherever on the screen it now is: moving
  * the cursor or scrolling draws only the lines that weren't showing, or
- * whose marks moved, and typing only the line typed in. A slot is chosen
- * by stamp; a line in another's slot just pushes it out. */
-#define SLOTS 256
-#define COLS 132
+ * whose marks moved, and typing only the line typed in.
+ *
+ * A line may sit in either of two slots, chosen from its stamp and where
+ * its view starts; a new drawing takes the one of the two used longer ago.
+ * With one slot each (as before 0.13.1) two lines that wanted the same
+ * slot pushed each other out at every drawing, and with two views on a
+ * tall screen, 120 lines for 256 slots, that was most of them: a split
+ * view drew five times slower than one view. 1024 slots, 160 columns:
+ * 330 KB, for screens up to 160 wide. */
+#define SLOTS 1024                     /* (a power of two, and even: pairs are i and i ^ 1) */
+#define COLS 160
 typedef struct { const Buffer *b; unsigned stamp; char uses[40]; int ok, hs, lang, left, tx, tw, tab, theme, s1, s2, nl, m1, m2, guide, ws; } LineKey;
 static LineKey slot_key[SLOTS];
 static unsigned short slot_cells[SLOTS][COLS];
+static unsigned slot_used[SLOTS], slot_clock;   /* when each was last copied from or drawn into */
 static int no_cache;
 
 static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int sl1, int sc1, int sl2, int sc2,
@@ -2324,7 +2337,10 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
 {
     LineKey k;
     const Line *L = &b->ln[l];
-    int i = (int)((L->stamp + tx) % SLOTS);   /* (+ tx: the same line in two views takes two slots) */
+    /* (the stamp times a large odd number: lines one after another, whose
+     * stamps are too, land far apart. + tx: the same line in two views
+     * side by side is two drawings) */
+    int i = (int)(((L->stamp + (unsigned)tx * 7919u) * 2654435761u >> 12) % SLOTS), j = i ^ 1;
     memset(&k, 0, sizeof k);
     k.b = b;
     k.stamp = L->stamp;
@@ -2352,10 +2368,16 @@ static void cached_line(Buffer *b, int l, int row, int tx, int tw, int sel, int 
         draw_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
         return;                          /* (the ghost isn't kept) */
     }
+    if (memcmp(&k, &slot_key[i], sizeof k) && !memcmp(&k, &slot_key[j], sizeof k))
+        i = j;                           /* it is in the other of its two */
     if (!memcmp(&k, &slot_key[i], sizeof k)) {
         memcpy(scr + row * SC + tx, slot_cells[i] + tx, tw * sizeof *scr);
+        slot_used[i] = ++slot_clock;
         return;
     }
+    if (slot_clock - slot_used[j] > slot_clock - slot_used[i])
+        i = j;                           /* in neither: over the one used longer ago */
+    slot_used[i] = ++slot_clock;
     draw_line(b, l, row, tx, tw, sel, sl1, sc1, sl2, sc2, bl, bc, ml, mc);
     memcpy(slot_cells[i] + tx, scr + row * SC + tx, tw * sizeof *scr);
     memcpy(&slot_key[i], &k, sizeof k);
@@ -2710,5 +2732,40 @@ int ed_speed(const char *out[], double ms[], int max)
         ms[k++] = per(t0, n);
     }
     opt_suggest = suggest;
+    /* The three that were slow before 0.13.1, so a slow one shows here. */
+    ed_command(C_SPLIT);
+    if (k < max && split) {
+        ed_draw();
+        t0 = tick();
+        for (n = 0; plat_ms() - t0 < SPEED_FOR && n < SPEED_MOST; n++) {
+            ed_key(n & 1 ? DK_UP : DK_DOWN);
+            ed_draw();
+        }
+        out[k] = "Moving the cursor, the view split in two";
+        ms[k++] = per(t0, n);
+    }
+    if (split)
+        ed_command(C_SPLIT);
+    if (k < max && SC >= 80) {
+        t0 = tick();
+        for (n = 0; plat_ms() - t0 < SPEED_FOR && n < SPEED_MOST; n++) {
+            ed_command(C_FILES);         /* (up with the keys in it, then away) */
+            ed_draw();
+        }
+        out[k] = "The Files panel, coming up or going";
+        ms[k++] = per(t0, n);
+        if (fp_focused())
+            ed_command(C_FILES);
+    }
+    if (k < max && nfiles < MAXFILES) {
+        ed_new();
+        t0 = tick();
+        for (n = 0; plat_ms() - t0 < SPEED_FOR && n < SPEED_MOST; n++) {
+            ed_command(n & 1 ? C_NEXT : C_PREV);
+            ed_draw();
+        }
+        out[k] = "Going to another open file";
+        ms[k++] = per(t0, n);
+    }
     return k;
 }

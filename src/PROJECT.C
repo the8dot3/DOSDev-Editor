@@ -88,6 +88,22 @@ int is_dir(const char *path)
     return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
+/* Is the name readdir just gave a folder? The listing says so itself
+ * (d_type, from DOS's own answer for the folder), so the disk isn't asked
+ * again: under DOSBox-X each stat costs some 3 ms, and a list of forty
+ * names took an eighth of a second to come up. path is for a system whose
+ * listing doesn't say. */
+int is_dir_entry(const struct dirent *e, const char *path)
+{
+#ifdef DT_DIR
+    if (e->d_type == DT_DIR) return 1;
+    if (e->d_type == DT_REG) return 0;
+#else
+    (void)e;
+#endif
+    return is_dir(path);
+}
+
 /* A source file's name, as compilers say them. */
 static int is_source(const char *name)
 {
@@ -158,16 +174,31 @@ static int find_ini(const char *start, char *dir, char *ini)
     }
 }
 
+/* What proj_find last read from the disk, and for which folder. Finding a
+ * project asks the disk for project.ini in the file's folder and each one
+ * above it, reads it, then asks for BUILD.BAT: a few milliseconds, and the
+ * Files panel asks at every key. So the answer is kept for three seconds,
+ * and dropped at once (proj_forget) when DE saves a file or a program has
+ * run: the only ways the answer changes while DE is running. */
+static struct { char start[DE_PATH]; Project p; long at; int ok; } kept;
+
+void proj_forget(void) { kept.ok = 0; }
+
 void proj_find(Buffer *b, Project *p)
 {
     char start[DE_PATH], ini[DE_PATH], t[DE_PATH], build_on[16] = "", build[160] = "", run[160] = "";
     int i;
+    long now = plat_ms();
     memset(p, 0, sizeof *p);
     if (b && b->path[0]) {
         plat_fullpath(b->path, t);
         dir_of(t, start);
     } else if (!getcwd(start, sizeof start))
         snprintf(start, sizeof start, ".");
+    if (kept.ok && !strcmp(kept.start, start) && now >= kept.at && now - kept.at < 3000) {
+        *p = kept.p;
+        goto overrides;
+    }
     snprintf(p->dir, sizeof p->dir, "%s", start);
     if (find_ini(start, p->dir, ini)) {
         ini_read(ini, p, build_on, sizeof build_on, build, run);
@@ -185,6 +216,11 @@ void proj_find(Buffer *b, Project *p)
         snprintf(p->build, sizeof p->build, "BUILD.BAT");
         p->build_from = "BUILD.BAT";
     }
+    snprintf(kept.start, sizeof kept.start, "%s", start);
+    kept.p = *p;
+    kept.at = now;
+    kept.ok = 1;
+overrides:
     for (i = 0; i < nover; i++)
         if (ed_same_path(over[i].dir, p->dir)) {
             if (over[i].has_build) {
@@ -289,7 +325,7 @@ static long newest(const char *dir, int depth, long best)
         if (e->d_name[0] == '.')
             continue;
         path_join(dir, e->d_name, p);
-        if (is_dir(p)) {
+        if (is_dir_entry(e, p)) {
             if (depth < 3 && !eq_nocase(e->d_name, "OBJ"))   /* (a build's objects: not sources) */
                 best = newest(p, depth + 1, best);
             continue;
@@ -397,6 +433,7 @@ static int crash_place(const Project *p, const char *program, char *file, int *a
     snprintf(cmd, sizeof cmd, "symify -i \"%s\" -o \"%s\" %s", in, out, program);
     log_path(p, line);
     plat_exec(cmd, line);               /* (into a log: DE's screen stays) */
+    proj_forget();
     remove(line);
     remove(in);
     if (!(f = fopen(out, "r")))
@@ -461,6 +498,7 @@ static void run_cmd(const Project *p, const char *cmd)
     }
     back_off();
     st = plat_exec(cmd, NULL);
+    proj_forget();
     first_word(cmd, what, sizeof what);
     /* a crash's place: SYMIFY reads the project's program, from its folder */
     crashed = st > 0 && crash_place(p, p->output[0] ? p->output : what, file, &lno);
@@ -745,6 +783,7 @@ static void build_with(int then_run, int all)
     sum = head_sum(other, was);
     start = (long)time(NULL);
     st = plat_exec(cmd, log);
+    proj_forget();
     if (old[0] && chdir(old)) {
         /* carry on */
     }
@@ -1656,7 +1695,7 @@ static void walk(const char *dir, const char *shown, int depth,
             snprintf(s, sizeof s, "%s/%s", shown, e->d_name);
         else
             snprintf(s, sizeof s, "%s", e->d_name);
-        if (is_dir(p)) {
+        if (is_dir_entry(e, p)) {
             if (depth < 4 && !(depth == 0 && eq_nocase(e->d_name, "LIBS")) && !eq_nocase(e->d_name, "OBJ"))
                 walk(p, s, depth + 1, visit);      /* not the libraries a project keeps in LIBS, nor a build's objects (OBJ) */
         } else if (!ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID ANI $$$ ")

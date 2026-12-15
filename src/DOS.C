@@ -600,6 +600,13 @@ int plat_init(void)
     int i;
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
+#ifdef _STAT_EXEC_MAGIC
+    /* DE asks stat only whether a name is a file or a folder, how long it
+     * is and when it changed. Left alone, DJGPP's stat also opens each file
+     * to see if it is a program, and counts what is in each folder: many
+     * times the work, for every name in a list. */
+    _djstat_flags = _STAT_INODE | _STAT_EXEC_EXT | _STAT_EXEC_MAGIC | _STAT_DIRSIZE | _STAT_ROOT_TIME | _STAT_WRITEBIT;
+#endif
     mode = _farpeekb(_dos_ds, BIOS_MODE);
     vga = find_vga();
     dos_rows = ScreenRows();

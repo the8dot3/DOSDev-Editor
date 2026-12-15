@@ -248,7 +248,7 @@ static int speed(const char *file)
 {
     const char *what[8];
     double ms[8];
-    int i, n, lines;
+    int i, n, lines, cols = SC, rows = SR;
     if (ed_open(file, 0) || files[cur]->isnew) {
         theme_done();
         plat_done();
@@ -259,7 +259,7 @@ static int speed(const char *file)
     n = ed_speed(what, ms, 8);
     theme_done();
     plat_done();
-    printf("DE %s speed test, on %s (%d lines)\n\n", DE_VERSION, base_name(file), lines);
+    printf("DE %s speed test, on %s (%d lines), a screen of %dx%d\n\n", DE_VERSION, base_name(file), lines, cols, rows);
     for (i = 0; i < n; i++)
         printf("  %-40s %7.2f ms\n", what[i], ms[i]);
     puts("\nEach is an average over about a second (the BIOS clock moves in 55 ms steps).\n"

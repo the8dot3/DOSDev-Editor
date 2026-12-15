@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.13.0. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.13.1. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.13.0 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.13.1 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -844,13 +844,14 @@ To see how long DE takes on your computer, at a DOS prompt:
 
   DE /SPEED FILE
 
-It times drawing the screen, showing it, moving the cursor and typing,
-each for about a second, on FILE (which it doesn't change), and prints
-the time each takes. A key held down repeats every 33 ms; anything
-under that keeps up.
+It times drawing the screen, showing it, moving the cursor, typing,
+moving with the view split in two, the Files panel and going to another
+open file, each for about a second, on FILE (which it doesn't change),
+and prints the time each takes. A key held down repeats every 33 ms;
+anything under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.13.0 ok" and a line break in
+does at a start, puts it back, writes "DE 0.13.1 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 
@@ -894,7 +895,10 @@ once.
 Each line gets a new stamp whenever it changes. A line drawn before is
 kept, with its stamp and what else it was drawn from, and copied back
 while none of that has changed, so moving and scrolling draw only the
-lines that weren't showing, and typing only the line typed in. The
+lines that weren't showing, and typing only the line typed in. Each
+kept line may sit in either of two places, so two lines that want the
+same place don't push each other out: that matters with two views on a
+tall screen. The
 colouring state at the start of each line is kept too: after a change,
 it's worked out again only until it comes out as it was.
 

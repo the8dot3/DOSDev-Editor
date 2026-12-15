@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.13.0"
+#define DE_VERSION "0.13.1"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -287,8 +287,11 @@ typedef struct {
     const char *build_from, *run_from;  /* where each came from, said in Commands */
 } Project;
 void proj_find(Buffer *b, Project *p);
+void proj_forget(void);     /* the disk may say otherwise now: proj_find reads it again */
 void path_join(const char *dir, const char *name, char *out);   /* dir/name; an absolute name as it is */
 int  is_dir(const char *path);
+struct dirent;
+int  is_dir_entry(const struct dirent *e, const char *path);   /* the same, of a name readdir just gave: the disk is not asked */
 void proj_build(int then_run);         /* F9; Ctrl+F9 builds if needed, then runs (2: debugs) */
 void proj_debug(void);                 /* Project > Debug in GDB: builds if needed, then runs the debug command */
 

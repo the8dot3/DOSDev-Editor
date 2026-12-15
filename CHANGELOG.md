@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.13.1
+
+Speed. Nothing new to learn: the same DE, quicker where it was slow.
+Measured in DOSBox-X on a 2,700-line file in a project of 40 files.
+
+- The Files panel comes up ten times faster (330 ms to 33). It asked
+  the disk about every name a second time to learn whether it was a
+  folder; the folder's own listing already says.
+- With the Files panel showing, every key no longer goes to the disk.
+  DE looked for project.ini again at each drawing; now the answer is
+  kept until a file is saved or a program has run.
+- File > Open's list comes up twenty times faster (144 ms to 7), for
+  the same reason as the panel. Find in files and the search for a
+  name's definition ask the disk less too.
+- Going to another open file: 28 ms to 4.
+- A split view draws more than twice as fast. Two views on a tall
+  screen had more lines than the store of drawn lines could tell apart,
+  so most were drawn again at every key. The store is four times the
+  size and a line has two places it may sit. It now also serves screens
+  up to 160 columns wide (132 before).
+- DE asks DJGPP's stat only for what it uses. Before, every question
+  about a file also opened it to see whether it was a program.
+- Started from DOSDev 0.28.1 or later, File > Open no longer starts
+  RESCAN first (a program's start, up to half a second): DOSDev says
+  its drives are never out of date.
+- DE /SPEED also times the split view, the Files panel and going to
+  another file.
+
 ## 0.13.0
 
 The Files panel.

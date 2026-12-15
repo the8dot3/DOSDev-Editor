@@ -506,7 +506,7 @@ static int list_dir(const char *dir, Entry **out)
             }
             strcpy(v[n].name, e->d_name);
             path_join(dir, e->d_name, full);
-            v[n].dir = !strcmp(e->d_name, "..") || is_dir(full);
+            v[n].dir = !strcmp(e->d_name, "..") || is_dir_entry(e, full);
             n++;
         }
         closedir(d);

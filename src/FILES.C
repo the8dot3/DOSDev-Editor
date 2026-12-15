@@ -58,7 +58,7 @@ int fp_width(void)
 }
 
 int fp_focused(void) { return shown && focus; }
-void fp_changed(void) { stale = 1; }
+void fp_changed(void) { stale = 1; proj_forget(); }
 
 static const char *leaf(const char *rel)
 {
@@ -121,7 +121,7 @@ static void scan(const char *dir, const char *rel, int depth, const Entry *old, 
         if (rel[0]) sprintf(m->rel, "%s/%s", rel, e->d_name);
         else strcpy(m->rel, e->d_name);
         m->depth = (unsigned char)depth;
-        m->dir = (unsigned char)is_dir(p);
+        m->dir = (unsigned char)is_dir_entry(e, p);    /* (the listing says which: the disk isn't asked again) */
         m->open = 0;
         m->text = !m->dir && !ext_is(e->d_name, " EXE COM O OBJ LIB A ZIP 7Z GZ TGZ IMG IMA BIN DLL OVL PNG BMP GIF PCX JPG WAV MID ANI SPR $$$ ");
         n++;
