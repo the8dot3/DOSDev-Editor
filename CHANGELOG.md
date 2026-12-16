@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0
+## 0.14.1
 
 The Learner reads more than the project's lesson.
 

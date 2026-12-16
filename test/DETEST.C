@@ -843,7 +843,7 @@ static void test_lesson(void)
 {
     FILE *f;
     char line[80] = "";
-    puts("0.14, 0.15: the Learner: a lesson beside the code, and what else there is to read (LEARN.C)");
+    puts("0.14: the Learner: a lesson beside the code, and what else there is to read (LEARN.C)");
     mkdir(path("LES"), 0777);
     write_file("LES/project.ini", "[project]\nname = LES\n", -1);
     write_file("LES/MAIN.C", "int main(void)\n{\n    return 0;\n}\n", -1);
@@ -926,7 +926,7 @@ static void test_lesson(void)
     CHECK("...Alt-, there flips to it, a step back", lp_focused() && on_screen("What a line is"));
     lp_reset();
 
-    /* 0.15: the list of what there is to read, and the shelf. */
+    /* 0.14.1: the list of what there is to read, and the shelf. */
     mkdir(path("SHELF"), 0777);
     write_file("SHELF/INDEX.DL", "Lessons: 3D graphics\tPoints in space\tL001.MD\ttutorial:threed/points\n"
                                  "Manuals\tDE, the editor\tM001.TXT\tmanual:DE/DE.TXT\n", -1);
@@ -1189,7 +1189,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.15.0", t_snapped && snap_has("Version 0.15.0."));
+    CHECK("...and it says it's 0.14.1", t_snapped && snap_has("Version 0.14.1."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2238,7 +2238,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.15.0", !strcmp(DE_VERSION, "0.15.0"));
+    CHECK("DE 0.14.1", !strcmp(DE_VERSION, "0.14.1"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -4128,7 +4128,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.15.0 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.14.1 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
