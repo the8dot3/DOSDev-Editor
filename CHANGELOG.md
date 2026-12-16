@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0
+
+The Learner reads more than the project's lesson.
+
+- F4 is the Learner. It still starts with the project's lesson; C
+  lists everything else there is to read: the project's own notes, and
+  DOSDev's lessons, guides and manuals. Each keeps its own place, so
+  going from a lesson to a manual and back loses neither.
+- A project with no lesson starts at the list, where 0.14.0 said
+  there was nothing to show.
+- Manuals in plain text read well in a narrow panel: paragraphs are
+  wrapped again, and a table of keys keeps its two columns.
+- A lesson is its project's: a file of another project brings that
+  project's lesson. A manual stays whatever is edited.
+- DL is 0.2.0, from its own repository (DOSDev-Learner); its licence
+  is DLLICENS.TXT (0.14.0 called it TKLICENS.TXT).
+
 ## 0.14.0
 
 The lesson beside the code. A project made from a lesson or a course

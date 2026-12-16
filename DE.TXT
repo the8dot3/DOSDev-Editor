@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.14.0. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.15.0. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.14.0 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.15.0 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -244,30 +244,47 @@ never renames or deletes (DS does that). It is read again when you
 save, build or run, and DE remembers in the project's DE.SES that it
 was showing. With no project.ini it lists the file's own folder.
 
-The lesson beside the code. A project made from a lesson or a course
-in DOSDev has the lesson's text in its folder, as LESSON.MD. F4 (Help
-> Lesson beside the code) shows it down the right side of the screen,
-a step at a time, and puts the keys in it. Up, Down, PgUp and PgDn
-scroll the step; Right or Enter turns to the next step and Left to the
-one before; PgDn or Space at the end of a step turns to the next, so
-a lesson can be read through with one key. Esc or Tab goes back to
-the text and leaves the lesson showing; F4 from inside it takes it
-away. From the text, Alt-. and Alt-, turn the step without leaving
-the code. The mouse works too: the wheel scrolls, and a press on the
-bottom edge turns the step, back on its left half and on on its
-right. Code in a lesson is in the editor's colours, under its file's
+The Learner: a lesson, or a manual, beside the code. F4 (Help >
+Learner) shows something to read down the right side of the screen, a
+step at a time, and puts the keys in it, so the page being read and
+the code being written are on one screen.
+  What it shows first is the project's lesson: a project made from a
+lesson or a course in DOSDev has the lesson's text in its folder, as
+LESSON.MD. C, in the Learner, lists everything else there is to read:
+the project's own notes (README.TXT, README.MD, NOTES.TXT), and then
+DOSDev's lessons, guides and manuals, DE's own among them. Up and
+Down choose, Enter reads, and Esc goes back to what you were reading.
+Each document keeps its own place, so you can go from a lesson to a
+manual and back, or read two lessons side by side in turn, and lose
+neither. A project with no lesson starts at the list.
+  Reading: Up, Down, PgUp and PgDn scroll the step; Right or Enter
+turns to the next step and Left to the one before; PgDn or Space at
+the end of a step turns to the next, so a lesson can be read through
+with one key. Esc or Tab goes back to the text and leaves the Learner
+showing; F4 from inside it takes it away. From the text, Alt-. and
+Alt-, turn the step without leaving the code. The mouse works too:
+the wheel scrolls, a press on the bottom edge turns the step (back on
+its left half, on on its right), and a press on the title shows the
+list. Code in a lesson is in the editor's colours, under its file's
 name; a line to add starts with +, one to take out with -, and a long
 line carried on is marked with an arrow. What a program prints is on
 black.
-  Shift-F4 gives the lesson the whole screen, and Esc flips back to
+  Shift-F4 gives the Learner the whole screen, and Esc flips back to
 the text. On a screen under 100 columns, or when the Files panel and
 a split leave no room beside the text, F4 does that by itself.
-  DE keeps the step you are on, and the furthest you have reached, in
-the project's LESSON.PLC, and comes back to it; DOSDev reads the same
-file. The lesson is only read: DE never changes LESSON.MD. Any text
-file of that name is a lesson: a line starting "## " begins a step,
-and "## Idea:", "## Build:", "## Check:" or "## Try:" says what kind
-of step it is.
+  The lesson is the project's: open a file of another project, and
+that project's lesson takes its place. A manual, or a lesson chosen
+from the list, stays whatever you edit.
+  DE keeps the step you are on, and the furthest you have reached: for
+the project's own documents in its LESSON.PLC, for DOSDev's in
+PLACES.DL beside them. DOSDev reads the same files. Nothing shown is
+ever changed. Any text file can be read this way. In a file ending
+.MD, a line starting "## " begins a step, and "## Idea:", "## Build:",
+"## Check:" or "## Try:" says what kind of step it is; in any other,
+a step is a heading with a line of - under it. Outside DOSDev, the
+list has the project's documents only, unless the environment
+variable DOSDEV_LEARN names a folder with an INDEX.DL (DL's README
+says what that is).
 
 Symbols are found by the shape of each language's definitions, not by
 compiling: in C, a name and ( at the start of a line that doesn't end
@@ -854,7 +871,7 @@ Keys at a glance
   Ctrl-L Symbols    F12 Definition        Alt-Left Back
   Ctrl-Shift-F Find in files              Ctrl-P Project file
   Ctrl-\ Split      Alt-F6 Other view     Ctrl-E Files panel
-  F4 Lesson         Shift-F4 Whole screen Alt-. Alt-, Next, last step
+  F4 Learner        Shift-F4 Whole screen Alt-. Alt-, Next, last step
   F5 Breakpoint     Ctrl-F2 Bookmark      Shift-F2/Alt-F2 Next/before
 
 Speed
@@ -877,7 +894,7 @@ and prints the time each takes. A key held down repeats every 33 ms;
 anything under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.14.0 ok" and a line break in
+does at a start, puts it back, writes "DE 0.15.0 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 

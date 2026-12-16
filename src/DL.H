@@ -1,4 +1,4 @@
-/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE.
+/* Part of DL, the DOSDev Learner. zlib licence: see LICENSE.
  *
  * DL, the DOSDev Learner: the part that reads.
  *
@@ -30,7 +30,16 @@
  *   ```text                   + (add), - (take out) or a space; text
  *                             is what a program prints
  *
- * A document with no "## " line is one step.
+ * A heading may also be written as a line with a line of = or - under
+ * it, as plain-text manuals do: = is the title, - begins a step.
+ *
+ * A document with no step in it is one step.
+ *
+ * A file whose name does not end in .MD is taken as plain text, a
+ * manual written before Markdown or without it. Its lines are kept as
+ * they are: lines that start at the left edge are joined into
+ * paragraphs and wrapped, lines set in from the edge (a table of keys,
+ * an example) stay lines. Only its underlined headings are looked for.
  */
 #ifndef DL_H
 #define DL_H
@@ -76,8 +85,10 @@ typedef struct {
 typedef struct DL_Doc DL_Doc;
 
 /* Reads a document from memory (dl_parse keeps its own copy) or from a
- * file. NULL when the file can't be read or memory runs out. */
-DL_Doc *dl_parse(const char *text, long n);
+ * file. NULL when the file can't be read or memory runs out. `plain`
+ * is 1 for plain text, 0 for Markdown; dl_load goes by the file's name
+ * (.MD is Markdown). */
+DL_Doc *dl_parse(const char *text, long n, int plain);
 DL_Doc *dl_load(const char *path);
 void dl_free(DL_Doc *d);
 
@@ -112,5 +123,30 @@ const char *dl_step_file(const DL_Doc *d, int step, int n);
  * lose the places already kept. */
 int dl_place_get(const char *file, const char *name, int *step, int *furthest);
 int dl_place_set(const char *file, const char *name, int step, int furthest);
+
+/* The shelf: what there is to read besides the document at hand.
+ *
+ * A program does not know what lessons and manuals a computer has;
+ * whoever set the computer up does (inside DOSDev, DOSDev). So that
+ * knowledge is a file, INDEX.DL, in a folder of documents, with a line
+ * for each: its group, its title, its file in that folder, and the
+ * name its place is kept under, with a tab between each two. Any
+ * program that can read the file can offer the same shelf, which is
+ * what makes it one Learner in every program.
+ *
+ * dl_shelf_load reads DIR's INDEX.DL: NULL when there is none. The
+ * entries are in the file's order, which keeps a group's together. */
+typedef struct {
+    const char *group;      /* "Lessons: 3D graphics", "Manuals" ... */
+    const char *title;
+    const char *path;       /* the document's file, DIR in front */
+    const char *key;        /* the name for dl_place_get and _set */
+} DL_Entry;
+
+typedef struct DL_Shelf DL_Shelf;
+DL_Shelf *dl_shelf_load(const char *dir);
+void dl_shelf_free(DL_Shelf *s);
+int dl_shelf_count(const DL_Shelf *s);
+const DL_Entry *dl_shelf_entry(const DL_Shelf *s, int i);   /* NULL outside 0 .. count - 1 */
 
 #endif

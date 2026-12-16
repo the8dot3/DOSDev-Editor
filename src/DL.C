@@ -1,4 +1,4 @@
-/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE.
+/* Part of DL, the DOSDev Learner. zlib licence: see LICENSE.
  *
  * DL, the DOSDev Learner: the part that reads. DL.H says what each call
  * does; this file is how.
@@ -11,6 +11,7 @@
  *   5. the blocks: paragraphs, lists, notes, tables, code panels
  *   6. laying out one step
  *   7. the reader's place
+ *   8. the shelf
  *
  * The document is kept as its lines of text, and a step is laid out
  * from them each time it is asked for. Nothing is worked out ahead and
@@ -155,6 +156,7 @@ struct DL_Doc {
     char *title;
     Step *step;
     int steps;
+    int plain;          /* plain text, not Markdown */
 
     /* The last layout. All its characters are in two long arrays, and
      * each line says where its own begin, so a layout is freed (and its
@@ -245,7 +247,24 @@ static int add_step(DL_Doc *d, int kind, const char *title, int from)
     return 0;
 }
 
-DL_Doc *dl_parse(const char *text, long n)
+/* Is s a line of only `ch`, three or more: the line under a heading? */
+static int is_underline(const char *s, int ch)
+{
+    int n = 0;
+
+    while (s[n] == ch)
+        n++;
+    return n >= 3 && s[n + strspn(s + n, " \t")] == 0;
+}
+
+/* Could s be a heading's words, with a line under it? Not a blank
+ * line, and not one that already starts something else. */
+static int is_heading_text(const char *s)
+{
+    return s[0] && !strchr(" \t#|>-=`", s[0]);
+}
+
+DL_Doc *dl_parse(const char *text, long n, int plain)
 {
     DL_Doc *d = calloc(1, sizeof *d);
     long i;
@@ -253,6 +272,7 @@ DL_Doc *dl_parse(const char *text, long n)
 
     if (!d || n < 0)
         goto fail;
+    d->plain = plain;
     d->text = malloc(n + 1);
     if (!d->text)
         goto fail;
@@ -289,8 +309,26 @@ DL_Doc *dl_parse(const char *text, long n)
     for (k = 0; k < d->lines; k++) {
         const char *s = d->line[k];
 
-        if (is_fence(s)) {
+        if (!plain && is_fence(s)) {
             fenced = !fenced;
+        } else if (!fenced && k + 1 < d->lines && is_heading_text(s) && is_underline(d->line[k + 1], '=')
+                   && !d->title && d->steps == 1) {
+            /* Words with a line of = under them: the title. */
+            d->title = plain_copy(s);
+            if (!d->title)
+                goto fail;
+            d->step[0].from = ++k + 1;
+        } else if (!fenced && k + 1 < d->lines && is_heading_text(s) && is_underline(d->line[k + 1], '-')) {
+            /* ... of - under them: a step. */
+            const char *t = s;
+            int kind = take_kind(&t);
+
+            d->step[d->steps - 1].to = k;
+            if (add_step(d, kind, t, k + 2))
+                goto fail;
+            k++;
+        } else if (plain) {
+            /* (plain text has no other headings) */
         } else if (!fenced && s[0] == '#' && s[1] == ' ' && !d->title && d->steps == 1) {
             d->title = plain_copy(s + 2);
             if (!d->title)
@@ -354,8 +392,14 @@ DL_Doc *dl_load(const char *path)
             break;
         n += (long)got;
     }
-    if (!ferror(f))
-        d = dl_parse(buf, n);
+    if (!ferror(f)) {
+        /* Markdown by its name: .MD, in either case. */
+        size_t len = strlen(path);
+        int md = len >= 3 && path[len - 3] == '.' && tolower((unsigned char)path[len - 2]) == 'm'
+                 && tolower((unsigned char)path[len - 1]) == 'd';
+
+        d = dl_parse(buf ? buf : "", n, !md);
+    }
 done:
     fclose(f);
     free(buf);
@@ -914,6 +958,154 @@ static int table(DL_Doc *d, int k, int to, int width)
 
 /* ---- 6. Laying out one step ----------------------------------------- */
 
+/* Adds s to out as it is: no marks are looked for. */
+static void verbatim(Str *out, const char *s)
+{
+    long n = (long)strlen(s), i = 0;
+
+    while (i < n) {
+        unsigned u;
+
+        i += utf8_get((const unsigned char *)s + i, n - i, &u);
+        u = (unsigned)to_dos(u);
+        str_put(out, u == '\t' ? ' ' : (int)u, DL_TEXT);
+    }
+}
+
+/* Plain text, lines k .. to - 1.
+ *
+ * A manual in plain text was wrapped by its writer, at 72 columns or
+ * so, and a reader narrower than that must wrap it again. Which lines
+ * may be joined? Those that start at the left edge are sentences of a
+ * paragraph: they are joined and wrapped. A line set in from the edge
+ * is part of something laid out by hand, a table of keys or an
+ * example: it stays a line of its own, and if it is too long, what
+ * runs over is set in as far as the line itself, and two more. */
+static void plain_text(DL_Doc *d, int k, int to, int width)
+{
+    while (k < to) {
+        const char *s = d->line[k];
+        int in = (int)strspn(s, " \t");
+        Str str;
+
+        memset(&str, 0, sizeof str);
+        if (!s[in]) {
+            blank_row(d);
+            k++;
+            continue;
+        }
+        if (in == 0) {
+            int first = 1;
+
+            /* A paragraph: up to a blank line, a line set in, or a
+             * line that starts a list item. */
+            while (k < to && d->line[k][0] && !strchr(" \t", d->line[k][0])
+                   && (first || !((d->line[k][0] == '-' || d->line[k][0] == '*') && d->line[k][1] == ' '))) {
+                if (!first)
+                    str_put(&str, ' ', DL_TEXT);
+                verbatim(&str, d->line[k++]);
+                first = 0;
+            }
+            if (str.n >= 2 && (str.ch[0] == '-' || str.ch[0] == '*') && str.ch[1] == ' ') {
+                Str item = str;
+
+                item.ch += 2;
+                item.st += 2;
+                item.n -= 2;
+                wrap(d, &item, width, "\xF9 ", 2, DL_TEXT);
+            } else {
+                wrap(d, &str, width, "", 0, DL_TEXT);
+            }
+        } else if (k + 1 < to && d->line[k + 1][0] && !strchr(" \t-*", d->line[k + 1][0]) && !strstr(s + in, "  ")) {
+            /* A paragraph whose first line is set in, as in a book:
+             * the lines after it start at the edge. One paragraph. */
+            verbatim(&str, s + in);
+            for (k++; k < to && d->line[k][0] && !strchr(" \t", d->line[k][0]); k++) {
+                str_put(&str, ' ', DL_TEXT);
+                verbatim(&str, d->line[k]);
+            }
+            wrap(d, &str, width, "  ", in < 2 ? in : 2, DL_TEXT);
+        } else {
+            /* A line laid out by hand. Most are a row of a table with
+             * no lines drawn: a name, a gap of two spaces or more, and
+             * what it is, which may carry on in the lines below, set
+             * in as far as the gap's end:
+             *
+             *   Ctrl-B   To the bracket that pairs with the one at the
+             *            cursor.
+             *
+             * `col` is where the second part starts, 0 when the line
+             * has no gap. */
+            const char *gap = strstr(s + in, "  ");
+            int col = 0, at = d->out.n, row0 = d->rows, i;
+            Str name;
+
+            memset(&name, 0, sizeof name);
+            if (gap && gap[strspn(gap, " ")])
+                col = (int)(gap - s) + (int)strspn(gap, " ");
+            if (col) {
+                char *copy = malloc(gap - (s + in) + 1);
+
+                if (copy) {
+                    memcpy(copy, s + in, gap - (s + in));
+                    copy[gap - (s + in)] = 0;
+                    verbatim(&name, copy);
+                    free(copy);
+                } else {
+                    name.bad = 1;
+                }
+                verbatim(&str, s + col);
+            } else {
+                verbatim(&str, s + in);
+            }
+            /* The lines below that carry it on: set in to the second
+             * part, or (with no gap) as far as this line. */
+            for (k++; k < to; k++) {
+                const char *t = d->line[k];
+                int tin = (int)strspn(t, " ");
+
+                if (!t[tin] || tin != (col ? col : in) || (!col && strstr(t + tin, "  ")))
+                    break;
+                str_put(&str, ' ', DL_TEXT);
+                verbatim(&str, t + tin);
+            }
+            if (col && col <= width - 16 && col < 60) {
+                /* Room for both side by side: the second part is
+                 * wrapped with `col` spaces before each row, and the
+                 * name is then written over the first row's spaces. */
+                char lead[60];
+
+                memset(lead, ' ', sizeof lead);
+                wrap(d, &str, width, lead, col, DL_TEXT);
+                if (!d->out.bad && !name.bad && d->rows > row0 && d->row[row0].len >= col)
+                    for (i = 0; i < name.n && in + i < col; i++)
+                        d->out.ch[d->row[row0].at + in + i] = name.ch[i];
+            } else {
+                /* No room: the name on a row, what it is underneath. */
+                char lead[24];
+                int n = in + 2 > (int)sizeof lead ? (int)sizeof lead : in + 2;
+
+                memset(lead, ' ', sizeof lead);
+                if (col) {
+                    pad(d, in, DL_TEXT);
+                    for (i = 0; i < name.n && in + i < width; i++)
+                        str_put(&d->out, name.ch[i], DL_STRONG);
+                    row_end(d, at, DL_ROW_TEXT, 0);
+                    wrap(d, &str, width, lead, n, DL_TEXT);
+                } else {
+                    wrap(d, &str, width, lead, in < n ? in : n, DL_TEXT);
+                }
+            }
+            if (name.bad)
+                d->bad = 1;
+            str_free(&name);
+        }
+        if (str.bad)
+            d->bad = 1;
+        str_free(&str);
+    }
+}
+
 int dl_layout(DL_Doc *d, int step, int width)
 {
     int k, to;
@@ -928,6 +1120,10 @@ int dl_layout(DL_Doc *d, int step, int width)
         width = 20;
     k = d->step[step].from;
     to = d->step[step].to;
+    if (d->plain) {
+        plain_text(d, k, to, width);
+        k = to;
+    }
     while (k < to) {
         int skip, lead, kind = block_kind(d->line[k], &skip, &lead);
         Str s;
@@ -1116,4 +1312,115 @@ int dl_place_set(const char *file, const char *name, int step, int furthest)
     if (rename(tmp, file))
         return -1;
     return 0;
+}
+
+/* ---- 8. The shelf --------------------------------------------------- */
+
+struct DL_Shelf {
+    char *text;         /* INDEX.DL, cut into its fields where it stands */
+    char *paths;        /* each entry's path, DIR in front */
+    DL_Entry *entry;
+    int n;
+};
+
+DL_Shelf *dl_shelf_load(const char *dir)
+{
+    char index[300];
+    DL_Doc *raw;
+    DL_Shelf *s;
+    size_t dlen = strlen(dir), room;
+    char *p;
+    int k;
+
+    if (dlen + 12 > sizeof index)
+        return NULL;
+    /* "DIR/" first: every path starts with it. DIR may already end in
+     * a \, a / or a drive's colon; if not, a / is put between. (DOS
+     * takes / in a path as well as \, and so the same code can be
+     * tested where only / will do.) */
+    strcpy(index, dir);
+    if (dlen && !strchr("\\/:", dir[dlen - 1]))
+        index[dlen++] = '/';
+    strcpy(index + dlen, "INDEX.DL");
+
+    /* The file is read with the document reader's own code: it cuts a
+     * text into lines, which is all that is needed here. */
+    raw = dl_load(index);
+    if (!raw)
+        return NULL;
+    s = calloc(1, sizeof *s);
+    if (!s)
+        goto fail;
+    room = 0;
+    for (k = 0; k < raw->lines; k++)
+        room += strlen(raw->line[k]) + dlen + 2;
+    s->entry = calloc(raw->lines ? raw->lines : 1, sizeof *s->entry);
+    s->paths = malloc(room + 1);
+    if (!s->entry || !s->paths)
+        goto fail;
+    /* The shelf takes the document's text over, so the fields can
+     * point into it. */
+    s->text = raw->text;
+    p = s->paths;
+    for (k = 0; k < raw->lines; k++) {
+        char *f[4], *t = raw->line[k];
+        int i;
+
+        for (i = 0; i < 4; i++) {
+            f[i] = t;
+            t = strchr(t, '\t');
+            if (t)
+                *t++ = 0;
+            else if (i < 3)
+                break;
+        }
+        if (i < 4 || !f[1][0] || !f[2][0])
+            continue;                   /* not a whole line: passed over */
+        /* Titles are written in UTF-8; the screen wants DOS's set. */
+        for (i = 0; i < 2; i++) {
+            char *copy = plain_copy(f[i]);
+
+            if (!copy)
+                goto fail_text;
+            strcpy(f[i], copy);         /* (never longer than it was) */
+            free(copy);
+        }
+        s->entry[s->n].group = f[0];
+        s->entry[s->n].title = f[1];
+        s->entry[s->n].key = f[3];
+        s->entry[s->n].path = p;
+        memcpy(p, index, dlen);         /* "DIR/" */
+        strcpy(p + dlen, f[2]);
+        p += dlen + strlen(f[2]) + 1;
+        s->n++;
+    }
+    raw->text = NULL;
+    dl_free(raw);
+    return s;
+fail_text:
+    s->text = NULL;
+fail:
+    dl_shelf_free(s);
+    dl_free(raw);
+    return NULL;
+}
+
+void dl_shelf_free(DL_Shelf *s)
+{
+    if (!s)
+        return;
+    free(s->text);
+    free(s->paths);
+    free(s->entry);
+    free(s);
+}
+
+int dl_shelf_count(const DL_Shelf *s)
+{
+    return s->n;
+}
+
+const DL_Entry *dl_shelf_entry(const DL_Shelf *s, int i)
+{
+    return i >= 0 && i < s->n ? &s->entry[i] : NULL;
 }

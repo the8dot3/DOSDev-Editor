@@ -61,7 +61,7 @@ static const Item m_options[] = {
 static const Item m_help[] = {
     { "~M~anual", "F1", C_HELP }, { "~R~eference", "Shift-F1", C_REFERENCE },
     { "~L~ook up the word", "Ctrl-F1", C_LOOKUP }, SEP,
-    { "L~e~sson beside the code", "F4", C_LESSON }, { "Lesson, ~w~hole screen", "Shift-F4", C_LESSONFULL },
+    { "L~e~arner", "F4", C_LESSON }, { "Learner, ~w~hole screen", "Shift-F4", C_LESSONFULL },
     { "~N~ext step", "Alt-.", C_STEPNEXT }, { "~P~revious step", "Alt-,", C_STEPBACK }, SEP, { "~A~bout DE", "", C_ABOUT }, END
 };
 static const struct { const char *name; const Item *items; } menus[] = {

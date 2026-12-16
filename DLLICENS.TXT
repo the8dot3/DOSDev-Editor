@@ -1,6 +1,6 @@
-TK, the DOSDev Toolkit
+DL, the DOSDev Learner
 
-Copyright (c) 2026 the authors of TK, the DOSDev Toolkit
+Copyright (c) 2026 the authors of DL, the DOSDev Learner
 
 This software is provided 'as-is', without any express or implied
 warranty. In no event will the authors be held liable for any damages

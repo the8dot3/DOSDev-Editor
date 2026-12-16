@@ -843,7 +843,7 @@ static void test_lesson(void)
 {
     FILE *f;
     char line[80] = "";
-    puts("0.14: the lesson beside the code (LEARN.C)");
+    puts("0.14, 0.15: the Learner: a lesson beside the code, and what else there is to read (LEARN.C)");
     mkdir(path("LES"), 0777);
     write_file("LES/project.ini", "[project]\nname = LES\n", -1);
     write_file("LES/MAIN.C", "int main(void)\n{\n    return 0;\n}\n", -1);
@@ -925,6 +925,55 @@ static void test_lesson(void)
     run();
     CHECK("...Alt-, there flips to it, a step back", lp_focused() && on_screen("What a line is"));
     lp_reset();
+
+    /* 0.15: the list of what there is to read, and the shelf. */
+    mkdir(path("SHELF"), 0777);
+    write_file("SHELF/INDEX.DL", "Lessons: 3D graphics\tPoints in space\tL001.MD\ttutorial:threed/points\n"
+                                 "Manuals\tDE, the editor\tM001.TXT\tmanual:DE/DE.TXT\n", -1);
+    write_file("SHELF/L001.MD", "# Points in space\n\n## One\nA point has three numbers.\n\n## Two\nMore.\n", -1);
+    write_file("SHELF/M001.TXT", "DE, the DOSDev Editor\n=====================\n\nAn editor.\n\nMoving around\n-------------\n  Ctrl-G  Go to a line\n", -1);
+    write_file("LES/README.TXT", "Notes on this project.\n", -1);
+    setenv("DOSDEV_LEARN", path("SHELF"), 1);
+    scr_size(50, 132);
+    ed_open(path("NOLES/MAIN.C"), 0);
+    keys(1, DK_F4);
+    run();
+    CHECK("no lesson in the project: F4 shows the list of what there is to read", lp_focused() && on_screen(" Learner ")
+          && on_screen("Lessons: 3D graphics") && on_screen("Points in space") && on_screen("Manuals") && !on_screen("This project"));
+    keys(2, DK_DOWN, DK_ENTER);
+    run();
+    CHECK("Down steps over a heading; Enter reads: a manual in plain text", on_screen(" DE, the DOSDev Editor ") && on_screen("An editor.") && on_screen(" 1/2 "));
+    keys(1, DK_RIGHT);
+    run();
+    CHECK("...its table of keys as written", on_screen("Moving around") && on_screen("  Ctrl-G  Go to a line"));
+    keys(1, 'c');
+    run();
+    CHECK("C goes back to the list, the one being read marked", on_screen(" Learner ") && on_screen("\x10 DE, the editor"));
+    keys(1, DK_ESC);
+    run();
+    CHECK("Esc in the list goes back to the reading", on_screen("Moving around") && lp_focused());
+    ed_open(path("LES/MAIN.C"), 0);
+    ed_draw();
+    CHECK("a manual stays when the file edited is in another project", on_screen("Moving around"));
+    keys(1, 'c');
+    run();
+    CHECK("the list there starts with the project's own", on_screen("This project") && on_screen("Its lesson") && on_screen("README.TXT"));
+    keys(2, DK_HOME, DK_ENTER);
+    run();
+    CHECK("its lesson, at the step it was left on", on_screen(" Lines ") && on_screen(" 1/3 "));
+    f = fopen(path("SHELF/PLACES.DL"), "r");
+    line[0] = 0;
+    if (f) {
+        if (!fgets(line, sizeof line, f)) line[0] = 0;
+        fclose(f);
+    }
+    CHECK("the manual's place is kept with the shelf", !strcmp(line, "manual:DE/DE.TXT 1 1\n"));
+    ed_open(path("NOLES/MAIN.C"), 0);
+    ed_draw();
+    CHECK("a lesson is its project's: in another project, the list", on_screen(" Learner ") && !on_screen("Its lesson"));
+    unsetenv("DOSDEV_LEARN");
+    lp_reset();
+    scr_size(25, 80);                  /* as the tests after this one expect */
     ed_command(C_CLOSE);
     ed_command(C_CLOSE);
 }
@@ -1140,7 +1189,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.14.0", t_snapped && snap_has("Version 0.14.0."));
+    CHECK("...and it says it's 0.15.0", t_snapped && snap_has("Version 0.15.0."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2189,7 +2238,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.14.0", !strcmp(DE_VERSION, "0.14.0"));
+    CHECK("DE 0.15.0", !strcmp(DE_VERSION, "0.15.0"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -4079,7 +4128,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.14.0 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.15.0 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
