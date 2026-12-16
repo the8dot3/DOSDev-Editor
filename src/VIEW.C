@@ -67,7 +67,8 @@ const Place *view_other_place(void) { return &other; }
 static int which(void) { return drawing >= 0 ? drawing : active; }
 /* The Files panel, when it shows, has the screen's first columns (FILES.C,
  * rule F2): the views share what is left. */
-static int room(void) { return SC - fp_width(); }
+/* The lesson, when it shows beside the text, has the last columns (LEARN.C). */
+static int room(void) { return SC - fp_width() - lp_width(); }
 static int mid(void) { return fp_width() + room() / 2; }     /* the right view's first column */
 int view_x(void) { return split && which() ? mid() : fp_width(); }
 int view_w(void) { return !split ? room() : which() ? room() - room() / 2 : room() / 2; }

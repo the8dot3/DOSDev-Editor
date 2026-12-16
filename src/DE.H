@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.13.2"
+#define DE_VERSION "0.14.0"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -383,6 +383,18 @@ int  fp_key(int k);                /* 1: the key was the panel's */
 int  fp_mouse(void);               /* 1: the mouse event was the panel's */
 int  fp_cursor(int *row, int *col);/* 1: the cursor belongs on its lit line */
 void fp_paint(void);
+/* LEARN.C: the lesson beside the code, the project's LESSON.MD down the right side. */
+int  lp_width(void);               /* the columns it takes beside the text; 0 when hidden or on the whole screen */
+int  lp_focused(void);             /* the keys go to it */
+void lp_toggle(void);              /* F4: show it with the keys in it; from inside it, take it away */
+void lp_flip(void);                /* Shift-F4: the whole screen, and back */
+void lp_step(int by);              /* Alt-. and Alt-,: the next step, the one before */
+int  lp_key(int k);                /* 1: the key was the lesson's */
+int  lp_mouse(void);               /* 1: the mouse event was the lesson's */
+int  lp_cursor(int *row, int *col);
+void lp_follow(void);              /* before a paint: the lesson of the project now edited */
+void lp_paint(void);
+void lp_reset(void);               /* forget the lesson read */
 
 void view_init(void);
 void view_split(void);             /* Window > Split, and Unsplit */
@@ -504,6 +516,7 @@ enum {
     C_THEME, C_SAVEOPTS, C_HELP, C_ABOUT, C_SUGGEST, C_COMPLETE, C_REFERENCE,
     C_LOOKUP, C_FASTKEYS, C_BUILD, C_REBUILD, C_RUN, C_USERSCREEN, C_PROJECTFILE, C_MESSAGES, C_NEXTMSG,
     C_PREVMSG, C_COMMANDS, C_FINDFILES, C_SYMBOLS, C_DEFINITION, C_BACK, C_DEBUG, C_SCREENSIZE, C_FILES,
+    C_LESSON, C_LESSONFULL, C_STEPNEXT, C_STEPBACK,   /* the lesson beside the code (LEARN.C) */
     C_SPLIT, C_OTHERVIEW, C_HINTS, C_SESSION, C_TRIM,
     C_BREAK, C_BREAKS, C_BOOKMARK, C_NEXTBM, C_PREVBM, C_BOOKMARKS, C_USES, C_GUIDE, C_WS,
     C_EXITDOS,                 /* File > Exit to DOS, when DOSDev started DE */

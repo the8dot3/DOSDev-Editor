@@ -24,8 +24,8 @@ DATE    := $(shell tr -d '\r' < DE.LSM | awk '$$1 == "Entered-date:" { print $$2
 DDEV    = $(OUT)/de-$(VERSION).ddev
 # DE's source in the .ddev, as DOSDev's own DE module has it: enough to
 # build it, test it and read it with TOUR.md.
-PKGSRC  = src test docs Makefile BUILD.BAT DE.LSM DE.TXT project.ini README.md CHANGELOG.md CONTRACT.md TOUR.md LICENSE
-SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C FILES.C HINT.C SESSION.C MARKS.C RECOVER.C DEBUG.C DWARF.C DBGDOS.C DOS.C)
+PKGSRC  = src test docs Makefile BUILD.BAT DE.LSM DE.TXT project.ini README.md CHANGELOG.md CONTRACT.md TOUR.md LICENSE TKLICENS.TXT
+SRC    = $(addprefix src/,MAIN.C EDITOR.C SUGGEST.C PROJECT.C SYMBOLS.C HELP.C REF.C DIALOG.C BUFFER.C SYNTAX.C SCREEN.C VIEW.C FILES.C LEARN.C DL.C HINT.C SESSION.C MARKS.C RECOVER.C DEBUG.C DWARF.C DBGDOS.C DOS.C)
 
 all: $(OUT)/DE.EXE
 
@@ -91,7 +91,7 @@ $(DDEV): $(OUT)/DE.EXE $(filter-out src test docs,$(PKGSRC)) $(wildcard src/* te
     '[package]' 'contents = full' 'author = DOSDev' 'license = GPL version 2 or later' > $(OUT)/ddev/de/module.ini
 > cp $(OUT)/DE.EXE $(OUT)/ddev/de/drive-e/BIN/DE.EXE
 > if $(STRIP) $(OUT)/ddev/de/drive-e/BIN/DE.EXE 2>/dev/null; then :; else echo "strip ($(STRIP)) did not run: the package holds DE.EXE with its debugging information."; fi
-> cp DE.TXT LICENSE $(OUT)/ddev/de/docs/DE/
+> cp DE.TXT LICENSE TKLICENS.TXT $(OUT)/ddev/de/docs/DE/
 > tar -cf - $(PKGSRC) | (cd $(OUT)/ddev/de/docs/sources/DE && tar -xf -)
 > cd $(OUT)/ddev && find de -type d -exec chmod 755 {} + && find de -type f -exec chmod 644 {} + && find de -name '*.sh' -exec chmod 755 {} +
 > cd $(OUT)/ddev/de && find . -type f ! -name package.sha256 | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > package.sha256

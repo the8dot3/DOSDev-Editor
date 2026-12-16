@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.14.0
+
+The lesson beside the code. A project made from a lesson or a course
+has the lesson's text in its folder, as LESSON.MD, and F4 shows it
+down the right side of the screen, a step at a time, so the page being
+read and the code being written are on one screen.
+
+- F4 shows the lesson with the keys in it; Esc goes back to the text
+  and leaves it showing; F4 from inside takes it away. These are the
+  Files panel's manners.
+- Alt-. and Alt-, turn to the next step and the one before from the
+  text, without leaving the code.
+- Shift-F4 gives the lesson the whole screen, and Esc flips back. A
+  screen too narrow for both does that by itself.
+- The step you are on is kept in the project (LESSON.PLC), for DE and
+  for DOSDev.
+- The reading is done by DL, the DOSDev Learner's core, shared with the
+  Toolkit: src/DL.H and src/DL.C, under the Toolkit's zlib licence
+  (TKLICENS.TXT). DE's own part is src/LEARN.C.
+
 ## 0.13.2
 
 Speed, all through the program. Every kind of key and every command

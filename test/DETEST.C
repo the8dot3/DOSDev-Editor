@@ -829,6 +829,106 @@ static int scan(int lang, const char *text, Sym *s)
 
 /* 0.13.2 keeps each file's definitions between one F12 and the next: what
  * is kept must never be older than the file. */
+/* Is t anywhere on the screen? */
+static int on_screen(const char *t)
+{
+    int r;
+    for (r = 0; r < t_rows; r++)
+        if (strstr(row_text(r), t))
+            return 1;
+    return 0;
+}
+
+static void test_lesson(void)
+{
+    FILE *f;
+    char line[80] = "";
+    puts("0.14: the lesson beside the code (LEARN.C)");
+    mkdir(path("LES"), 0777);
+    write_file("LES/project.ini", "[project]\nname = LES\n", -1);
+    write_file("LES/MAIN.C", "int main(void)\n{\n    return 0;\n}\n", -1);
+    mkdir(path("NOLES"), 0777);
+    write_file("NOLES/project.ini", "[project]\nname = NOLES\n", -1);
+    write_file("NOLES/MAIN.C", "int x;\n", -1);
+    write_file("LES/LESSON.MD",
+        "# Lines\n\n## Idea: What a line is\nA line is the pixels **closest** to it.\n\n"
+        "## Build: The simple way\n```c file=DRAW.C change\n+int dx = x1 - x0;\n```\n\n"
+        "## Check\nYou should see a white diagonal.\n", -1);
+    fresh();
+    lp_reset();
+    CHECK("the screen is wide enough for the test", scr_size(50, 132) == 0);
+    ed_open(path("NOLES/MAIN.C"), 0);
+    keys(1, DK_F4);
+    run();
+    CHECK("F4 in a project with no lesson says so", lp_width() == 0 && on_screen("has no lesson"));
+    ed_open(path("LES/MAIN.C"), 0);
+    keys(1, DK_F4);
+    run();
+    CHECK("F4 shows the lesson beside the text, which keeps the rest", lp_width() == 46 && lp_focused() && view_w() == SC - 46 && view_x() == 0);
+    CHECK("...its title, the step's kind and title, and its words", on_screen(" Lines ") && on_screen("Idea  What a line is") && on_screen("A line is the pixels closest to it."));
+    CHECK("...and where in the lesson it is", on_screen(" 1/3 ") && on_screen("Alt-.") && !on_screen("Alt-,"));
+    type("zz");
+    run();
+    CHECK("typing does not reach the text while the keys are in it", B_CUR->ln[0].len == 14);
+    keys(1, DK_RIGHT);
+    run();
+    CHECK("Right turns to the next step: a change, with its file", on_screen("Build  The simple way") && on_screen("DRAW.C") && on_screen("+ int dx = x1 - x0;") && on_screen(" 2/3 "));
+    keys(1, DK_ESC);
+    run();
+    CHECK("Esc gives the keys back; the lesson stays", !lp_focused() && lp_width() == 46);
+    type("/");
+    run();
+    CHECK("...and typing is the text's again", B_CUR->ln[0].len == 15);
+    keys(1, KM_ALT | '.');
+    run();
+    CHECK("Alt-. turns the step from the text", on_screen("You should see a white diagonal.") && !lp_focused() && on_screen(" 3/3 "));
+    keys(2, KM_ALT | '.', KM_ALT | ',');
+    run();
+    CHECK("the last step is the last; Alt-, goes back", on_screen(" 2/3 "));
+    f = fopen(path("LES/LESSON.PLC"), "r");
+    if (f) {
+        if (!fgets(line, sizeof line, f)) line[0] = 0;
+        fclose(f);
+    }
+    CHECK("the place is kept in the project: the step, and the furthest reached", !strcmp(line, "LESSON.MD 1 2\n"));
+    keys(1, KM_CTRL | '\\');
+    run();
+    CHECK("the text can still be split beside it", split && lp_width() == 46 && view_w() == (SC - 46) / 2);
+    keys(1, KM_CTRL | '\\');
+    run();
+    keys(1, KM_SHIFT | DK_F4);
+    run();
+    CHECK("Shift-F4 gives it the whole screen; the text keeps its width underneath", lp_width() == 0 && lp_focused() && view_w() == SC && (t_screen[t_cols] & 0xFF) == CH_TLL && on_screen("Build  The simple way"));
+    keys(1, DK_ESC);
+    run();
+    CHECK("...and Esc flips back to the work", !lp_focused() && lp_width() == 0 && !on_screen("The simple way"));
+    lp_reset();
+    ed_command(C_LESSON);
+    ed_draw();
+    CHECK("opened again, it is at the step it was left on", on_screen(" 2/3 "));
+    keys(2, DK_F4, DK_F4);
+    run();
+    CHECK("F4 from inside takes it away; F4 again brings it back", lp_width() == 46);
+    ed_open(path("NOLES/MAIN.C"), 0);
+    ed_draw();
+    CHECK("a file of another project: the lesson goes", lp_width() == 0 && !on_screen("Lines"));
+    lp_reset();
+    scr_size(25, 80);
+    ed_open(path("LES/MAIN.C"), 0);
+    keys(1, DK_F4);
+    run();
+    CHECK("on a narrow screen F4 gives it the whole screen", lp_width() == 0 && lp_focused() && on_screen("The simple way"));
+    keys(1, DK_ESC);
+    run();
+    CHECK("...and Esc flips back", !lp_focused() && !on_screen("The simple way"));
+    keys(1, KM_ALT | ',');
+    run();
+    CHECK("...Alt-, there flips to it, a step back", lp_focused() && on_screen("What a line is"));
+    lp_reset();
+    ed_command(C_CLOSE);
+    ed_command(C_CLOSE);
+}
+
 static void test_kept_definitions(void)
 {
     puts("0.13.2: definitions kept between F12s follow the files");
@@ -1040,7 +1140,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.13.2", t_snapped && snap_has("Version 0.13.2."));
+    CHECK("...and it says it's 0.14.0", t_snapped && snap_has("Version 0.14.0."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2089,7 +2189,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.13.2", !strcmp(DE_VERSION, "0.13.2"));
+    CHECK("DE 0.14.0", !strcmp(DE_VERSION, "0.14.0"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -3979,7 +4079,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.13.2 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.14.0 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);
@@ -6656,6 +6756,7 @@ int main(int argc, char **argv)
     test_find_files();
     test_symbols();
     test_kept_definitions();
+    test_lesson();
     test_libraries();
     test_cpp_language();
     test_syntax_rules();

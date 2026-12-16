@@ -1857,6 +1857,10 @@ void ed_command(int cmd)
     case C_SCREENSIZE: size_box(); follow(b); break;
     case C_SPLIT: view_split(); break;
     case C_FILES: fp_toggle(); break;
+    case C_LESSON: lp_toggle(); break;
+    case C_LESSONFULL: lp_flip(); break;
+    case C_STEPNEXT: lp_step(1); break;
+    case C_STEPBACK: lp_step(-1); break;
     case C_BREAK:
         ed_message(0, mark_toggle(b, b->cy, MK_BREAK) ? "A breakpoint at line %d: Project > Debug stops there."
                    : "The breakpoint at line %d is gone.", b->cy + 1);
@@ -1956,7 +1960,8 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_F8, C_NEXTMSG }, { KM_SHIFT | DK_F8, C_PREVMSG }, { KM_CTRL | KM_SHIFT | 'F', C_FINDFILES },
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
-    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { KM_CTRL | 'E', C_FILES }, { 0, 0 }
+    { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { KM_CTRL | 'E', C_FILES },
+    { DK_F4, C_LESSON }, { KM_SHIFT | DK_F4, C_LESSONFULL }, { KM_ALT | '.', C_STEPNEXT }, { KM_ALT | ',', C_STEPBACK }, { 0, 0 }
 };
 
 int ed_shortcut(int i, int *key)
@@ -1983,6 +1988,8 @@ static int nhints;
 static void mouse_key(Buffer *b)
 {
     int r = mouse.row, c = mouse.col, th = TH(), vx, vw, tx, i;
+    if (lp_mouse())
+        return;                          /* in the lesson */
     if (fp_mouse())
         return;                          /* in the Files panel */
     if (mouse.event == M_WHEEL) {
@@ -2092,6 +2099,8 @@ void ed_key(int k)
     if (k != DK_MOUSE)
         msg[0] = 0;
     if (dbg_key(k))                     /* a program is stopped in the debugger: its keys first */
+        return;
+    if (lp_key(k))                      /* the lesson has the keys */
         return;
     if (fp_key(k))                      /* the Files panel has the keys */
         return;
@@ -2526,9 +2535,11 @@ void ed_paint(void)
     menu_bar();
     if (opt_uses)
         find_use_word(B);
+    lp_follow();                /* (is there still a lesson to show? The views' width depends on it) */
     fp_paint();                 /* first: the views take the columns it leaves */
     view_paint();               /* calls ed_paint_view for each view */
     dbg_paint(TY + TH(), dbg_rows());
+    lp_paint();                 /* last: on the whole screen it covers the rest */
     status_line();
 }
 
@@ -2634,6 +2645,8 @@ int ed_cursor(int *row, int *col)
 {
     Buffer *b = B;
     int g = gutter(b);
+    if (lp_cursor(row, col))            /* the lesson has the keys */
+        return 1;
     if (fp_cursor(row, col))            /* the Files panel has the keys: on its lit line */
         return 1;
     *row = TY + b->cy - b->top;
