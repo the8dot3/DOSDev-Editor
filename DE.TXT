@@ -1,7 +1,7 @@
 DE, the DOSDev Editor
 =====================
 
-Version 0.14.4. DE is a colour editor and IDE for DOS programmers, in the
+Version 0.14.5. DE is a colour editor and IDE for DOS programmers, in the
 style of the Borland IDEs. It builds and runs your programs, colours
 C, C++, assembly, Pascal and BASIC, and suggests words as you type.
 
@@ -26,7 +26,7 @@ Start DE with the files to edit:
   DE /LOG:NAME FILE   Reads the build log NAME, whatever its age
   DE /?               A summary of these
   DE /CHECK FILE      Starts and stops DE without a keyboard, and writes
-                      "DE 0.14.4 ok" in FILE; for a build to test DE.EXE
+                      "DE 0.14.5 ok" in FILE; for a build to test DE.EXE
 
 Type, move with the arrow keys, and press F2 to save. F9 builds the
 program, and Ctrl-F9 runs it. Alt-X leaves DE, asking first about any
@@ -262,7 +262,11 @@ neither. A project with no lesson starts at the list.
 lesson has never had a step turned, the lesson is beside the text
 already, with the keys still in the text. Alt-L goes into it; from
 inside it, Alt-L takes it away. Once a step is turned, it waits to be
-asked for. (On a screen with no room beside the text it always waits.)
+asked for, with one exception: if the lesson was beside the text when
+you last left DE in this project, it is beside the text when you come
+back, at the step you were on. So a lesson you are working through
+stays put while you leave to build and run, and one you closed stays
+closed. (On a screen with no room beside the text it always waits.)
   Reading: Up, Down, PgUp and PgDn scroll the step; Right or Enter
 turns to the next step and Left to the one before; PgDn or Space at
 the end of a step turns to the next, so a lesson can be read through
@@ -900,7 +904,7 @@ and prints the time each takes. A key held down repeats every 33 ms;
 anything under that keeps up.
 
 DE /CHECK FILE does not time anything. It sets up the screen as DE
-does at a start, puts it back, writes "DE 0.14.4 ok" and a line break in
+does at a start, puts it back, writes "DE 0.14.5 ok" and a line break in
 FILE, and ends with exit code 0. It needs no key. A project that builds
 its own DE.EXE can run it to see that the program starts.
 

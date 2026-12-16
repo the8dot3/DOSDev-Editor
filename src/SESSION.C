@@ -144,6 +144,8 @@ void session_save(void)
     }
     if (opt_files)
         fprintf(f, "files = 1\n");
+    if (lp_lesson_shown())
+        fprintf(f, "lesson = 1\n");
     if (ob && other_k) {
         const Place *p = view_other_place();
         fprintf(f, "split = 1\nactive = %d\nother = %d\n", active, other_k);
@@ -236,6 +238,8 @@ static int load(int room)
             want_split = v == 1;
         else if (!strcmp(key, "files"))
             opt_files = v == 1;
+        else if (!strcmp(key, "lesson"))
+            opt_lesson = v == 1;
         else if (!strcmp(key, "active"))
             want_active = v == 1;
         else if (!strcmp(key, "other"))

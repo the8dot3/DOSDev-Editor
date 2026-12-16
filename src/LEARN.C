@@ -62,6 +62,7 @@ static char dir[DE_PATH];       /* the project folder last looked in */
 static int shown, focus, full;  /* on the screen; the keys go to it; it has the whole screen */
 static int step, furthest, top; /* the step, the furthest one reached, the first line shown */
 static int laid_step = -1, laid_w;   /* what the last layout was for */
+int opt_lesson;                 /* DE.SES's lesson=: the project's lesson was beside the text when DE was left */
 
 static Item *items;             /* the list, when it is showing */
 static int nitems, listing, sel, ltop;
@@ -276,7 +277,8 @@ void lp_toggle(void)
  * whose lesson has no place kept yet (no LESSON.PLC: no step of it was
  * ever turned) opens with the lesson beside the text, and the keys
  * still in the text. Once a step is turned, it waits for Alt-L like
- * anything else. Only where it fits beside the text: it never takes
+ * anything else, unless it was beside the text when DE was last left
+ * in this project (DE.SES says): then it is there again. Only where it fits beside the text: it never takes
  * the whole screen unasked. DOSDev counts on this: when it puts a new
  * lesson, or a course's next chapter, in a project, it takes the old
  * place file away, so the new one is there when DE opens. */
@@ -284,11 +286,19 @@ void lp_begin(void)
 {
     Item it;
     project_changed();
-    if (shown || !fits() || !project_item(&it, LESSON, "Its lesson") || exists(it.places) || open_item(&it))
+    if (shown || !fits() || !project_item(&it, LESSON, "Its lesson") || (exists(it.places) && !opt_lesson) || open_item(&it))
         return;
     shown = 1;
     focus = full = 0;
     ed_message(0, "This project's lesson is beside the text: Alt-L goes into it (and closes it), Alt-. turns to its next step.");
+}
+
+/* For the session (rule L6): the project's own lesson is on the
+ * screen now. DE.SES keeps it, and lp_begin brings it back. */
+int lp_lesson_shown(void)
+{
+    Item it;
+    return how() == 1 && !listing && doc && project_item(&it, LESSON, "Its lesson") && !strcmp(it.path, now.path);
 }
 
 /* Shift-F4: the whole screen, and back. */

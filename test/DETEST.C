@@ -945,6 +945,14 @@ static void test_lesson(void)
     lp_begin();
     run();
     CHECK("...and one that was begun waits for Alt-L", lp_width() == 0);
+    /* 0.14.5: ...unless DE was left in this project with it showing. */
+    opt_lesson = 1;
+    lp_begin();
+    run();
+    CHECK("...unless DE.SES says it was beside the text: then it is back, at its place", lp_width() == 46 && !lp_focused() && lp_lesson_shown() && on_screen("The simple way"));
+    opt_lesson = 0;
+    lp_reset();
+    CHECK("...and hidden, it is not what the session would keep", !lp_lesson_shown());
     ed_open(path("NOLES/MAIN.C"), 0);
     lp_begin();
     run();
@@ -1217,7 +1225,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.14.4", t_snapped && snap_has("Version 0.14.4."));
+    CHECK("...and it says it's 0.14.5", t_snapped && snap_has("Version 0.14.5."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2266,7 +2274,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.14.4", !strcmp(DE_VERSION, "0.14.4"));
+    CHECK("DE 0.14.5", !strcmp(DE_VERSION, "0.14.5"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -4156,7 +4164,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.14.4 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.14.5 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

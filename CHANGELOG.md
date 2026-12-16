@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.5
+
+- A lesson you are working through stays put. If the project's lesson
+  was beside the text when you left DE, it is beside the text when you
+  open the project again, at the step you were on; one you closed
+  stays closed. (The project's DE.SES keeps it: `lesson = 1`.) Made
+  for projects that are built and run from DOSDev's menu, where every
+  look at the result means leaving the editor.
+
 ## 0.14.4
 
 The Learner reads better (DL 0.3.1).
