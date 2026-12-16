@@ -149,4 +149,107 @@ void dl_shelf_free(DL_Shelf *s);
 int dl_shelf_count(const DL_Shelf *s);
 const DL_Entry *dl_shelf_entry(const DL_Shelf *s, int i);   /* NULL outside 0 .. count - 1 */
 
+/* The reader: what the Learner does, with no screen.
+ *
+ * Every program that attaches DL should behave the same: the same
+ * list, the same keys, the same idea of where you were. So the
+ * behaviour is here, once, and a program's attachment is left with two
+ * small jobs: turn its keys into the actions below, and draw what the
+ * reader says is showing.
+ *
+ * A reader shows one of two things: the list of what there is to read,
+ * or a document, a step at a time. What there is to read is the
+ * documents of one folder (the project's: LESSON.MD, README.TXT,
+ * README.MD, NOTES.TXT), then the shelf's. Each document's place is
+ * kept as it changes: the folder's own in its LESSON.PLC, the shelf's
+ * in the shelf's PLACES.DL. */
+#define DL_PATH 260
+
+typedef struct {
+    char title[64];
+    char path[DL_PATH];     /* the document's file */
+    char places[DL_PATH];   /* the file its place is kept in */
+    char key[96];           /* ... and the name it is kept under */
+    int head;               /* a heading of the list, not a document */
+    int own;                /* one of the folder's own documents */
+} DL_Item;
+
+/* What a key can ask for. */
+enum {
+    DL_UP, DL_DOWN,             /* a line: of the step, or of the list */
+    DL_PAGE_UP, DL_PAGE_DOWN,   /* a screenful. At a step's end, DL_PAGE_DOWN
+                                 * turns to the next step, so a document can
+                                 * be read through with one key */
+    DL_TOP, DL_END,
+    DL_NEXT, DL_PREV,           /* the next step, the one before; in the list,
+                                 * DL_NEXT reads what is lit */
+    DL_ENTER,                   /* reads what is lit; reading: the next step */
+    DL_LIST,                    /* shows the list */
+    DL_BACK                     /* in the list: back to the document. Reading,
+                                 * or with no document: the reader is left */
+};
+
+/* What dl_reader_do answers. */
+enum {
+    DL_STAY,        /* done; draw again */
+    DL_LEAVE,       /* DL_BACK with nothing to go back to: close the reader */
+    DL_CANT         /* the document lit could not be read (dl_reader_lit names it) */
+};
+
+typedef struct DL_Reader DL_Reader;
+
+/* The project a folder belongs to: `start` itself, or the nearest
+ * folder above it, that holds a project.ini (DOSDev's mark of a
+ * project). `start` NULL, "" or "." is the current folder. Puts its
+ * path in `out` (DL_PATH bytes) and returns 1; or returns 0, with
+ * `start` as it was given in `out`, when there is none. So a program
+ * started in a project's SRC folder still finds the project's lesson. */
+int dl_project_dir(const char *start, char *out);
+
+/* A reader for the documents of `folder` and of the shelf in
+ * `shelf_dir`. Either may be NULL or "": then there are none of that
+ * kind. NULL when memory runs out. */
+DL_Reader *dl_reader_new(const char *folder, const char *shelf_dir);
+void dl_reader_free(DL_Reader *r);
+
+/* Something to show: what was showing; else the folder's lesson; else
+ * the list. Returns 0 when there is nothing at all to read. */
+int dl_reader_start(DL_Reader *r);
+
+/* The work has moved to another folder (another project). A lesson is
+ * its folder's: the new folder's lesson takes its place, or the list
+ * when it has none. A document from the shelf stays. Returns as
+ * dl_reader_start; a folder that is the same changes nothing. */
+int dl_reader_folder(DL_Reader *r, const char *folder);
+
+/* Does an action. `rows` is how many rows of text (or of the list) the
+ * program shows, for the page keys. */
+int dl_reader_do(DL_Reader *r, int action, int rows);
+/* Scrolls by `by` lines without moving the lit line: the mouse wheel. */
+void dl_reader_scroll(DL_Reader *r, int by, int rows);
+/* Turns `by` steps while reading; nothing in the list. */
+void dl_reader_step_by(DL_Reader *r, int by);
+/* Reads item i of the list: a press on it. As dl_reader_do answers. */
+int dl_reader_pick(DL_Reader *r, int i);
+
+/* What is showing: 1 the list, 0 a document. */
+int dl_reader_listing(const DL_Reader *r);
+
+/* The list: how many lines, line i, which is lit, and the first to show
+ * so that the lit one is among `rows`. */
+int dl_reader_count(const DL_Reader *r);
+const DL_Item *dl_reader_item(const DL_Reader *r, int i);
+int dl_reader_lit(const DL_Reader *r);
+int dl_reader_list_top(DL_Reader *r, int rows);
+
+/* The document: where it came from (NULL when none is open), itself,
+ * and the step. dl_reader_layout lays the step out `width` wide and
+ * returns how many lines that is; then line i to show in row i is
+ * dl_line(dl_reader_doc(r), dl_reader_top(r, rows) + i). */
+const DL_Item *dl_reader_now(const DL_Reader *r);
+DL_Doc *dl_reader_doc(const DL_Reader *r);
+int dl_reader_step(const DL_Reader *r);
+int dl_reader_layout(DL_Reader *r, int width);
+int dl_reader_top(DL_Reader *r, int rows);
+
 #endif

@@ -932,7 +932,7 @@ static void test_lesson(void)
     CHECK("...Alt-, there flips to it, a step back", lp_focused() && on_screen("What a line is"));
     lp_reset();
 
-    /* 0.14.3: a lesson not begun shows itself at DE's start. */
+    /* 0.14.4: a lesson not begun shows itself at DE's start. */
     CHECK("the screen is wide again", scr_size(50, 132) == 0);
     rename(path("LES/LESSON.PLC"), path("LES/LESSON.OLD"));   /* (the place the tests above left, put back below) */
     lp_begin();
@@ -1217,7 +1217,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.14.3", t_snapped && snap_has("Version 0.14.3."));
+    CHECK("...and it says it's 0.14.4", t_snapped && snap_has("Version 0.14.4."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2266,7 +2266,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.14.3", !strcmp(DE_VERSION, "0.14.3"));
+    CHECK("DE 0.14.4", !strcmp(DE_VERSION, "0.14.4"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -4156,7 +4156,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.14.3 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.14.4 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

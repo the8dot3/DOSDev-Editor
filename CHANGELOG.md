@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.4
+
+The Learner reads better (DL 0.3.1).
+
+- A long line of code in a lesson is carried on after a space, four
+  columns further in, and no longer cut in the middle of a name.
+- A lesson's opening step ends with a list of its steps, each with its
+  kind (Idea, Build, Check, Try).
+- A name in a sentence is shown in the page's own colours instead of
+  as a block of the editor's, and words in *italics* stand out.
+
 ## 0.14.3
 
 - A lesson not begun shows itself. When DE starts in a project whose

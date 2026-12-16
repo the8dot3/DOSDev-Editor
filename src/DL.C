@@ -12,6 +12,7 @@
  *   6. laying out one step
  *   7. the reader's place
  *   8. the shelf
+ *   9. the reader: the list, the document, and what each key does
  *
  * The document is kept as its lines of text, and a step is laid out
  * from them each time it is asked for. Nothing is worked out ahead and
@@ -22,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>      /* getcwd */
 #include <ctype.h>
 #include "DL.H"
 
@@ -722,6 +724,9 @@ static void fence_words(const char *s, char *name, int size, int *change, int *o
  * In a change, the first character of each line says what to do with
  * it, and it is kept as the row's first character, with a space after:
  * "+ int dx;" reads the same in the document and on the screen. */
+/* The longest line of code laid out; what is past it is not shown. */
+#define CODE_MOST 400
+
 static int code_panel(DL_Doc *d, int k, int to, int width)
 {
     char name[64];
@@ -741,22 +746,23 @@ static int code_panel(DL_Doc *d, int k, int to, int width)
     for (k++; k < to && !is_fence(d->line[k]); k++) {
         const char *s = d->line[k];
         long n = (long)strlen(s), i = 0;
-        int st = DL_CODE, col = 0, more = 0;
+        int st = DL_CODE, lead = 0, len = 0, from = 0, hang, room;
+        unsigned char buf[CODE_MOST];
 
-        at = d->out.n;
         if (change) {
             int mark = s[0] == '+' || s[0] == '-' ? s[0] : ' ';
 
             st = mark == '+' ? DL_ADD : mark == '-' ? DL_DEL : DL_CODE;
-            str_put(&d->out, mark, st);
-            str_put(&d->out, ' ', st);
-            col = 2;
+            buf[len++] = (unsigned char)mark;
+            buf[len++] = ' ';
+            lead = 2;
             if (n > 0)
                 i = 1;
             if (i < n && s[i] == ' ')
                 i++;
         }
-        while (i < n) {
+        /* The line as it will show: DOS characters, tabs as spaces. */
+        while (i < n && len < CODE_MOST) {
             unsigned u;
             int ch, reps = 1;
 
@@ -764,19 +770,54 @@ static int code_panel(DL_Doc *d, int k, int to, int width)
             ch = to_dos(u);
             if (ch == '\t') {       /* a tab goes to the next fourth column */
                 ch = ' ';
-                reps = 4 - (col - (change ? 2 : 0)) % 4;
+                reps = 4 - (len - lead) % 4;
             }
-            while (reps-- > 0) {
-                if (d->out.n - at == width) {
-                    row_end(d, at, row, more);
-                    at = d->out.n;
-                    more = 1;
-                }
-                str_put(&d->out, ch, st);
-                col++;
-            }
+            while (reps-- > 0 && len < CODE_MOST)
+                buf[len++] = (unsigned char)ch;
         }
-        row_end(d, at, row, more);
+        /* A line too long for the panel is carried on, and where it is
+         * cut matters: code cut in the middle of a name reads as two
+         * names. So it is cut after the last space that fits (after
+         * the last comma or bracket if there is no space), and the
+         * rows that carry it on start four columns further in than
+         * the line itself does, so they can't be taken for lines of
+         * their own. Only a single word longer than a row is cut
+         * where the row ends. */
+        for (hang = lead; hang < len && buf[hang] == ' '; hang++)
+            ;
+        hang += 4;
+        if (hang > width / 2)
+            hang = lead;
+        room = width;
+        from = 0;
+        do {
+            int take = len - from, j;
+
+            at = d->out.n;
+            if (from > 0) {
+                for (j = 0; j < lead; j++)
+                    str_put(&d->out, ' ', st);
+                pad(d, hang - lead, st);
+            }
+            if (take > room) {
+                int cut = 0, least = from == 0 ? hang : 0;
+
+                for (j = room; j > least && !cut; j--)
+                    if (buf[from + j - 1] == ' ')
+                        cut = j;
+                for (j = room; j > least && !cut; j--)
+                    if (strchr(",(;", buf[from + j - 1]))
+                        cut = j;
+                take = cut ? cut : room;
+            }
+            for (j = 0; j < take; j++)
+                str_put(&d->out, buf[from + j], st);
+            row_end(d, at, row, from > 0);
+            from += take;
+            while (from < len && buf[from] == ' ')
+                from++;
+            room = width - hang;
+        } while (from < len);
     }
     blank_row(d);
     return k < to ? k + 1 : k;
@@ -1190,6 +1231,37 @@ int dl_layout(DL_Doc *d, int step, int width)
             d->bad = 1;
         str_free(&s);
     }
+    /* The opening step of a document with several steps ends with a
+     * list of them: a reader starting a lesson sees how long it is and
+     * what it will do, and the opening is no longer a line or two on
+     * an empty page. A step with a kind shows it before its title. */
+    if (step == 0 && !d->plain && d->steps >= 3 && !d->step[0].title[0]) {
+        int i, kinds = 0;
+        Str s;
+
+        for (i = 1; i < d->steps; i++)
+            kinds |= d->step[i].kind != DL_PLAIN;
+        blank_row(d);
+        memset(&s, 0, sizeof s);
+        sentence(&s, "What is in it", 13, DL_HEAD);
+        wrap(d, &s, width, "", 0, DL_HEAD);
+        str_free(&s);
+        blank_row(d);
+        for (i = 1; i < d->steps; i++) {
+            char lead[24];
+            const char *t = d->step[i].title;
+            int n = kinds ? sprintf(lead, "%2d %-5s  ", i + 1, kind_names[d->step[i].kind])
+                          : sprintf(lead, "%2d  ", i + 1);
+
+            memset(&s, 0, sizeof s);
+            for (; *t; t++)
+                str_put(&s, (unsigned char)*t, DL_TEXT);
+            wrap(d, &s, width, lead, n, DL_SOFT);
+            if (s.bad)
+                d->bad = 1;
+            str_free(&s);
+        }
+    }
     /* No blank row at the end: the reader's frame is the end. */
     while (d->rows > 0 && d->row[d->rows - 1].len == 0)
         d->rows--;
@@ -1424,3 +1496,433 @@ const DL_Entry *dl_shelf_entry(const DL_Shelf *s, int i)
 {
     return i >= 0 && i < s->n ? &s->entry[i] : NULL;
 }
+
+/* ---- 9. The reader -------------------------------------------------- */
+
+#define ITEMS_MOST 400
+
+struct DL_Reader {
+    char folder[DL_PATH], shelf[DL_PATH];
+    DL_Item *item;              /* the list */
+    int n, lit, ltop, listing;
+    DL_Doc *doc;                /* the document being read; NULL: none */
+    DL_Item now;                /* ... as it was in the list */
+    int step, furthest, top;
+    int lines;                  /* of the last layout */
+    int laid_step, laid_w;      /* what the last layout was for; -1: none */
+};
+
+/* DIR and NAME as one path, a / between them unless DIR ends in a
+ * separator already. 0, or -1 when it does not fit. */
+static int join(char *out, const char *dir, const char *name)
+{
+    size_t n = strlen(dir);
+
+    if (n + strlen(name) + 2 > DL_PATH)
+        return -1;
+    strcpy(out, dir);
+    if (n && !strchr("\\/:", dir[n - 1]))
+        out[n++] = '/';
+    strcpy(out + n, name);
+    return 0;
+}
+
+static int exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
+
+static void copy(char *out, size_t size, const char *s)
+{
+    size_t n = strlen(s);
+
+    if (n >= size)
+        n = size - 1;
+    memcpy(out, s, n);
+    out[n] = 0;
+}
+
+/* One of the folder's own documents, as an item. 1: its file is there. */
+static int own_item(const DL_Reader *r, DL_Item *it, const char *name, const char *title)
+{
+    memset(it, 0, sizeof *it);
+    if (!r->folder[0] || join(it->path, r->folder, name) || !exists(it->path)
+        || join(it->places, r->folder, "LESSON.PLC"))
+        return 0;
+    copy(it->key, sizeof it->key, name);
+    copy(it->title, sizeof it->title, title);
+    it->own = 1;
+    return 1;
+}
+
+static void add_head(DL_Reader *r, const char *title)
+{
+    if (r->n < ITEMS_MOST) {
+        memset(&r->item[r->n], 0, sizeof r->item[0]);
+        copy(r->item[r->n].title, sizeof r->item[0].title, title);
+        r->item[r->n++].head = 1;
+    }
+}
+
+/* Makes the list: the folder's own documents under "This project",
+ * then the shelf's, each group under its heading. It is made again
+ * each time it is shown, since the folder and the shelf may have
+ * changed. */
+static void build_list(DL_Reader *r)
+{
+    static const char *const own[][2] = {
+        { "LESSON.MD", "Its lesson" }, { "README.TXT", "README.TXT" },
+        { "README.MD", "README.MD" }, { "NOTES.TXT", "NOTES.TXT" }
+    };
+    DL_Shelf *shelf = r->shelf[0] ? dl_shelf_load(r->shelf) : NULL;
+    DL_Item it;
+    int i, first = 1;
+
+    r->n = 0;
+    for (i = 0; i < (int)(sizeof own / sizeof own[0]); i++)
+        if (own_item(r, &it, own[i][0], own[i][1]) && r->n < ITEMS_MOST - 1) {
+            if (first)
+                add_head(r, "This project");
+            first = 0;
+            r->item[r->n++] = it;
+        }
+    if (shelf) {
+        const char *group = "";
+
+        for (i = 0; i < dl_shelf_count(shelf) && r->n < ITEMS_MOST - 1; i++) {
+            const DL_Entry *e = dl_shelf_entry(shelf, i);
+
+            memset(&it, 0, sizeof it);
+            if (strlen(e->path) >= DL_PATH || join(it.places, r->shelf, "PLACES.DL"))
+                continue;
+            if (strcmp(e->group, group)) {
+                group = e->group;
+                add_head(r, group);
+            }
+            copy(it.title, sizeof it.title, e->title);
+            strcpy(it.path, e->path);
+            copy(it.key, sizeof it.key, e->key);
+            r->item[r->n++] = it;
+        }
+        dl_shelf_free(shelf);
+    }
+    /* A heading with nothing under it (the shelf's last, when the list
+     * is full) is not left at the end. */
+    while (r->n > 0 && r->item[r->n - 1].head)
+        r->n--;
+    /* The lit line: the document being read, or the first one. */
+    r->lit = -1;
+    for (i = 0; i < r->n; i++)
+        if (!r->item[i].head && (r->lit < 0 || (r->doc && !strcmp(r->item[i].path, r->now.path)
+                                               && strcmp(r->item[r->lit].path, r->now.path))))
+            r->lit = i;
+    if (r->lit < 0)
+        r->lit = 0;
+    r->ltop = 0;
+    r->listing = 1;
+}
+
+/* Opens a document, at the place it was left. 0, or -1 if it can't be
+ * read: what was open stays open. */
+static int open_item(DL_Reader *r, const DL_Item *it)
+{
+    DL_Doc *d = dl_load(it->path);
+
+    if (!d)
+        return -1;
+    dl_free(r->doc);
+    r->doc = d;
+    r->now = *it;
+    dl_place_get(it->places, it->key, &r->step, &r->furthest);
+    if (r->step >= dl_steps(d))
+        r->step = dl_steps(d) - 1;
+    r->top = 0;
+    r->laid_step = -1;
+    r->listing = 0;
+    return 0;
+}
+
+static void go_step(DL_Reader *r, int to)
+{
+    if (!r->doc || r->listing)
+        return;
+    if (to >= dl_steps(r->doc))
+        to = dl_steps(r->doc) - 1;
+    if (to < 0)
+        to = 0;
+    if (to == r->step)
+        return;
+    r->step = to;
+    r->top = 0;
+    if (r->step > r->furthest)
+        r->furthest = r->step;
+    /* A disk that can't be written loses the place, and no more. */
+    dl_place_set(r->now.places, r->now.key, r->step, r->furthest);
+}
+
+int dl_project_dir(const char *start, char *out)
+{
+    char dir[DL_PATH], ini[DL_PATH];
+    size_t n;
+
+    copy(out, DL_PATH, start ? start : "");
+    if (!start || !start[0] || !strcmp(start, ".")) {
+        if (!getcwd(dir, sizeof dir))
+            return 0;
+    } else {
+        copy(dir, sizeof dir, start);
+    }
+    for (;;) {
+        if (!join(ini, dir, "project.ini") && exists(ini)) {
+            copy(out, DL_PATH, dir);
+            return 1;
+        }
+        /* One folder up: cut the last name off. A path with no
+         * separator left, or only a root ("C:\", "/"), has no parent. */
+        n = strlen(dir);
+        while (n > 0 && !strchr("\\/", dir[n - 1]))
+            n--;
+        while (n > 0 && strchr("\\/", dir[n - 1]))
+            n--;
+        if (n == 0 || (n == 2 && dir[1] == ':'))
+            return 0;
+        dir[n] = 0;
+    }
+}
+
+DL_Reader *dl_reader_new(const char *folder, const char *shelf_dir)
+{
+    DL_Reader *r = calloc(1, sizeof *r);
+
+    if (!r)
+        return NULL;
+    r->item = malloc(ITEMS_MOST * sizeof *r->item);
+    if (!r->item) {
+        free(r);
+        return NULL;
+    }
+    copy(r->folder, sizeof r->folder, folder ? folder : "");
+    copy(r->shelf, sizeof r->shelf, shelf_dir ? shelf_dir : "");
+    r->laid_step = -1;
+    return r;
+}
+
+void dl_reader_free(DL_Reader *r)
+{
+    if (!r)
+        return;
+    dl_free(r->doc);
+    free(r->item);
+    free(r);
+}
+
+int dl_reader_start(DL_Reader *r)
+{
+    DL_Item it;
+
+    if (r->doc || (r->listing && r->n))
+        return 1;
+    if (own_item(r, &it, "LESSON.MD", "Its lesson") && open_item(r, &it) == 0)
+        return 1;
+    build_list(r);
+    if (!r->n)
+        r->listing = 0;
+    return r->n > 0;
+}
+
+int dl_reader_folder(DL_Reader *r, const char *folder)
+{
+    DL_Item it;
+
+    if (!folder)
+        folder = "";
+    if (!strcmp(folder, r->folder))
+        return r->doc || (r->listing && r->n);
+    copy(r->folder, sizeof r->folder, folder);
+    if (r->listing) {
+        build_list(r);
+    } else if (r->doc && r->now.own) {
+        if (!own_item(r, &it, "LESSON.MD", "Its lesson") || open_item(r, &it)) {
+            dl_free(r->doc);
+            r->doc = NULL;
+            build_list(r);
+        }
+    }
+    if (r->listing && !r->n)
+        r->listing = 0;
+    return r->doc || r->listing;
+}
+
+int dl_reader_listing(const DL_Reader *r)
+{
+    return r->listing;
+}
+
+int dl_reader_count(const DL_Reader *r)
+{
+    return r->n;
+}
+
+const DL_Item *dl_reader_item(const DL_Reader *r, int i)
+{
+    return i >= 0 && i < r->n ? &r->item[i] : NULL;
+}
+
+int dl_reader_lit(const DL_Reader *r)
+{
+    return r->lit;
+}
+
+int dl_reader_list_top(DL_Reader *r, int rows)
+{
+    if (rows < 1)
+        rows = 1;
+    if (r->ltop > r->n - rows)
+        r->ltop = r->n - rows;
+    if (r->ltop < 0)
+        r->ltop = 0;
+    return r->ltop;
+}
+
+/* Brings the lit line into sight, with the heading above it when the
+ * lit line is the first under one. */
+static void lit_in_sight(DL_Reader *r, int rows)
+{
+    if (rows < 1)
+        rows = 1;
+    if (r->lit <= r->ltop)
+        r->ltop = r->lit > 0 ? r->lit - 1 : 0;
+    if (r->lit >= r->ltop + rows)
+        r->ltop = r->lit - rows + 1;
+}
+
+/* Moves the lit line by `by` documents, stepping over the headings. */
+static void list_move(DL_Reader *r, int by, int rows)
+{
+    int dirn = by < 0 ? -1 : 1, left = by < 0 ? -by : by, at = r->lit;
+
+    while (left-- > 0) {
+        int next = at + dirn;
+
+        while (next >= 0 && next < r->n && r->item[next].head)
+            next += dirn;
+        if (next < 0 || next >= r->n)
+            break;
+        at = next;
+    }
+    r->lit = at;
+    lit_in_sight(r, rows);
+}
+
+const DL_Item *dl_reader_now(const DL_Reader *r)
+{
+    return r->doc ? &r->now : NULL;
+}
+
+DL_Doc *dl_reader_doc(const DL_Reader *r)
+{
+    return r->doc;
+}
+
+int dl_reader_step(const DL_Reader *r)
+{
+    return r->step;
+}
+
+int dl_reader_layout(DL_Reader *r, int width)
+{
+    if (!r->doc)
+        return 0;
+    if (r->laid_step != r->step || r->laid_w != width) {
+        r->lines = dl_layout(r->doc, r->step, width);
+        if (r->lines < 0)
+            r->lines = 0;
+        r->laid_step = r->step;
+        r->laid_w = width;
+    }
+    return r->lines;
+}
+
+int dl_reader_top(DL_Reader *r, int rows)
+{
+    if (rows < 1)
+        rows = 1;
+    if (r->top > r->lines - rows)
+        r->top = r->lines - rows;
+    if (r->top < 0)
+        r->top = 0;
+    return r->top;
+}
+
+void dl_reader_scroll(DL_Reader *r, int by, int rows)
+{
+    if (r->listing) {
+        r->ltop += by;
+        dl_reader_list_top(r, rows);
+    } else {
+        r->top += by;
+        dl_reader_top(r, rows);
+    }
+}
+
+void dl_reader_step_by(DL_Reader *r, int by)
+{
+    go_step(r, r->step + by);
+}
+
+int dl_reader_pick(DL_Reader *r, int i)
+{
+    if (!r->listing || i < 0 || i >= r->n || r->item[i].head)
+        return DL_STAY;
+    r->lit = i;
+    return open_item(r, &r->item[i]) ? DL_CANT : DL_STAY;
+}
+
+int dl_reader_do(DL_Reader *r, int action, int rows)
+{
+    if (rows < 1)
+        rows = 1;
+    if (r->listing) {
+        switch (action) {
+        case DL_UP: list_move(r, -1, rows); break;
+        case DL_DOWN: list_move(r, 1, rows); break;
+        case DL_PAGE_UP: list_move(r, -(rows - 1 > 0 ? rows - 1 : 1), rows); break;
+        case DL_PAGE_DOWN: list_move(r, rows - 1 > 0 ? rows - 1 : 1, rows); break;
+        case DL_TOP: list_move(r, -r->n, rows); break;
+        case DL_END: list_move(r, r->n, rows); break;
+        case DL_ENTER: case DL_NEXT: return dl_reader_pick(r, r->lit);
+        case DL_BACK:
+            if (!r->doc)
+                return DL_LEAVE;
+            r->listing = 0;
+            break;
+        }
+        return DL_STAY;
+    }
+    if (!r->doc)
+        return DL_LEAVE;
+    switch (action) {
+    case DL_UP: r->top--; break;
+    case DL_DOWN: r->top++; break;
+    case DL_PAGE_UP: r->top -= rows - 1 > 0 ? rows - 1 : 1; break;
+    case DL_PAGE_DOWN:
+        if (r->top >= r->lines - rows)
+            go_step(r, r->step + 1);
+        else
+            r->top += rows - 1 > 0 ? rows - 1 : 1;
+        break;
+    case DL_TOP: r->top = 0; break;
+    case DL_END: r->top = r->lines; break;
+    case DL_NEXT: case DL_ENTER: go_step(r, r->step + 1); break;
+    case DL_PREV: go_step(r, r->step - 1); break;
+    case DL_LIST: build_list(r); break;
+    case DL_BACK: return DL_LEAVE;
+    }
+    dl_reader_top(r, rows);
+    return DL_STAY;
+}
+

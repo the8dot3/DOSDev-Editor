@@ -540,8 +540,15 @@ static int colour(int style, int row)
     if (row == DL_ROW_CODE)
         return attr[style == DL_ADD ? A_STRING : style == DL_DEL ? A_COMMENT : A_TEXT];
     switch (style) {
-    case DL_STRONG: case DL_HEAD: return attr[A_HELPHEAD];
-    case DL_CODE: return attr[A_TEXT];
+    case DL_STRONG: case DL_SOFT: case DL_HEAD: return attr[A_HELPHEAD];
+    case DL_CODE: {
+        /* A name in a sentence: on the page's own background, in the
+         * colour the code panels are filled with, so it reads as code
+         * without being a block in the middle of the words. (A theme
+         * where the two are one colour shows it as strong instead.) */
+        int page = attr[A_HELP] >> 4 & 7, ink = attr[A_TEXT] >> 4 & 7;
+        return ink == page ? attr[A_HELPHEAD] : (attr[A_HELP] & 0xF0) | ink;
+    }
     case DL_NOTE: return attr[A_HELPHEAD];
     default: return attr[A_HELP];
     }
