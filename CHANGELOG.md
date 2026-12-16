@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.3
+
+- A lesson not begun shows itself. When DE starts in a project whose
+  lesson has never had a step turned, the lesson is beside the text
+  already, with the keys still in the text. So a project made from a
+  lesson, or put on a course's next chapter, opens with the page to
+  read on screen. Once a step is turned, the Learner waits for Alt-L
+  as before.
+
 ## 0.14.2
 
 - Alt-L is the Learner too, beside F4. DS, DX and DOSDev Paint now have

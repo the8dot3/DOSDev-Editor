@@ -272,6 +272,25 @@ void lp_toggle(void)
                           : "Arrows scroll, Left and Right turn the step, C lists what else there is to read, Esc goes back to the text.");
 }
 
+/* At DE's start (rule L6): a lesson not begun shows itself. A project
+ * whose lesson has no place kept yet (no LESSON.PLC: no step of it was
+ * ever turned) opens with the lesson beside the text, and the keys
+ * still in the text. Once a step is turned, it waits for Alt-L like
+ * anything else. Only where it fits beside the text: it never takes
+ * the whole screen unasked. DOSDev counts on this: when it puts a new
+ * lesson, or a course's next chapter, in a project, it takes the old
+ * place file away, so the new one is there when DE opens. */
+void lp_begin(void)
+{
+    Item it;
+    project_changed();
+    if (shown || !fits() || !project_item(&it, LESSON, "Its lesson") || exists(it.places) || open_item(&it))
+        return;
+    shown = 1;
+    focus = full = 0;
+    ed_message(0, "This project's lesson is beside the text: Alt-L goes into it (and closes it), Alt-. turns to its next step.");
+}
+
 /* Shift-F4: the whole screen, and back. */
 void lp_flip(void)
 {

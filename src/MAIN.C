@@ -312,6 +312,7 @@ int main(int argc, char **argv)
         ed_new();
     fp_restore();                      /* the Files panel, if it was showing */
     ed_recover_start();                /* changes a DE that went had not saved */
+    lp_begin();                        /* a lesson not begun yet: beside the text */
     for (i = 1; i < argc; i++)
         if (is_opt(argv[i], "DEBUG")) {    /* DOSDev's Debug: straight into the debugger */
             ed_command(C_DBG);

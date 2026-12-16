@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define DE_NAME    "DOSDev Editor"
-#define DE_VERSION "0.14.2"
+#define DE_VERSION "0.14.3"
 #define MAXFILES   16
 #define DE_PATH    260
 #define DE_MAX_FILE (16L * 1024 * 1024)   /* the largest file DE opens: see DE.TXT */
@@ -387,6 +387,7 @@ void fp_paint(void);
 int  lp_width(void);               /* the columns it takes beside the text; 0 when hidden or on the whole screen */
 int  lp_focused(void);             /* the keys go to it */
 void lp_toggle(void);              /* F4: show it with the keys in it; from inside it, take it away */
+void lp_begin(void);               /* at DE's start: a lesson not begun shows itself */
 void lp_flip(void);                /* Shift-F4: the whole screen, and back */
 void lp_step(int by);              /* Alt-. and Alt-,: the next step, the one before */
 int  lp_key(int k);                /* 1: the key was the lesson's */
