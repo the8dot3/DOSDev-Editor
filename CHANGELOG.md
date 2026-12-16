@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.2
+
+- Alt-L is the Learner too, beside F4. DS, DX and DOSDev Paint now have
+  the Learner, and F4 means something else in two of them, so Alt-L is
+  its key in every DOSDev program. F4 works in DE as before.
+
 ## 0.14.1
 
 The Learner reads more than the project's lesson.

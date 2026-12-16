@@ -1961,7 +1961,7 @@ static const struct { int key, cmd; } shortcuts[] = {
     { KM_CTRL | 'L', C_SYMBOLS }, { DK_F12, C_DEFINITION }, { KM_ALT | DK_LEFT, C_BACK },
     { KM_CTRL | '\\', C_SPLIT }, { KM_ALT | DK_F6, C_OTHERVIEW }, { DK_F5, C_BREAK }, { KM_CTRL | DK_F2, C_BOOKMARK },
     { KM_SHIFT | DK_F2, C_NEXTBM }, { KM_ALT | DK_F2, C_PREVBM }, { KM_ALT | DK_F9, C_DBG }, { KM_CTRL | 'E', C_FILES },
-    { DK_F4, C_LESSON }, { KM_SHIFT | DK_F4, C_LESSONFULL }, { KM_ALT | '.', C_STEPNEXT }, { KM_ALT | ',', C_STEPBACK }, { 0, 0 }
+    { DK_F4, C_LESSON }, { KM_ALT | 'L', C_LESSON }, { KM_SHIFT | DK_F4, C_LESSONFULL }, { KM_ALT | '.', C_STEPNEXT }, { KM_ALT | ',', C_STEPBACK }, { 0, 0 }
 };
 
 int ed_shortcut(int i, int *key)
