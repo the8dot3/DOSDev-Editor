@@ -1361,11 +1361,30 @@ void msgs_marks(const Buffer *b, int top, int rows, unsigned char *kinds)
 /* Read a log into the messages. A title starts them again; NULL adds. */
 /* The log's messages from byte `from` on (a log a build adds to: what
  * this build said). */
+/* A message read from BUILD.LOG, unless what the build said on the screen
+ * (the first BEFORE messages) has it already, with the same words, file,
+ * line and kind: a compiler that writes its errors to the screen and to a
+ * file BUILD.BAT adds to BUILD.LOG (Open Watcom's .ERR files) is heard
+ * twice. BEFORE is 0 for the first log read: what one log repeats (g++
+ * says a note again for each error) stays. */
+static void msgs_add_once(int before, const char *text, const char *path, int line, int col, int kind)
+{
+    int i;
+    for (i = 0; i < before && i < results->count; i++) {
+        Msg *m = &results->items[i];
+        if (m->kind == kind && m->line == line && !strcmp(m->text, text)
+            && (m->path ? path && !strcmp(m->path, path) : !path))
+            return;
+    }
+    msgs_add(text, path, line, col, kind);
+}
+
 static void msgs_read(const char *t, const char *dir, const char *log, long from)
 {
     FILE *f = fopen(log, "r");
     static char line[MSG_MAX + 64], shown[MSG_MAX + 80];
     char file[DE_PATH], full[DE_PATH];
+    int before = t ? 0 : results->count;
     if (t) {
         char ini[DE_PATH];
         msgs_clear(t);
@@ -1395,7 +1414,7 @@ static void msgs_read(const char *t, const char *dir, const char *log, long from
             snprintf(shown, sizeof shown, "%s(%d): %s", base_name(file), lno, text);
             path_join(dir, file, full);
             plat_fullpath(full, file);
-            msgs_add(shown, file, lno - 1, col, kind);
+            msgs_add_once(before, shown, file, lno - 1, col, kind);
             /* "...: multiple definition of `mean'; MAIN.O:MAIN.C:10: first
              * defined here": the other place, as a note to go to */
             if (kind == M_ERROR && (s2 = strstr(text, "; ")) != NULL
@@ -1406,7 +1425,7 @@ static void msgs_read(const char *t, const char *dir, const char *log, long from
                 msgs_add(shown, file, lno - 1, col, M_NOTE);
             }
         } else
-            msgs_add(line, NULL, 0, 0, kind);
+            msgs_add_once(before, line, NULL, 0, 0, kind);
     }
     fclose(f);
     attach_all();

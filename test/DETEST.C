@@ -781,6 +781,18 @@ static void test_build(void)
     keys(1, DK_F9);
     run();
     CHECK("nothing to build with: F9 asks, with a guess", t_snapped && snap_has("gcc -Wall -g -o HELLO.EXE -x c HELLO.C"));
+    /* 0.14.6: Open Watcom says its error on the screen, and BUILD.BAT adds
+     * its .ERR file to BUILD.LOG: one error, not two. */
+    mkdir(path("OW"), 0777);
+    write_file("OW/project.ini", "[project]\nname = Ow\nbuild_on = dos\n"
+               "build = printf 'MAIN.C(3): Error! E1009: bad\\n'; printf 'MAIN.C(3): Error! E1009: bad\\n' > BUILD.LOG\n"
+               "output = MAIN.EXE\n", -1);
+    write_file("OW/MAIN.C", "int main(void)\n{\n    int x\n}\n", -1);
+    fresh();
+    ed_open(path("OW/MAIN.C"), 0);
+    keys(1, DK_F9);
+    run();
+    CHECK("the same error from the screen and from BUILD.LOG is one error", t_snapped && snap_has("Build: 1 error") && msgs_count(M_ERROR) == 1);
 }
 
 static void test_find_files(void)
@@ -1225,7 +1237,7 @@ static void test_libraries(void)
     keys(1, DK_F1);
     run();
     CHECK("the manual's contents fit one screen", t_snapped && snap_has("Getting started") && snap_has("How DE works"));
-    CHECK("...and it says it's 0.14.5", t_snapped && snap_has("Version 0.14.5."));
+    CHECK("...and it says it's 0.14.6", t_snapped && snap_has("Version 0.14.6."));
 }
 
 /* Keys that come faster than the screen can be drawn, the word index, the
@@ -2274,7 +2286,7 @@ static void test_theme(void)
     char line[200];
     int saved = 0;
     puts("Colours that follow DOSDev");
-    CHECK("DE 0.14.5", !strcmp(DE_VERSION, "0.14.5"));
+    CHECK("DE 0.14.6", !strcmp(DE_VERSION, "0.14.6"));
     CHECK("five themes", NTHEMES == 5 && !strcmp(theme_name[0], "Follow DOSDev") && !strcmp(theme_name[1], "Borland blue")
           && !strcmp(theme_name[2], "Midnight") && !strcmp(theme_name[3], "Paper") && !strcmp(theme_name[4], "Solar"));
 
@@ -4164,7 +4176,7 @@ static void test_check_switch(void)
         line[k] = 0;
         fclose(f);
     }
-    CHECK("...and writes the line", !strcmp(line, "DE 0.14.5 ok\n"));
+    CHECK("...and writes the line", !strcmp(line, "DE 0.14.6 ok\n"));
     fflush(stderr);
     quiet = dup(2);
     freopen("/dev/null", "w", stderr);

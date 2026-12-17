@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.6
+
+- A build's error is listed once. A compiler that says its errors on
+  the screen and also writes them to a file its BUILD.BAT adds to
+  BUILD.LOG (Open Watcom, from DOSDev 0.35: each file's .ERR) was
+  listed twice, once from each. A line BUILD.LOG repeats from what the
+  build said is now left out; what one of them says twice (g++ says a
+  note again for each error) stays.
+
 ## 0.14.5
 
 - A lesson you are working through stays put. If the project's lesson
